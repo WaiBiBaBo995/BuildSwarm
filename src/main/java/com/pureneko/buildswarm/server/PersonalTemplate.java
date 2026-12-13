@@ -1,0 +1,251 @@
+package com.pureneko.buildswarm.server;
+
+import com.google.common.hash.Hashing;
+import com.pureneko.buildswarm.Config;
+import com.pureneko.buildswarm.data.*;
+import com.pureneko.buildswarm.util.UserMessageException;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.*;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.*;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.*;
+
+/** The same restricted format is used for a personal entry and for sharing it.
+ * No inventory, block entity, recipe, permission or owner data crosses this boundary. */
+public final class PersonalTemplate {
+    private static final int MAX_PARTS=512;
+
+    private PersonalTemplate() {}
+
+    // Each independently refundable part becomes a separate construction record.
+    static void checkBatch(int parts,int count) {
+        if((long)parts*count>MAX_PARTS) throw new UserMessageException("personal.parts",MAX_PARTS);
+    }
+
+    public static CompoundTag capture(ServerPlayer player) {
+        var parts=new ListTag();
+        var preview=BlueprintService.resolve(player);
+        checkBatch(preview.parts().size(),1);
+        for(var part:preview.parts()) {
+            parts.add(part.id().equals(BlueprintService.ORDINARY) ? blocks(part.cells()) : reference(part));
+        }
+        var template=new CompoundTag();
+        template.put("Parts",parts);
+        resolve(player,template);
+        return template;
+    }
+
+    /** Only canonical fields are accepted, including in every palette entry. */
+    public static CompoundTag normalize(ServerPlayer player,CompoundTag template) {
+        resolve(player,template);
+        return template.copy();
+    }
+
+    public static List<Definition> resolve(ServerPlayer player,CompoundTag template) {
+        var entries=template.getList("Parts",Tag.TAG_COMPOUND);
+        if(template.size()!=1||entries.isEmpty()) throw invalid();
+        checkBatch(entries.size(),1);
+        int limit=Config.MAX_BLOCKS.get(),axis=Config.MAX_AXIS.get();
+        if(entries.size()>limit) throw tooLarge();
+        var occupied=new HashSet<BlockPos>();
+        var parts=new ArrayList<Definition>(entries.size());
+        var fingerprints=new HashMap<ResourceLocation,byte[]>();
+        for(var item:entries) {
+            var tag=(CompoundTag)item;
+            int remaining=limit-occupied.size();
+            var part=tag.contains("id") ? restore(tag,remaining,fingerprints) : ordinary(player,tag,remaining);
+            for(var cell:part.cells()) {
+                var pos=cell.pos();
+                if(pos.getX()<0||pos.getY()<0||pos.getZ()<0||pos.getX()>=axis||pos.getY()>=axis||pos.getZ()>=axis)
+                    throw tooLarge();
+                if(!occupied.add(pos)) throw invalid();
+            }
+            parts.add(part);
+        }
+        return List.copyOf(parts);
+    }
+
+    // Ordinary parts carry one palette and consecutive (x,y,z,palette index) tuples.
+    private static CompoundTag blocks(List<Cell> cells) {
+        var palette=new ListTag();
+        var indices=new HashMap<BlockState,Integer>();
+        int[] positions=new int[cells.size()*4];
+        int i=0;
+        for(var cell:cells) {
+            positions[i++]=cell.pos().getX();
+            positions[i++]=cell.pos().getY();
+            positions[i++]=cell.pos().getZ();
+            positions[i++]=indices.computeIfAbsent(cell.state(),state->{
+                palette.add(NbtUtils.writeBlockState(state));
+                return palette.size()-1;
+            });
+        }
+        var tag=new CompoundTag();
+        tag.put("palette",palette);
+        tag.putIntArray("blocks",positions);
+        return tag;
+    }
+
+    private static Definition ordinary(ServerPlayer player,CompoundTag tag,int remaining) {
+        int[] positions=tag.getIntArray("blocks");
+        var palette=tag.getList("palette",Tag.TAG_COMPOUND);
+        if(tag.size()!=2||positions.length==0||positions.length%4!=0||palette.isEmpty()||palette.size()>positions.length/4)
+            throw invalid();
+        if(positions.length/4>remaining) throw tooLarge();
+        var states=new ArrayList<BlockState>(palette.size());
+        var distinct=new HashSet<BlockState>();
+        for(var item:palette) {
+            var state=readState(player,(CompoundTag)item);
+            if(!distinct.add(state)) throw invalid();
+            states.add(state);
+        }
+        var cells=new ArrayList<Cell>(positions.length/4);
+        int used=0;
+        for(int i=0;i<positions.length;i+=4) {
+            int index=positions[i+3];
+            if(index<0||index>=states.size()||index>used) throw invalid();
+            if(index==used) used++;
+            cells.add(new Cell(new BlockPos(positions[i],positions[i+1],positions[i+2]),states.get(index),null));
+        }
+        if(used!=states.size()) throw invalid();
+        validatePairs(cells);
+        try {
+            var materials=StructureMaterials.fromTemplate(cells);
+            if(materials.isEmpty()) throw invalid();
+            return new Definition(BlueprintService.ORDINARY,"blueprint",List.copyOf(cells),materials,true,false);
+        } catch(IllegalArgumentException ex) {
+            throw invalid();
+        }
+    }
+
+    // The common material counter checks for missing halves. Also reject mutually
+    // inconsistent door states and half-chests before constructing without updates.
+    private static void validatePairs(List<Cell> cells) {
+        var linked=new HashMap<BlockPos,BlockState>();
+        for(var cell:cells) {
+            var state=cell.state();
+            if(state.getBlock() instanceof DoorBlock||state.getBlock() instanceof ChestBlock)
+                linked.put(cell.pos(),state);
+        }
+        for(var entry:linked.entrySet()) {
+            var state=entry.getValue();
+            var pos=entry.getKey();
+            if(state.getBlock() instanceof DoorBlock&&state.getValue(DoorBlock.HALF)==DoubleBlockHalf.LOWER
+                &&!state.setValue(DoorBlock.HALF,DoubleBlockHalf.UPPER).equals(linked.get(pos.above()))) throw invalid();
+            if(state.getBlock() instanceof ChestBlock&&state.getValue(ChestBlock.TYPE)!=ChestType.SINGLE) {
+                var other=pos.relative(ChestBlock.getConnectedDirection(state));
+                var expected=state.setValue(ChestBlock.TYPE,state.getValue(ChestBlock.TYPE).getOpposite());
+                if(!expected.equals(linked.get(other))) throw invalid();
+            }
+        }
+    }
+
+    // Vanilla's NBT reader tolerates unknown properties, defaulting them silently.
+    // Parse each value strictly so a missing mod or changed state cannot alter the bill.
+    private static BlockState readState(ServerPlayer player,CompoundTag tag) {
+        String name=tag.getString("Name");
+        var id=ResourceLocation.tryParse(name);
+        if(id==null||name.length()>256||!id.toString().equals(name)) throw invalid();
+        var block=BuiltInRegistries.BLOCK.getOptional(id).orElseThrow(()->unsupported(id));
+        if(!block.isEnabled(player.serverLevel().enabledFeatures())) throw unsupported(id);
+        var state=block.defaultBlockState();
+        var props=tag.getCompound("Properties");
+        for(var property:state.getProperties()) {
+            state=withProperty(state,property,props.getString(property.getName()));
+        }
+        if(!tag.equals(NbtUtils.writeBlockState(state))) throw invalid();
+        if(restricted(state)||!state.getFluidState().isEmpty()||state.getOptionalValue(BlockStateProperties.WATERLOGGED).orElse(false)
+            ||block.asItem()==Items.AIR&&!(block instanceof FlowerPotBlock)
+            ||block instanceof AbstractCauldronBlock&&block!=Blocks.CAULDRON
+            ||block instanceof CandleCakeBlock||state.getOptionalValue(BlockStateProperties.CAN_SUMMON).orElse(false)
+            ||state.getOptionalValue(BlockStateProperties.RESPAWN_ANCHOR_CHARGES).orElse(0)>0
+            ||state.getOptionalValue(BlockStateProperties.LEVEL_HONEY).orElse(0)>0
+            ||block==Blocks.COMPOSTER&&state.getValue(ComposterBlock.LEVEL)>0)
+            throw unsupported(id);
+        return state;
+    }
+
+    private static <T extends Comparable<T>> BlockState withProperty(BlockState state,Property<T> property,String value) {
+        return state.setValue(property,property.getValue(value).orElseThrow(PersonalTemplate::invalid));
+    }
+
+    private static boolean restricted(BlockState state) {
+        var block=state.getBlock();
+        return state.isAir()||WorldSafety.special(state)||block instanceof GameMasterBlock||block.defaultDestroyTime()<0
+            ||block==Blocks.LIGHT||block==Blocks.STRUCTURE_VOID||block==Blocks.SPAWNER||block==Blocks.TRIAL_SPAWNER
+            ||block==Blocks.VAULT||block==Blocks.MOVING_PISTON||block==Blocks.PISTON_HEAD;
+    }
+
+    // A catalogue part is encoded solely as a transform of a known server template.
+    // Determine the transform from the captured cells, which may be in placement order.
+    private static CompoundTag reference(Definition part) {
+        var source=source(part.id());
+        if(part.cells().isEmpty()) throw invalid();
+        var min=BlueprintService.minimum(part.cells(),Rotation.NONE);
+        int turns=BlueprintService.matchingTurns(source,part.cells(),min);
+        if(turns<0) throw mismatch(part.id());
+        var tag=new CompoundTag();
+        tag.putString("id",part.id().toString());
+        tag.putIntArray("min",new int[]{min.getX(),min.getY(),min.getZ()});
+        tag.putInt("turns",turns);
+        tag.putByteArray("shape",fingerprint(source));
+        return tag;
+    }
+
+    private static Definition restore(CompoundTag tag,int remaining,Map<ResourceLocation,byte[]> fingerprints) {
+        var id=ResourceLocation.tryParse(tag.getString("id"));
+        int[] pos=tag.getIntArray("min");
+        int turns=tag.getInt("turns");
+        if(tag.size()!=4||id==null||tag.getString("id").length()>256||!id.toString().equals(tag.getString("id"))||pos.length!=3
+            ||!tag.contains("turns",Tag.TAG_INT)||turns<0||turns>3||tag.getByteArray("shape").length!=32)
+            throw invalid();
+        var source=source(id);
+        if(source.cells().size()>remaining) throw tooLarge();
+        if(!Arrays.equals(tag.getByteArray("shape"),fingerprints.computeIfAbsent(id,key->fingerprint(source)))) throw mismatch(id);
+        var cells=placed(source,new BlockPos(pos[0],pos[1],pos[2]),turns);
+        return new Definition(id,"blueprint",cells,source.materials(),true,false);
+    }
+
+    private static Definition source(ResourceLocation id) {
+        var source=StructureCatalog.ALL.get(id);
+        if(source==null||!source.buildable()||StructureCatalog.hidden(id)||id.equals(BlueprintService.ORDINARY))
+            throw new UserMessageException("personal.source",id.toString());
+        return source;
+    }
+
+    private static List<Cell> placed(Definition source,BlockPos min,int turns) {
+        var rotation=Placement.rotation(turns);
+        var offset=min.subtract(BlueprintService.minimum(source.cells(),rotation));
+        var cells=new ArrayList<Cell>(source.cells().size());
+        for(var cell:source.cells()) {
+            var state=BlueprintService.dry(cell.state().rotate(rotation));
+            if(restricted(state)) throw unsupported(BuiltInRegistries.BLOCK.getKey(state.getBlock()));
+            cells.add(new Cell(cell.pos().rotate(rotation).offset(offset),state,null));
+        }
+        return List.copyOf(cells);
+    }
+
+    // Stable across palette reordering and recipe changes. The digest detects mismatches,
+    // while trust comes exclusively from reconstructing cells and prices on this server.
+    private static byte[] fingerprint(Definition source) {
+        var hash=Hashing.sha256().newHasher();
+        var names=new HashMap<BlockState,byte[]>();
+        source.cells().stream().sorted(Comparator.comparing(Cell::pos)).forEach(cell->{
+            var pos=cell.pos();
+            byte[] name=names.computeIfAbsent(cell.state(),state->NbtUtils.writeBlockState(state).toString().getBytes(StandardCharsets.UTF_8));
+            hash.putInt(pos.getX()).putInt(pos.getY()).putInt(pos.getZ()).putInt(name.length).putBytes(name);
+        });
+        return hash.hash().asBytes();
+    }
+
+    private static UserMessageException invalid() { return new UserMessageException("personal.invalid"); }
+    private static UserMessageException tooLarge() { return new UserMessageException("error.structure_size"); }
+    private static UserMessageException mismatch(ResourceLocation id) { return new UserMessageException("personal.shape",id.toString()); }
+    private static UserMessageException unsupported(ResourceLocation id) { return new UserMessageException("personal.block",id.toString()); }
+}

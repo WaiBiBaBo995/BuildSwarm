@@ -1,0 +1,35 @@
+package com.pureneko.buildswarm.data;
+
+import java.util.*;
+import net.minecraft.core.*;
+import net.minecraft.nbt.*;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+
+public record Definition(ResourceLocation id, String category, List<Cell> cells, List<Material> materials, boolean buildable, boolean allowSpecial) {
+    public Component title() {
+        return Component.translatableWithFallback(translationKey(), readablePath(id.getPath()));
+    }
+    public String translationKey() {
+        return id.getNamespace() + ".structure." + id.getPath().replace('/', '.');
+    }
+    static String readablePath(String path) {
+        String leaf = path.substring(path.lastIndexOf('/') + 1);
+        var words = Arrays.stream(leaf.split("[_.-]+")).filter(word -> !word.isEmpty())
+            .map(word -> Character.toUpperCase(word.charAt(0)) + word.substring(1)).toList();
+        return words.isEmpty() ? leaf : String.join(" ", words);
+    }
+    public CompoundTag save(HolderLookup.Provider lookup) {
+        var t = Voxels.write(cells);
+        t.putString("id", id.toString());
+        t.putString("category", category);
+        t.putBoolean("buildable", buildable);
+        t.putBoolean("allowSpecial", allowSpecial);
+        Material.writeList(t, "materials", materials, lookup);
+        return t;
+    }
+    public static Definition load(CompoundTag t, HolderLookup.Provider lookup) {
+        return new Definition(ResourceLocation.parse(t.getString("id")), t.getString("category"), Voxels.read(t, lookup),
+            Material.readList(t, "materials", lookup), t.getBoolean("buildable"), t.getBoolean("allowSpecial"));
+    }
+}

@@ -1,0 +1,10 @@
+{
+  "type": "buildswarm:structure",
+  "category": "buildings",
+  "materials": [
+    {
+      "item": "minecraft:cobblestone",
+      "count": 25
+    }
+  ]
+}

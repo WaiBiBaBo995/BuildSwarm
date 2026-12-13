@@ -1,0 +1,50 @@
+package com.pureneko.buildswarm.network;
+
+import com.pureneko.buildswarm.util.UserMessageException;
+import java.util.*;
+import net.minecraft.nbt.CompoundTag;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class BlueprintShareTest {
+    private BlueprintShare largeCode() {
+        byte[] data=new byte[100_000];
+        new Random(4444).nextBytes(data);
+        var tag=new CompoundTag();
+        tag.putByteArray("test",data);
+        return new BlueprintShare("庭院 1",tag);
+    }
+
+    @Test void multipartRoundTrip() {
+        var expected=largeCode();
+        var parts=BlueprintShare.fragments(" "+BlueprintShare.text(expected.encode())+"\n",UUID.randomUUID());
+        var upload=new BlueprintShare.Upload();
+        assertTrue(parts.size()>2);
+        for(int i=0;i<parts.size()-1;i++) assertTrue(upload.accept(parts.get(i),0).isEmpty());
+        assertEquals(expected,upload.accept(parts.getLast(),1).orElseThrow());
+        assertThrows(UserMessageException.class,()->upload.accept(parts.getLast(),1));
+    }
+
+    @Test void incompleteMixedAndExpiredTransfersFail() {
+        var encoded=BlueprintShare.text(largeCode().encode());
+        var parts=BlueprintShare.fragments(encoded,UUID.randomUUID());
+        var other=BlueprintShare.fragments(encoded,UUID.randomUUID());
+        var upload=new BlueprintShare.Upload();
+        assertThrows(UserMessageException.class,()->upload.accept(parts.get(1),0));
+        upload.accept(parts.getFirst(),1);
+        assertThrows(UserMessageException.class,()->upload.accept(other.get(1),2));
+        assertThrows(UserMessageException.class,()->upload.accept(parts.get(2),3));
+        assertThrows(UserMessageException.class,()->upload.accept(parts.get(1),202));
+        parts.getFirst().putInt("size",1_048_577);
+        assertThrows(UserMessageException.class,()->upload.accept(parts.getFirst(),205));
+    }
+
+    @Test void badClipboardAndNamesFail() {
+        for(String text:List.of("","abc","BuildSwarm:2:eA==","BuildSwarm:1:%%%","BuildSwarm:1:"))
+            assertThrows(UserMessageException.class,()->BlueprintShare.fragments(text,UUID.randomUUID()));
+        for(String name:List.of("  ","§cText","a\nb","a".repeat(49),"ab\u202Ecd"))
+            assertThrows(UserMessageException.class,()->BlueprintShare.cleanName(name));
+        assertThrows(UserMessageException.class,()->BlueprintShare.decode(new byte[]{1,2,3}));
+        assertThrows(UserMessageException.class,()->BlueprintShare.decode(new byte[1_048_577]));
+    }
+}

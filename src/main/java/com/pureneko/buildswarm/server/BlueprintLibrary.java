@@ -1,0 +1,126 @@
+package com.pureneko.buildswarm.server;
+
+import com.pureneko.buildswarm.network.BlueprintShare;
+import com.pureneko.buildswarm.data.*;
+import com.pureneko.buildswarm.util.UserMessageException;
+import java.util.*;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.*;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.saveddata.SavedData;
+
+/** Each player's library lives in the overworld, independently of tools, dimensions and death. */
+final class BlueprintLibrary extends SavedData {
+    record Entry(UUID id,String name,int blocks,byte[] data,CompoundTag icon) {
+        CompoundTag summary() {
+            var tag=new CompoundTag();
+            tag.putUUID("id",id);
+            tag.putString("name",name);
+            tag.putInt("blocks",blocks);
+            tag.put("icon",icon);
+            return tag;
+        }
+        CompoundTag template() { return BlueprintShare.decode(data).template(); }
+    }
+
+    private final Map<UUID,Entry> entries=new LinkedHashMap<>();
+
+    static BlueprintLibrary get(ServerPlayer p) {
+        return p.serverLevel().getServer().overworld().getDataStorage().computeIfAbsent(
+            new Factory<>(BlueprintLibrary::new,BlueprintLibrary::load),"buildswarm_blueprints_"+p.getUUID());
+    }
+
+    static BlueprintLibrary load(CompoundTag root,HolderLookup.Provider lookup) {
+        var library=new BlueprintLibrary();
+        for(var item:root.getList("entries",Tag.TAG_COMPOUND)) {
+            var tag=(CompoundTag)item;
+            UUID id=tag.getUUID("id");
+            library.entries.put(id,new Entry(id,tag.getString("name"),tag.getInt("blocks"),tag.getByteArray("code"),tag.getCompound("icon")));
+        }
+        return library;
+    }
+
+    @Override public CompoundTag save(CompoundTag root,HolderLookup.Provider lookup) {
+        var list=new ListTag();
+        for(var entry:entries.values()) {
+            var tag=entry.summary();
+            tag.putByteArray("code",entry.data());
+            list.add(tag);
+        }
+        root.put("entries",list);
+        return root;
+    }
+
+    ListTag summaries() {
+        var list=new ListTag();
+        entries.values().forEach(e->list.add(e.summary()));
+        return list;
+    }
+
+    Entry find(UUID id) {
+        var result=entries.get(id);
+        if(result==null) throw new UserMessageException("personal.missing");
+        return result;
+    }
+
+    String availableName(String desired,UUID except) {
+        var names=new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        for(var entry:entries.values()) if(!entry.id().equals(except)) names.add(entry.name());
+        String base=BlueprintShare.cleanName(desired),result=base;
+        for(int i=2;names.contains(result);i++) {
+            String suffix=" ("+i+")";
+            int end=Math.min(base.length(),BlueprintShare.MAX_NAME-suffix.length());
+            if(Character.isHighSurrogate(base.charAt(end-1))) end--;
+            result=base.substring(0,end).stripTrailing()+suffix;
+        }
+        return result;
+    }
+
+    // Keep the index small even when all entries are large. Full geometry is fetched on selection.
+    static CompoundTag thumbnail(List<Definition> parts) {
+        var size=Placement.size(parts,0);
+        var anchor=Placement.anchor(parts);
+        int span=Math.max(size.getX(),Math.max(size.getY(),size.getZ()));
+        for(int edge=7;edge>=1;edge--) {
+            int step=Math.max(1,Math.ceilDiv(span,edge));
+            var samples=new LinkedHashMap<BlockPos,Cell>();
+            for(var part:parts) for(var cell:part.cells()) {
+                var p=cell.pos().subtract(anchor);
+                var point=new BlockPos(p.getX()/step,p.getY()/step,p.getZ()/step);
+                samples.putIfAbsent(point,new Cell(point,cell.state(),null));
+            }
+            var icon=Voxels.write(List.copyOf(samples.values()));
+            if(icon.sizeInBytes()<=20*1024) return icon;
+        }
+        return new CompoundTag();
+    }
+
+    Entry add(String desired,CompoundTag template,int blocks,CompoundTag icon) {
+        if(entries.size()>=256) throw new UserMessageException("personal.full");
+        return store(UUID.randomUUID(),desired,template,blocks,icon);
+    }
+
+    Entry rename(UUID id,String desired) {
+        var prev=find(id);
+        return store(id,desired,prev.template(),prev.blocks(),prev.icon());
+    }
+
+    private Entry store(UUID id,String desired,CompoundTag template,int blocks,CompoundTag icon) {
+        String name=availableName(desired,id);
+        var bytes=new BlueprintShare(name,template).encode();
+        long total=bytes.length;
+        for(var entry:entries.values()) if(!entry.id().equals(id)) total+=entry.data().length;
+        if(total>16*1024*1024) throw new UserMessageException("personal.full");
+        var entry=new Entry(id,name,blocks,bytes,icon);
+        entries.put(id,entry);
+        setDirty();
+        return entry;
+    }
+
+    void remove(UUID id) {
+        find(id);
+        entries.remove(id);
+        setDirty();
+    }
+}

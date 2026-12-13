@@ -1,0 +1,44 @@
+# Local builds, game instances and IDE files
+.gradle/
+build/
+/run/
+/run-*/
+/logs/
+/.tools/
+.idea/
+.vscode/
+*.iml
+*.log
+.env
+.env.*
+
+# Packaged releases and source archives may include private artwork.
+/releases/
+*.zip
+*.7z
+*.rar
+*.tar
+*.tar.gz
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+
+# Keep the Blockbench projects, original artwork and render previews local.
+*.bbmodel
+*.bbmodel.*
+*.blend
+*.blend[0-9]*
+*.psd
+*.xcf
+*.aseprite
+*.gltf
+*.glb
+*.fbx
+*.obj
+/*.png
+/*.gif
+/*.mp4
+/previews/
+
+# Store listing drafts are separate from the public README and its screenshot.
+/docs/curseforge.*
+/docs/mcmod.*

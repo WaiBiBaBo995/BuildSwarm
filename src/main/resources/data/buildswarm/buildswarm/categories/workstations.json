@@ -1,0 +1,7 @@
+{
+  "order": 10,
+  "structures": [
+    "buildswarm:calibration_station",
+    "buildswarm:water_basin"
+  ]
+}

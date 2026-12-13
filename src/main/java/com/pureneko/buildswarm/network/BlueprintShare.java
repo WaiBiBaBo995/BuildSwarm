@@ -1,0 +1,104 @@
+package com.pureneko.buildswarm.network;
+
+import com.pureneko.buildswarm.util.UserMessageException;
+import java.io.*;
+import java.util.*;
+import net.minecraft.nbt.*;
+
+/** Versioned clipboard envelope. No item stack, owner, inventory, or price is shared. */
+public record BlueprintShare(String name, CompoundTag template) {
+    public static final int MAX_NAME=48;
+    private static final String PREFIX="BuildSwarm:1:";
+    private static final int LIMIT=1024*1024, CHUNK=30*1024;
+
+    public static String cleanName(String text) {
+        String name=text.strip();
+        if(name.isBlank()||name.length()>MAX_NAME||name.codePoints().anyMatch(c->Character.isISOControl(c)
+            ||c=='§'||Character.getType(c)==Character.FORMAT||Character.getType(c)==Character.SURROGATE))
+            throw new UserMessageException("personal.bad_name");
+        return name;
+    }
+
+    public byte[] encode() {
+        var tag=new CompoundTag();
+        tag.putInt("version",1);
+        tag.putString("name",cleanName(name));
+        tag.put("template",template);
+        try {
+            var buffer=new ByteArrayOutputStream();
+            NbtIo.writeCompressed(tag,buffer);
+            if(buffer.size()>LIMIT) throw new UserMessageException("error.blueprint_size");
+            return buffer.toByteArray();
+        } catch(IOException e) { throw new UserMessageException("error.blueprint_save"); }
+    }
+
+    public static BlueprintShare decode(byte[] data) {
+        if(data.length>LIMIT) throw new UserMessageException("error.blueprint_size");
+        try {
+            var tag=NbtIo.readCompressed(new ByteArrayInputStream(data),NbtAccounter.create(32L*1024*1024));
+            if(tag.getInt("version")!=1||!tag.contains("template",Tag.TAG_COMPOUND)) throw invalid();
+            return new BlueprintShare(cleanName(tag.getString("name")),tag.getCompound("template"));
+        } catch(UserMessageException e) { throw e; }
+        catch(IOException|RuntimeException e) { throw invalid(); }
+    }
+
+    public static String text(byte[] data) {
+        if(data.length==0||data.length>LIMIT) throw invalid();
+        return PREFIX+Base64.getEncoder().encodeToString(data);
+    }
+
+    public static List<CompoundTag> fragments(String clipboard,UUID request) {
+        if(clipboard.length()>PREFIX.length()+4*((LIMIT+2)/3)+128) throw new UserMessageException("error.blueprint_size");
+        String text=clipboard.strip();
+        if(!text.startsWith(PREFIX)) throw invalid();
+        byte[] data;
+        try { data=Base64.getDecoder().decode(text.substring(PREFIX.length())); }
+        catch(IllegalArgumentException ex) { throw invalid(); }
+        if(data.length==0||data.length>LIMIT) throw invalid();
+        var result=new ArrayList<CompoundTag>();
+        for(int start=0;start<data.length;start+=CHUNK) {
+            var part=Network.message("library");
+            part.putString("action","import");
+            part.putUUID("request",request);
+            part.putInt("size",data.length);
+            part.putInt("start",start);
+            part.putByteArray("data",Arrays.copyOfRange(data,start,Math.min(data.length,start+CHUNK)));
+            result.add(part);
+        }
+        return result;
+    }
+
+    private static UserMessageException invalid() { return new UserMessageException("personal.invalid_code"); }
+
+    /** Only one ordered upload per player. No arbitrary nested requests are decoded. */
+    public static final class Upload {
+        private UUID request;
+        private long started;
+        private int total;
+        private ByteArrayOutputStream buffer;
+
+        public void expire(long tick) {
+            if(buffer!=null&&tick-started>200) buffer=null;
+        }
+
+        public Optional<BlueprintShare> accept(CompoundTag part,long tick) {
+            int size=part.getInt("size"),start=part.getInt("start");
+            var bytes=part.getByteArray("data");
+            expire(tick);
+            if(size<1||size>LIMIT||start<0||start>=size||bytes.length!=Math.min(CHUNK,size-start)
+                ||!part.hasUUID("request")) throw invalid();
+            if(start==0) {
+                request=part.getUUID("request");
+                total=size;
+                started=tick;
+                buffer=new ByteArrayOutputStream();
+            }
+            if(buffer==null||!request.equals(part.getUUID("request"))||total!=size||start!=buffer.size()) throw invalid();
+            buffer.writeBytes(bytes);
+            if(buffer.size()<total) return Optional.empty();
+            var data=buffer.toByteArray();
+            buffer=null;
+            return Optional.of(decode(data));
+        }
+    }
+}

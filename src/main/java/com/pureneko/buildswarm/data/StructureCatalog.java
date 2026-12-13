@@ -1,0 +1,120 @@
+package com.pureneko.buildswarm.data;
+
+import com.pureneko.buildswarm.BuildSwarm;
+import com.google.gson.JsonParser;
+import com.mojang.serialization.JsonOps;
+import java.util.*;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.*;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.*;
+import net.minecraft.util.profiling.ProfilerFiller;
+import net.minecraft.world.item.crafting.RecipeManager;
+import net.neoforged.neoforge.event.AddReloadListenerEvent;
+
+public final class StructureCatalog extends SimplePreparableReloadListener<StructureCatalog.Resources> {
+    private static final String DIRECTORY = "buildswarm/structures";
+    private static final String CATEGORY_DIRECTORY = "buildswarm/categories";
+    public static volatile Map<ResourceLocation, Definition> ALL = Map.of();
+    public static volatile List<StructureCategory> CATEGORIES = List.of();
+    public static volatile Map<ResourceLocation, StructureRecipe> recipesByStructure = Map.of();
+    public static volatile Set<ResourceLocation> templateIds = Set.of();
+    public static volatile long revision;
+    record Resources(Map<ResourceLocation, List<Cell>> structures, List<StructureCategory> categories) {}
+    private final HolderLookup.Provider lookup;
+    private final RecipeManager recipes;
+
+    public static boolean hidden(ResourceLocation id) {
+        var recipe = recipesByStructure.get(id);
+        return recipe != null && recipe.enabled() && recipe.hidden();
+    }
+
+    private StructureCatalog(HolderLookup.Provider lookup, RecipeManager recipes) {
+        this.lookup = lookup;
+        this.recipes = recipes;
+    }
+
+    public static void reload(AddReloadListenerEvent event) {
+        event.addListener(new StructureCatalog(event.getRegistryAccess(), event.getServerResources().getRecipeManager()));
+    }
+
+    @Override protected Resources prepare(ResourceManager manager, ProfilerFiller profiler) {
+        Map<ResourceLocation, List<Cell>> structures = new TreeMap<>();
+        manager.listResources(DIRECTORY, id -> id.getPath().endsWith(".nbt")).forEach((path, resource) -> {
+            String name = path.getPath().substring(DIRECTORY.length() + 1, path.getPath().length() - 4);
+            var id = ResourceLocation.fromNamespaceAndPath(path.getNamespace(), name);
+            try (var in = resource.open()) {
+                var cells = Voxels.read(NbtIo.readCompressed(in, NbtAccounter.create(64L * 1024 * 1024)), lookup);
+                if (cells.isEmpty() || cells.size() > 1_000_000) throw new IllegalArgumentException("Invalid block count");
+                structures.put(id, List.copyOf(cells));
+            } catch (Exception ex) {
+                BuildSwarm.LOG.error("Invalid BuildSwarm structure {}", id, ex);
+            }
+        });
+        var categories = new ArrayList<StructureCategory>();
+        manager.listResources(CATEGORY_DIRECTORY, id -> id.getPath().endsWith(".json")).forEach((path, resource) -> {
+            String name = path.getPath().substring(CATEGORY_DIRECTORY.length() + 1, path.getPath().length() - 5);
+            var id = ResourceLocation.fromNamespaceAndPath(path.getNamespace(), name);
+            try (var reader = resource.openAsReader()) {
+                var fields = StructureCategory.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseReader(reader)).getOrThrow();
+                List<ResourceLocation> members = fields.structures().stream().distinct().filter(member -> {
+                    if (structures.containsKey(member)) return true;
+                    BuildSwarm.LOG.warn("Category {} refers to missing BuildSwarm structure {}", id, member);
+                    return false;
+                }).toList();
+                categories.add(new StructureCategory(id, fields.order(), members));
+            } catch (Exception ex) {
+                BuildSwarm.LOG.error("Invalid BuildSwarm category {}", id, ex);
+            }
+        });
+        return new Resources(structures, categories);
+    }
+
+    @Override protected void apply(Resources resources, ResourceManager manager, ProfilerFiller profiler) {
+        var structures = resources.structures();
+        // Vanilla's recipe listener applies before listeners added via AddReloadListenerEvent.
+        var indexed = new TreeMap<ResourceLocation, List<ResourceLocation>>();
+        var byStructure = new HashMap<ResourceLocation, StructureRecipe>();
+        for (var holder : recipes.getAllRecipesFor(StructureRecipe.TYPE.get())) {
+            var recipe = holder.value();
+            var target = recipe.structure().orElse(holder.id());
+            indexed.computeIfAbsent(target, key -> new ArrayList<>()).add(holder.id());
+            byStructure.put(target, recipe);
+        }
+        indexed.forEach((target, ids) -> {
+            if (ids.size() > 1) {
+                ids.sort(Comparator.naturalOrder());
+                BuildSwarm.LOG.error("Multiple BuildSwarm recipes for {}: {}", target, ids);
+                byStructure.remove(target);
+            } else if (!structures.containsKey(target)) {
+                BuildSwarm.LOG.warn("BuildSwarm recipe {} refers to missing structure {}", ids.getFirst(), target);
+            }
+        });
+        var definitions = new TreeMap<ResourceLocation, Definition>();
+        structures.forEach((id, cells) -> {
+            var recipe = byStructure.get(id);
+            if (recipe != null && !recipe.enabled()) return;
+            boolean buildable = recipe != null;
+            List<Material> materials = List.of();
+            if (buildable) {
+                try {
+                    materials = recipe.autoMaterials() ? StructureMaterials.fromTemplate(cells) : recipe.materials().orElseThrow();
+                } catch (IllegalArgumentException ex) {
+                    BuildSwarm.LOG.error("Cannot generate materials for BuildSwarm structure {}: {}", id, ex.getMessage());
+                    buildable = false;
+                }
+            }
+            definitions.put(id, new Definition(id, recipe == null ? "" : recipe.category().orElse(""),
+                cells, materials, buildable, buildable && recipe.allowSpecial()));
+        });
+        ALL = Collections.unmodifiableMap(definitions);
+        CATEGORIES = resources.categories().stream()
+            .map(group -> new StructureCategory(group.id(), group.order(), group.structures().stream().filter(definitions::containsKey).toList()))
+            .sorted(Comparator.comparingInt(StructureCategory::order).thenComparing(StructureCategory::id)).toList();
+        // Keep the original manual list even when the effective cost is calculated from the template.
+        recipesByStructure = Map.copyOf(byStructure);
+        templateIds = Set.copyOf(structures.keySet());
+        revision++;
+        BuildSwarm.LOG.info("Loaded {} BuildSwarm structures ({} buildable)", ALL.size(), ALL.values().stream().filter(Definition::buildable).count());
+    }
+}
