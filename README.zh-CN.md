@@ -11,13 +11,13 @@
 
 [安装](#安装) · [第一次建造](#第一次建造) · [操作速查](#操作速查) · [蓝图与分享](#蓝图与分享) ·
 [撤销与拆除](#撤销与拆除) · [可选联动](#可选联动) · [服务器设置](#服务器设置) ·
-[自定义结构](#自定义结构) · [构建与测试](#构建与测试)
+[自定义结构](#自定义结构) · [构建与测试](#构建与测试) · [开源协议](#开源协议)
 
 ## 安装
 
 使用 **Minecraft Java 版 1.21.1** 和 **Java 21**，安装适配该游戏版本的 **NeoForge 21.1.169 或更高版本**。
 将模组 JAR 放进实例的 `mods/` 文件夹。联机时，服务端和所有客户端都要使用**同一个 JAR 文件**。
-本项目有多个构建沿用 `1.0.0` 版本号，仅核对文件名无法区分。
+本项目有多个构建沿用 `1.0.0` 版本号。请比对 SHA-256 校验值，确认文件一致。
 
 无需安装其他前置模组。[JEI 和应用能源 2](#可选联动) 均为可选联动。
 
@@ -248,7 +248,18 @@ data/<namespace>/buildswarm/categories/<group>.json
 成品位于 `build/libs/`。启动开发环境时可加 `-PwithAe2` 加载 AE2 和 GuideME，再加 `-PwithCurios` 检查饰品栏联动。
 仅需重新生成内置示例和配方时，可运行 `node tools/generate-assets.mjs --examples-only`。普通构建无需 Node.js。
 
-[构建配置](build.gradle) · [验证记录](VALIDATION.json) ·
+分发构建时，可用 `-PsourceUrl=<URL>` 将游戏内模组列表中的链接指向本次构建对应的源码提交。
+默认链接指向 BuildSwarm 仓库。
+
+[构建配置](build.gradle) · [早期 1.0.0 构建的验证记录](VALIDATION.json) ·
 [模组元数据](src/main/resources/META-INF/neoforge.mods.toml)
 
-**PureNeko** · `buildswarm` · 保留所有权利
+## 开源协议
+
+整合包可以直接收录 BuildSwarm 原版 JAR。请保留 `META-INF/` 中的声明，方便玩家查阅协议、署名和源码地址。
+
+- **代码与数据**采用 [Mozilla 公共许可证 2.0](LICENSE)。分发 JAR 时，须按 MPL-2.0 向接收者提供受协议覆盖文件的对应源码，并告知获取方式。分发改版时，源码须包含你对这些文件的修改。
+- **模型与贴图**位于 `assets/buildswarm/models/` 和 `assets/buildswarm/textures/`，采用 [CC BY 4.0](LICENSES/CC-BY-4.0.txt)。
+  分享这些素材时，请注明出处和作者 [BuildSwarm · PureNeko](https://github.com/WaiBiBaBo995/BuildSwarm)，附上[协议链接](https://creativecommons.org/licenses/by/4.0/)，并标明所做的修改。
+
+各协议的适用范围和署名信息见 [NOTICE](NOTICE)。第三方内容沿用各自的许可。

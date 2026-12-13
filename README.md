@@ -14,13 +14,14 @@ layer. **Swarm Drones** fly out to help on larger jobs and return when the work 
 [Controls](#controls) · [Blueprints](#blueprints) ·
 [Undo and demolition](#undo-and-demolition) · [Integrations](#integrations) ·
 [Server settings](#server-settings) · [Custom structures](#custom-structures) ·
-[Development](#development)
+[Development](#development) · [Licensing](#licensing)
 
 ## Installation
 
 Use **Minecraft Java Edition 1.21.1**, **Java 21**, and **NeoForge 21.1.169+** for that game version.
 Put the BuildSwarm JAR in your instance’s `mods/` folder. For multiplayer, install the **same JAR**
 on the server and every client. Several builds share the `1.0.0` version number.
+Compare the SHA-256 checksums to verify that the files match.
 
 No other mods are required. [JEI and Applied Energistics 2](#integrations) are optional.
 
@@ -292,7 +293,23 @@ Find the JAR in `build/libs/`. Add `-PwithAe2` for AE2 and GuideME, and optional
 `-PwithCurios` for accessory slots. To regenerate just the sample structures and recipes,
 run `node tools/generate-assets.mjs --examples-only`. A normal build does not require Node.js.
 
-[Build configuration](build.gradle) · [Recorded tests](VALIDATION.json) ·
+When distributing a build, use `-PsourceUrl=<URL>` to link to the corresponding source
+commit from the in-game mod list. The default link points to the BuildSwarm repository.
+
+[Build configuration](build.gradle) · [Earlier 1.0.0 test results](VALIDATION.json) ·
 [Mod metadata](src/main/resources/META-INF/neoforge.mods.toml)
 
-**PureNeko** · `buildswarm` · All Rights Reserved
+## Licensing
+
+You can include the original BuildSwarm JAR in a modpack. Keep the notices in
+`META-INF/` intact so players can find the licenses, credits and source code.
+
+- **Code and data** use the [Mozilla Public License 2.0](LICENSE). When distributing
+  a JAR, tell recipients where to get the corresponding source of the covered files
+  under MPL-2.0. Include your changes to those files if you distribute a modified build.
+- **Models and textures** in `assets/buildswarm/models/` and `assets/buildswarm/textures/`
+  use [CC BY 4.0](LICENSES/CC-BY-4.0.txt). When sharing them, credit
+  [BuildSwarm by PureNeko](https://github.com/WaiBiBaBo995/BuildSwarm),
+  include the [license link](https://creativecommons.org/licenses/by/4.0/) and indicate any changes.
+
+See [NOTICE](NOTICE) for the file paths and attribution details. Third-party works keep their own licenses.

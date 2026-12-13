@@ -1,0 +1,34 @@
+BuildSwarm
+Copyright (c) 2026 PureNeko
+https://github.com/WaiBiBaBo995/BuildSwarm
+
+Software (MPL-2.0)
+
+The Mozilla Public License 2.0 applies to BuildSwarm's original files in
+src/ and tools/ and to its Gradle build scripts and properties, except for
+the artwork listed below. This includes the Java code, shaders, language
+files, recipes and structure data.
+
+This Source Code Form is subject to the terms of the Mozilla Public
+License, v. 2.0. If a copy of the MPL was not distributed with this
+file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+See LICENSE for the full terms. In a JAR, the displayURL field in
+META-INF/neoforge.mods.toml links to the source for that build.
+
+Artwork (CC-BY-4.0)
+
+BuildSwarm models and textures by PureNeko are licensed under Creative
+Commons Attribution 4.0 International. This covers the following directories
+relative to src/main/resources/ in the repository or the root of the JAR.
+
+    assets/buildswarm/models/
+    assets/buildswarm/textures/
+
+When sharing this artwork, credit PureNeko, retain the attribution and
+license information, link to the source and indicate any changes.
+https://creativecommons.org/licenses/by/4.0/
+See LICENSES/CC-BY-4.0.txt for the full terms.
+
+These grants cover only BuildSwarm's original work. The Gradle Wrapper,
+Minecraft and other third-party materials retain their own licenses.

@@ -1,12 +1,13 @@
 modLoader="javafml"
 loaderVersion="[4,)"
-license="All Rights Reserved"
+license="MPL-2.0 AND CC-BY-4.0"
 [[mixins]]
 config="buildswarm.mixins.json"
 [[mods]]
 modId="buildswarm"
 version="${mod_version}"
 displayName="BuildSwarm"
+displayURL="${source_url}"
 authors="PureNeko"
 description='''Build, copy and dismantle structures with a Constructor Ray and a swarm of drones.'''
 [[dependencies.buildswarm]]

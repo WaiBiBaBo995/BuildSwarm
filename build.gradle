@@ -48,6 +48,15 @@ tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 tasks.withType(Test).configureEach { useJUnitPlatform() }
 
 tasks.named('processResources', ProcessResources) {
-    inputs.property('mod_version', mod_version)
-    filesMatching('META-INF/neoforge.mods.toml') { expand(mod_version: mod_version) }
+    def metadata = [
+        mod_version: mod_version,
+        source_url: providers.gradleProperty('sourceUrl').getOrElse('https://github.com/WaiBiBaBo995/BuildSwarm')
+    ]
+    inputs.properties(metadata)
+    filesMatching('META-INF/neoforge.mods.toml') { expand(metadata) }
+}
+
+tasks.named('jar', Jar) {
+    from(['LICENSE', 'NOTICE']) { into 'META-INF' }
+    from('LICENSES') { into 'META-INF/LICENSES' }
 }
