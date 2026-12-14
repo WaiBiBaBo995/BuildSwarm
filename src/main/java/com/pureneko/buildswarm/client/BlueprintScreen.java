@@ -14,7 +14,7 @@ import net.minecraft.resources.ResourceLocation;
 
 import static com.pureneko.buildswarm.client.SwarmUi.*;
 
-public final class BlueprintScreen extends Screen implements ClientLibrary.Host {
+public final class BlueprintScreen extends SwarmScreen implements ClientLibrary.Host {
     private final ClientLibrary library=new ClientLibrary();
     @Override public ClientLibrary library() { return library; }
     private PreviewPane pane;
@@ -106,12 +106,12 @@ public final class BlueprintScreen extends Screen implements ClientLibrary.Host 
     @Override public boolean mouseDragged(double x,double y,int button,double dx,double dy) {
         return !details&&pane.drag(x,y,dx,dy,button)||super.mouseDragged(x,y,button,dx,dy);
     }
-    @Override public boolean mouseScrolled(double x,double y,double horizontal,double vertical) {
+    @Override public boolean mouseScrolled(double x,double y,double vertical) {
         if(details&&pane.inView(x,y)) {
-            detailOffset=Math.clamp(detailOffset-(int)Math.signum(vertical),0,Math.max(0,skippedIds.size()-detailRows()));
+            detailOffset=net.minecraft.util.Mth.clamp(detailOffset-(int)Math.signum(vertical),0,Math.max(0,skippedIds.size()-detailRows()));
             return true;
         }
-        return pane.scroll(x,y,vertical)||super.mouseScrolled(x,y,horizontal,vertical);
+        return pane.scroll(x,y,vertical)||super.mouseScrolled(x,y,vertical);
     }
     @Override public boolean isPauseScreen() { return false; }
 }

@@ -21,8 +21,8 @@ class BlueprintShareTest {
         var upload=new BlueprintShare.Upload();
         assertTrue(parts.size()>2);
         for(int i=0;i<parts.size()-1;i++) assertTrue(upload.accept(parts.get(i),0).isEmpty());
-        assertEquals(expected,upload.accept(parts.getLast(),1).orElseThrow());
-        assertThrows(UserMessageException.class,()->upload.accept(parts.getLast(),1));
+        assertEquals(expected,upload.accept(parts.get(parts.size()-1),1).orElseThrow());
+        assertThrows(UserMessageException.class,()->upload.accept(parts.get(parts.size()-1),1));
     }
 
     @Test void incompleteMixedAndExpiredTransfersFail() {
@@ -31,12 +31,12 @@ class BlueprintShareTest {
         var other=BlueprintShare.fragments(encoded,UUID.randomUUID());
         var upload=new BlueprintShare.Upload();
         assertThrows(UserMessageException.class,()->upload.accept(parts.get(1),0));
-        upload.accept(parts.getFirst(),1);
+        upload.accept(parts.get(0),1);
         assertThrows(UserMessageException.class,()->upload.accept(other.get(1),2));
         assertThrows(UserMessageException.class,()->upload.accept(parts.get(2),3));
         assertThrows(UserMessageException.class,()->upload.accept(parts.get(1),202));
-        parts.getFirst().putInt("size",1_048_577);
-        assertThrows(UserMessageException.class,()->upload.accept(parts.getFirst(),205));
+        parts.get(0).putInt("size",1_048_577);
+        assertThrows(UserMessageException.class,()->upload.accept(parts.get(0),205));
     }
 
     @Test void badClipboardAndNamesFail() {

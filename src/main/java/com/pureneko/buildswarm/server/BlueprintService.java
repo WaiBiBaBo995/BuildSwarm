@@ -20,8 +20,8 @@ public final class BlueprintService {
     public record Preview(List<Definition> parts,Map<String,Integer> skipped) {}
 
     static BlockPos minimum(List<Cell> cells,Rotation rotation) {
-        var min=cells.getFirst().pos().rotate(rotation);
-        for(var cell:cells) min=BlockPos.min(min,cell.pos().rotate(rotation));
+        var min=cells.get(0).pos().rotate(rotation);
+        for(var cell:cells) min=Placement.minimum(min,cell.pos().rotate(rotation));
         return min;
     }
 
@@ -29,7 +29,7 @@ public final class BlueprintService {
     // angle field. Match their recorded positions and directional states to the template.
     static int matchingTurns(Definition source,List<Cell> cells,BlockPos min) {
         if(cells.size()!=source.cells().size()||cells.isEmpty()) return -1;
-        var captured=HashMap.<BlockPos,BlockState>newHashMap(cells.size());
+        var captured=new HashMap<BlockPos,BlockState>(cells.size());
         for(var cell:cells) if(captured.put(cell.pos(),cell.state())!=null) return -1;
         turns: for(int i=0;i<4;i++) {
             var rotation=Placement.rotation(i);
@@ -57,7 +57,7 @@ public final class BlueprintService {
         List<Definition> parts=new ArrayList<>();
         Map<String,Integer> skipped=new TreeMap<>();
         for(var entry:entries) {
-            var part=Definition.load((CompoundTag)entry,p.registryAccess());
+            var part=Definition.load((CompoundTag)entry,p.level().registryAccess());
             if(!part.id().equals(ORDINARY)) {
                 var current=StructureCatalog.ALL.get(part.id());
                 boolean hidden=StructureCatalog.hidden(part.id());
@@ -80,7 +80,7 @@ public final class BlueprintService {
 
     private static boolean ordinarySupported(BlockState state) {
         if(WorldSafety.special(state)) return false;
-        if(state.getBlock() instanceof FlowerPotBlock pot && pot.getPotted()!=Blocks.AIR) return pot.getPotted().asItem()!=Items.AIR;
+        if(state.getBlock() instanceof FlowerPotBlock pot && pot.getContent()!=Blocks.AIR) return pot.getContent().asItem()!=Items.AIR;
         return state.getBlock().asItem()!=Items.AIR;
     }
     public static CompoundTag capture(ServerPlayer p,BlockPos first,BlockPos second) {
@@ -106,7 +106,7 @@ public final class BlueprintService {
                 if(!contains) continue;
                 if(!WorldSafety.intact(level,record,false)) throw new UserMessageException("error.copy_modified");
                 included.add(record.id);
-                List<Cell> cells=new ArrayList<>(); for(var c:record.cells) { var be=level.getBlockEntity(c.pos()); cells.add(new Cell(c.pos().subtract(min),dry(c.state()),be==null?null:WorldSafety.sanitize(be.saveWithFullMetadata(level.registryAccess()),false))); }
+                List<Cell> cells=new ArrayList<>(); for(var c:record.cells) { var be=level.getBlockEntity(c.pos()); cells.add(new Cell(c.pos().subtract(min),dry(c.state()),be==null?null:WorldSafety.sanitize(be.saveWithFullMetadata(),false))); }
                 List<Material> materials;
                 if(record.source.equals(ORDINARY)) materials=ordinaryMaterials(cells);
                 else { var def=StructureCatalog.ALL.get(record.source); if(def==null || !def.buildable()) throw new UserMessageException("error.blueprint_recipe", record.source.toString()); materials=def.materials(); }
@@ -120,7 +120,7 @@ public final class BlueprintService {
                 if(state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)) partner=state.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF)==DoubleBlockHalf.UPPER?pos.below():pos.above();
                 if(state.hasProperty(BedBlock.PART)) partner=pos.relative(state.getValue(BedBlock.PART)==BedPart.FOOT?state.getValue(BedBlock.FACING):state.getValue(BedBlock.FACING).getOpposite());
                 if(partner!=null&&(!inside(partner,min,max)||level.getBlockState(partner).getBlock()!=state.getBlock())) throw new UserMessageException("error.incomplete_fixture", pos.toShortString());
-                var be=level.getBlockEntity(pos); ordinary.add(new Cell(pos.subtract(min),dry(state),be==null?null:WorldSafety.sanitize(be.saveWithFullMetadata(level.registryAccess()),false))); total++;
+                var be=level.getBlockEntity(pos); ordinary.add(new Cell(pos.subtract(min),dry(state),be==null?null:WorldSafety.sanitize(be.saveWithFullMetadata(),false))); total++;
             }
             if(total>Config.MAX_BLOCKS.get()) throw new UserMessageException("error.copy_block_count");
         }

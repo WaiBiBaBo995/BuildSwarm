@@ -16,7 +16,7 @@
     }
   ],
   "result": {
-    "id": "buildswarm:swarm_drone",
+    "item": "buildswarm:swarm_drone",
     "count": 4
   }
 }

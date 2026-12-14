@@ -14,7 +14,7 @@ import org.lwjgl.glfw.GLFW;
 
 import static com.pureneko.buildswarm.client.SwarmUi.*;
 
-public final class TaskScreen extends Screen {
+public final class TaskScreen extends SwarmScreen {
     private static final int ROW_HEIGHT=46;
     private final Screen parent;
     private int left,top,panelWidth,panelHeight,rows,offset;
@@ -24,7 +24,7 @@ public final class TaskScreen extends Screen {
     public TaskScreen(Screen parent) { super(Component.translatable("buildswarm.tasks")); this.parent=parent; }
     @Override protected void init() {
         panelWidth=Math.min(422,width-20);
-        int capacity=Math.clamp((height-108)/ROW_HEIGHT,1,8);
+        int capacity=net.minecraft.util.Mth.clamp((height-108)/ROW_HEIGHT,1,8);
         rows=Math.min(capacity,Math.max(3,ownJobs().size()));
         panelHeight=88+rows*ROW_HEIGHT;
         left=(width-panelWidth)/2;
@@ -61,7 +61,7 @@ public final class TaskScreen extends Screen {
         g.fill(0,0,width,height,0x5A070D13);
         window(g,font,left,top,panelWidth,panelHeight,title);
         var jobs=ownJobs();
-        offset=Math.clamp(offset,0,Math.max(0,jobs.size()-rows));
+        offset=net.minecraft.util.Mth.clamp(offset,0,Math.max(0,jobs.size()-rows));
         int right=left+panelWidth-8, listTop=top+31, listHeight=rows*ROW_HEIGHT;
         g.fill(left+8,listTop,right,listTop+listHeight,DEEP);
         if(jobs.isEmpty()) {
@@ -81,7 +81,7 @@ public final class TaskScreen extends Screen {
             int y=listTop+i*ROW_HEIGHT;
             boolean paused=job.getBoolean("Paused");
             int placed=job.getInt("Placed"),total=job.getInt("Total");
-            float fraction=Math.clamp(placed/(float)Math.max(1,total),0,1);
+            float fraction=net.minecraft.util.Mth.clamp(placed/(float)Math.max(1,total),0,1);
             int accent=paused?AMBER:CYAN;
             g.fill(left+8,y,right-8,y+42,ROW);
             g.fill(left+8,y,left+10,y+42,accent);
@@ -117,15 +117,15 @@ public final class TaskScreen extends Screen {
     }
 
     private void scroll(int delta) {
-        offset=Math.clamp(offset+delta,0,Math.max(0,ownJobs().size()-rows));
+        offset=net.minecraft.util.Mth.clamp(offset+delta,0,Math.max(0,ownJobs().size()-rows));
     }
 
-    @Override public boolean mouseScrolled(double mx,double my,double dx,double dy) {
+    @Override public boolean mouseScrolled(double mx,double my,double dy) {
         if(mx>=left+8&&mx<left+panelWidth-8&&my>=top+31&&my<top+31+rows*ROW_HEIGHT) {
             scroll(-(int)Math.signum(dy));
             return true;
         }
-        return super.mouseScrolled(mx,my,dx,dy);
+        return super.mouseScrolled(mx,my,dy);
     }
     @Override public boolean keyPressed(int key,int scan,int modifiers) {
         if(key==GLFW.GLFW_KEY_PAGE_UP||key==GLFW.GLFW_KEY_PAGE_DOWN) {

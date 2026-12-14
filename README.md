@@ -2,9 +2,9 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-![Minecraft Java Edition 1.21.1](https://img.shields.io/badge/Minecraft-1.21.1-56852B)
-![NeoForge 21.1.169+](https://img.shields.io/badge/NeoForge-21.1.169%2B-D86729)
-![Java 21](https://img.shields.io/badge/Java-21-376F9B)
+![Minecraft Java Edition 1.20.1](https://img.shields.io/badge/Minecraft-1.20.1-56852B)
+![Forge 47.4.28+](https://img.shields.io/badge/Forge-47.4.28%2B-D86729)
+![Java 17](https://img.shields.io/badge/Java-17-376F9B)
 
 Build one span of a bridge by hand. Save it as a blueprint, snap the next span to its edge,
 and preview a whole row across the river. The **Constructor Ray** places the blocks layer by
@@ -18,12 +18,12 @@ layer. **Swarm Drones** fly out to help on larger jobs and return when the work 
 
 ## Installation
 
-Use **Minecraft Java Edition 1.21.1**, **Java 21**, and **NeoForge 21.1.169+** for that game version.
+Use **Minecraft Java Edition 1.20.1**, **Java 17**, and **Forge 47.4.28+** for that game version.
 Put the BuildSwarm JAR in your instance’s `mods/` folder. For multiplayer, install the **same JAR**
 on the server and every client. Several builds share the `1.0.0` version number.
 Compare the SHA-256 checksums to verify that the files match.
 
-No other mods are required. [JEI and Applied Energistics 2](#integrations) are optional.
+No other mods are required. [JEI, Applied Energistics 2 and Curios](#integrations) are optional.
 
 ## First build
 
@@ -50,7 +50,7 @@ built-in designs in **Special examples**.
 - **Calibration Station** takes 4 iron ingots and 1 sheet of paper renamed `Calibration Card`
   at an anvil.
 - **Reflecting Pool** fills a 7×7 footprint. Bring two water buckets and the
-  [materials for the basin](src/main/resources/data/buildswarm/recipe/water_basin.json).
+  [materials for the basin](src/main/resources/data/buildswarm/recipes/water_basin.json).
 
 ### Send out your first drone
 
@@ -113,8 +113,13 @@ from the menu. Deleting an entry leaves existing builds in the world.
 
 **Share a design.** Select an entry and click **Export**. Send the entire `BuildSwarm:1:`
 code. The recipient copies it, clicks **Import** in the construction menu, reviews the model
-and material list, then saves it. The receiving world checks the blocks and referenced
-templates and recalculates the cost. Importing leaves the blueprint on the Ray untouched.
+and material list, then saves it. Importing leaves the blueprint on the Ray untouched.
+
+**Sharing across game versions.** Forge 1.20.1, NeoForge 1.21.1 and NeoForge 26.1.2 use the same `BuildSwarm:1:` format.
+
+The destination needs the same blocks and block states. Catalog entries must have matching IDs and geometry. Missing blocks, unavailable states, or changed, hidden or disabled templates cause the import to fail. The receiving world calculates material costs from its own recipes.
+
+Use a new world for each port and follow its data pack format below. The code transfers a design. Player inventories, jobs and full blueprint libraries stay in their original world.
 
 <details>
 <summary>What gets copied, what can fail, and library limits</summary>
@@ -156,20 +161,20 @@ and choose **Construction tasks → Claim returned supplies**.
 
 ## Integrations
 
-- **JEI 19.19.3.224+** (client). Click an ingredient in the construction, blueprint, or
+- **JEI 15.75.0.244+** (client). Click an ingredient in the construction, blueprint, or
   import preview to see its recipes. Esc takes you back to the preview.
-- **Applied Energistics 2 19.2.20+** (client and server). Enable **Use ME materials**.
+- **Applied Energistics 2 15.4.12+** (client and server). Enable **Use ME materials**.
   Carry a linked, charged Wireless Terminal or Wireless Crafting Terminal within range.
-  BuildSwarm checks the offhand, inventory, then Curios slots. It draws from ME storage
+  BuildSwarm checks the offhand and inventory first. It draws from ME storage
   first and uses your inventory for the rest. Refunds go to the player.
+- **Curios 5.14.1+** (client and server). With AE2 installed, BuildSwarm also checks accessory slots for a wireless terminal.
 - **JEI with AE2.** Transfer a structure recipe in the Pattern Encoding Terminal to set
   the processing inputs. This replaces the input list and keeps the outputs and physical
   pattern. For a tag, the most plentiful matching item in the network takes priority.
 
 ## Server settings
 
-Edit `config/buildswarm-server.toml` on the server or in the single-player instance.
-A matching `<world>/serverconfig/buildswarm-server.toml` overrides it for that world.
+Edit `<world>/serverconfig/buildswarm-server.toml`. To supply defaults for new worlds, copy it to `defaultconfigs/buildswarm-server.toml`.
 
 **On shared servers**, the default `PROTECTED` policy blocks ordinary breaking.
 Any player with permission to break the affected blocks can still use the Ray
@@ -221,7 +226,7 @@ Editing an existing entry writes a recipe override and leaves its original templ
 <summary>Data pack example — charge stone bricks for the Platform</summary>
 
 Create `<world>/datapacks/stone-platform/` with these two files.
-The recipe path matches the [built-in recipe](src/main/resources/data/buildswarm/recipe/platform.json)
+The recipe path matches the [built-in recipe](src/main/resources/data/buildswarm/recipes/platform.json)
 so the pack overrides its cost without adding another structure.
 
 **`pack.mcmeta`**
@@ -229,13 +234,13 @@ so the pack overrides its cost without adding another structure.
 ```json
 {
   "pack": {
-    "pack_format": 48,
+    "pack_format": 15,
     "description": "BuildSwarm stone brick platform"
   }
 }
 ```
 
-**`data/buildswarm/recipe/platform.json`**
+**`data/buildswarm/recipes/platform.json`**
 
 ```json
 {
@@ -255,7 +260,7 @@ list for blocks without an item form, such as water sources.
 
 ```text
 data/<namespace>/buildswarm/structures/<path>.nbt
-data/<namespace>/recipe/<path>.json
+data/<namespace>/recipes/<path>.json
 data/<namespace>/buildswarm/categories/<group>.json
 ```
 
@@ -264,8 +269,8 @@ data/<namespace>/buildswarm/categories/<group>.json
   Missing or conflicting recipes leave the template visible but unbuildable.
 - Set `auto_materials` to `true` to derive the cost from the template. Otherwise supply
   `materials`. Each entry needs `count` and either `item` or `tag`. See the
-  [Calibration Station recipe](src/main/resources/data/buildswarm/recipe/calibration_station.json)
-  for an exact `components` match. Only specified components are checked.
+  [Calibration Station recipe](src/main/resources/data/buildswarm/recipes/calibration_station.json)
+  for a custom name stored in the `nbt` field as an SNBT string. Only the requested NBT fields are checked. Replace newer `components` requirements with equivalent 1.20.1 NBT, such as `"nbt": "{CustomModelData:1}"`. A recipe containing `components` or invalid SNBT is rejected.
 - `hidden` hides a design from regular players and JEI. Set `enabled` to `false` and reload
   to prevent new placements. Existing jobs and refunds remain valid. Keep `allow_special_blocks`
   off unless you intend to allow special blocks and raw block entity data.
@@ -273,31 +278,31 @@ data/<namespace>/buildswarm/categories/<group>.json
   list structure IDs in `structures` and sort by ascending `order`. Unlisted designs fall
   back to their recipe’s `category`. For `example:town/workshop`, use the translation key
   `example.structure.town.workshop` in `assets/example/lang/<locale>.json`.
-- If an old blueprint references the Hut or Watchtower, install the optional
-  `buildswarm-legacy-examples.zip` in `<world>/datapacks/`, enable it, and run `/reload`.
+- For a legacy Hut or Watchtower reference, install a data pack for this game version containing the matching template and recipe, then run `/reload`.
 
 </details>
 
 ## Development
 
-Use **JDK 21** and the included Gradle wrapper. On macOS or Linux, use `./gradlew`.
+Use **JDK 17** and the included Gradle wrapper. On macOS or Linux, use `./gradlew`.
 
 ```powershell
 .\gradlew.bat build
 .\gradlew.bat runClient
 .\gradlew.bat runGameTestServer
 .\gradlew.bat runGameTestServer -PwithoutJei
+.\gradlew.bat runGameTestServer -PwithAe2 -PwithCurios
 ```
 
-Find the JAR in `build/libs/`. Add `-PwithAe2` for AE2 and GuideME, and optionally
+Find the JAR in `build/libs/buildswarm-1.20.1-forge-1.0.0.jar`. Add `-PwithAe2` for AE2 and GuideME, and optionally
 `-PwithCurios` for accessory slots. To regenerate just the sample structures and recipes,
 run `node tools/generate-assets.mjs --examples-only`. A normal build does not require Node.js.
 
 When distributing a build, use `-PsourceUrl=<URL>` to link to the corresponding source
-commit from the in-game mod list. The default link points to the BuildSwarm repository.
+commit from the in-game mod list. The default link points to this branch.
 
-[Build configuration](build.gradle) · [Earlier 1.0.0 test results](VALIDATION.json) ·
-[Mod metadata](src/main/resources/META-INF/neoforge.mods.toml)
+[Build configuration](build.gradle) · [Port validation](VALIDATION.json) ·
+[Mod metadata](src/main/resources/META-INF/mods.toml)
 
 ## Licensing
 

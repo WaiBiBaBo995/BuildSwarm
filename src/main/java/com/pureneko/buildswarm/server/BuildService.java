@@ -48,7 +48,7 @@ public final class BuildService {
         else job.drones=drones;
         if(!creative&&GunData.drones(p.getMainHandItem())<drones) throw new InventoryTransaction.MissingMaterials(net.minecraft.network.chat.Component.translatable("buildswarm.missing_drones", drones-GunData.drones(p.getMainHandItem())));
         var payment=creative?null:InventoryTransaction.plan(p,costs,ServerActions.meMaterials(p));
-        job.materials=MaterialFlow.create(p.registryAccess(),costs,payment,total,speed(job),job.launchTicks);
+        job.materials=MaterialFlow.create(p.level().registryAccess(),costs,payment,total,speed(job),job.launchTicks);
         // No world or inventory mutations occur before the entire request passes validation.
         if(payment!=null) InventoryTransaction.commit(p,payment);
         if(job.drones>0) GunData.drones(p.getMainHandItem(),GunData.drones(p.getMainHandItem())-job.drones);
@@ -137,7 +137,7 @@ public final class BuildService {
         for(var r:records) { r.complete=true; for(var c:r.cells) level.blockUpdated(c.pos(),c.state().getBlock()); }
         for(var other:level.getServer().getAllLevels()) if(other!=level) { var history=SwarmSavedData.get(other); if(history.undo.remove(job.owner)!=null) history.changed(); }
         data.undo.put(job.owner,List.copyOf(job.parts)); returnDrones(level,data,job);
-        BuildEffects.sound(level,records.getFirst().bounds.getCenter(),SoundEvents.BEACON_DEACTIVATE,0.5f,1.5f);
+        BuildEffects.sound(level,records.get(0).bounds.getCenter(),SoundEvents.BEACON_DEACTIVATE,0.5f,1.5f);
         ServerActions.notice(level.getServer().getPlayerList().getPlayer(job.owner),"notice.build_done");
     }
     public static void cancel(ServerPlayer p,UUID id) {
@@ -165,7 +165,7 @@ public final class BuildService {
         if(job.drones==0) return;
         var p=level.getServer().getPlayerList().getPlayer(job.owner);
         if(p!=null) for(int slot=0;slot<p.getInventory().getContainerSize();slot++) {
-            var s=p.getInventory().getItem(slot); if(s.is(BuildSwarm.RAY)&&GunData.id(s).equals(job.gun)) {
+            var s=p.getInventory().getItem(slot); if(s.is(BuildSwarm.RAY.get())&&GunData.id(s).equals(job.gun)) {
                 int available=GunData.freeDroneSlots(s,Config.DRONE_SLOTS.get()); int n=Math.min(available,job.drones); GunData.drones(s,GunData.drones(s)+n); job.drones-=n; p.containerMenu.broadcastChanges(); break;
             }
         }

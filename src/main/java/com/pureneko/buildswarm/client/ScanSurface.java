@@ -57,7 +57,7 @@ record ScanSurface(Vec3 center,Vec3 across,Vec3 along) {
 
     static ScanSurface select(BlockGetter level,List<Cell> cells,int group,int groups,Vec3 source,Vec3 camera,boolean drone) {
         int first=group*cells.size()/groups, end=(group+1)*cells.size()/groups;
-        var section=HashMap.<BlockPos,Cell>newHashMap(end-first);
+        var section=new HashMap<BlockPos,Cell>(end-first);
         for(int i=first;i<end;i++) section.put(cells.get(i).pos(),cells.get(i));
 
         // A midpoint between the first and last positions can be in empty space.
@@ -107,6 +107,6 @@ record ScanSurface(Vec3 center,Vec3 across,Vec3 along) {
     }
 
     Vec3 line(double phase) {
-        return center.add(along.scale(-0.92*Math.cos(phase*Math.TAU)));
+        return center.add(along.scale(-0.92*Math.cos(phase*(2 * Math.PI))));
     }
 }

@@ -10,13 +10,13 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.fml.ModContainer;
-import net.neoforged.fml.common.Mod;
-import net.neoforged.fml.config.ModConfig;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.registries.DeferredRegister;
-import net.neoforged.neoforge.registries.DeferredItem;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.config.ModConfig;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.registries.DeferredRegister;
+import net.minecraftforge.registries.RegistryObject;
 import org.slf4j.Logger;
 import com.mojang.logging.LogUtils;
 
@@ -24,22 +24,23 @@ import com.mojang.logging.LogUtils;
 public final class BuildSwarm {
     public static final String ID = "buildswarm";
     public static final Logger LOG = LogUtils.getLogger();
-    public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(ID);
-    public static final DeferredItem<Item> DRONE = ITEMS.registerSimpleItem("swarm_drone");
-    public static final DeferredItem<ConstructorRayItem> RAY = ITEMS.register("constructor_ray", () -> new ConstructorRayItem(new Item.Properties().stacksTo(1).fireResistant()));
+    public static final DeferredRegister<Item> ITEMS = DeferredRegister.create(Registries.ITEM, ID);
+    public static final RegistryObject<Item> DRONE = ITEMS.register("swarm_drone", () -> new Item(new Item.Properties()));
+    public static final RegistryObject<ConstructorRayItem> RAY = ITEMS.register("constructor_ray", () -> new ConstructorRayItem(new Item.Properties().stacksTo(1).fireResistant()));
     public static final DeferredRegister<CreativeModeTab> TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, ID);
     static {
         TABS.register("main", () -> CreativeModeTab.builder().title(Component.translatable("buildswarm.creative_tab"))
-            .icon(() -> RAY.toStack()).displayItems((p, out) -> { out.accept(RAY); out.accept(DRONE); }).build());
+            .icon(() -> RAY.get().getDefaultInstance()).displayItems((p, out) -> { out.accept(RAY.get()); out.accept(DRONE.get()); }).build());
     }
-    public BuildSwarm(IEventBus bus, ModContainer container) {
+    public BuildSwarm(FMLJavaModLoadingContext container) {
+        IEventBus bus = container.getModEventBus();
         ITEMS.register(bus); TABS.register(bus);
         StructureRecipe.register(bus);
         container.registerConfig(ModConfig.Type.SERVER, Config.SPEC);
         container.registerConfig(ModConfig.Type.CLIENT, ClientConfig.SPEC);
-        bus.addListener(Network::register);
-        NeoForge.EVENT_BUS.register(ServerEvents.class);
-        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.AddReloadListenerEvent e) -> StructureCatalog.reload(e));
+        Network.register();
+        MinecraftForge.EVENT_BUS.register(ServerEvents.class);
+        MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.AddReloadListenerEvent e) -> StructureCatalog.reload(e));
     }
     public static ResourceLocation id(String path) { return ResourceLocation.fromNamespaceAndPath(ID, path); }
 }

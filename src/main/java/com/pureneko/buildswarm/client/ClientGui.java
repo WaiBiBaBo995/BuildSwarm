@@ -16,11 +16,12 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.RenderTooltipEvent;
-import net.neoforged.neoforge.client.event.ScreenEvent;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
+import net.minecraftforge.client.event.RenderTooltipEvent;
+import net.minecraftforge.client.event.ScreenEvent;
+import net.minecraftforge.client.gui.overlay.ForgeGui;
 import org.lwjgl.glfw.GLFW;
 
 import static com.pureneko.buildswarm.client.SwarmUi.*;
@@ -28,7 +29,6 @@ import static com.pureneko.buildswarm.client.SwarmUi.*;
 @EventBusSubscriber(modid=BuildSwarm.ID,value=Dist.CLIENT)
 public final class ClientGui {
     private static final ResourceLocation SLOT_TEXTURE=ResourceLocation.withDefaultNamespace("textures/gui/container/generic_54.png");
-    private static final ResourceLocation SLOT_BACKGROUND=ResourceLocation.withDefaultNamespace("popup/background");
     private static final int SLOT_PITCH=20,SLOT_SIZE=18,PADDING=2;
     private static final Map<Integer,Screen> capturedClicks=new HashMap<>();
     private static Slot expanded;
@@ -119,17 +119,17 @@ public final class ClientGui {
     }
 
     private static boolean visible(Minecraft mc) {
-        return ClientInput.holding()&&!mc.options.hideGui&&mc.screen==null&&!mc.gui.getDebugOverlay().showDebugScreen();
+        return ClientInput.holding()&&!mc.options.hideGui&&mc.screen==null&&!mc.options.renderDebug;
     }
 
-    private static void demolitionProgress(GuiGraphics g) {
+    private static void demolitionProgress(ForgeGui gui,GuiGraphics g) {
         var mc=Minecraft.getInstance();
         double betweenPackets=Math.min(2,(System.nanoTime()-ClientState.progressReceived)/50_000_000.0);
         float fraction=Math.max(ClientState.displayedProgress,(float)Math.min(0.99,(ClientState.progress+betweenPackets)/ClientState.total));
         ClientState.displayedProgress=fraction;
 
-        // NeoForge has stacked hearts, armor, mount health and air by this layer.
-        int base=Math.max(mc.gui.leftHeight,mc.gui.rightHeight);
+        // MinecraftForge has stacked hearts, armor, mount health and air by this layer.
+        int base=Math.max(gui.leftHeight,gui.rightHeight);
         int center=g.guiWidth()/2,y=g.guiHeight()-base-12;
         var text=Component.translatable("buildswarm.demolishing",ClientState.demolitionCount);
         int w=Math.min(g.guiWidth()-16,Math.max(144,mc.font.width(text)+8)),x=center-w/2;
@@ -139,14 +139,14 @@ public final class ClientGui {
         g.fill(x,y+11,x+w,y+15,LINE);
         g.fill(x,y+11,x+Math.round(w*fraction),y+15,RED);
         // Reserve space for the item name and action bar. Creative moves the name 14px down.
-        mc.gui.leftHeight=mc.gui.rightHeight=base+26+(mc.gameMode.canHurtPlayer()?0:14);
+        gui.leftHeight=gui.rightHeight=base+26+(mc.gameMode.canHurtPlayer()?0:14);
     }
 
-    static void status(GuiGraphics g,DeltaTracker delta) {
+    static void status(ForgeGui gui,GuiGraphics g) {
         var mc=Minecraft.getInstance();
         if(!visible(mc)) return;
         if(ClientState.mode==ClientState.Mode.DEMOLISH&&ClientState.demolitionCount>0&&ClientState.total>0) {
-            demolitionProgress(g);
+            demolitionProgress(gui,g);
             return;
         }
         String title=switch(ClientState.mode) {
@@ -164,7 +164,7 @@ public final class ClientGui {
             detail=Component.translatable(mc.player.isCreative()?"buildswarm.preview_creative":"buildswarm.preview_status",count,blocks,drones,locked).getString();
         } else if(ClientState.developer) detail=Component.translatable("key.buildswarm.developer").getString();
 
-        int base=Math.max(mc.gui.leftHeight,mc.gui.rightHeight);
+        int base=Math.max(gui.leftHeight,gui.rightHeight);
         int width=mc.font.width(title)+(detail.isEmpty()?0:8+mc.font.width(detail));
         float scale=Math.min(1,(g.guiWidth()-16f)/width);
         statusWidth=Math.round(width*scale);
@@ -176,10 +176,10 @@ public final class ClientGui {
         if(!detail.isEmpty()) g.drawString(mc.font,detail,mc.font.width(title)+8,0,0xFFFFFFFF);
         pose.popPose();
         // Reserve a row before vanilla draws the selected item name and action-bar message.
-        mc.gui.leftHeight=mc.gui.rightHeight=base+12+(mc.gameMode.canHurtPlayer()?0:14);
+        gui.leftHeight=gui.rightHeight=base+12+(mc.gameMode.canHurtPlayer()?0:14);
     }
 
-    public static void render(GuiGraphics g,DeltaTracker delta) {
+    public static void render(ForgeGui gui,GuiGraphics g) {
         var mc=Minecraft.getInstance();
         if(!visible(mc)) return;
         boolean projecting=ClientState.mode==ClientState.Mode.BUILD&&!ClientState.parts().isEmpty();
@@ -190,14 +190,14 @@ public final class ClientGui {
             lastContext=context;
             timing.enter(now);
         }
-        ControlHints.draw(g,mc.font,controls(projecting,timing.expanded(now)),Math.max(mc.gui.leftHeight,mc.gui.rightHeight),statusWidth);
+        ControlHints.draw(g,mc.font,controls(projecting,timing.expanded(now)),Math.max(gui.leftHeight,gui.rightHeight),statusWidth);
     }
 
     @SubscribeEvent public static void inventory(ScreenEvent.Render.Post event) {
         if(!(event.getScreen() instanceof AbstractContainerScreen<?> screen)) return;
         if(!overPopup(screen,event.getMouseX(),event.getMouseY())) {
             var hovered=screen.getSlotUnderMouse();
-            if(hovered==null||!hovered.getItem().is(BuildSwarm.RAY)) { expanded=null; return; }
+            if(hovered==null||!hovered.getItem().is(BuildSwarm.RAY.get())) { expanded=null; return; }
             expanded=hovered; expandedScreen=screen; int slots=visibleSlots(hovered);
             slotWidth=(Math.min(8,slots)-1)*SLOT_PITCH+SLOT_SIZE;
             slotHeight=((slots-1)/8)*SLOT_PITCH+SLOT_SIZE;
@@ -205,7 +205,7 @@ public final class ClientGui {
             slotY=Math.max(PADDING,screen.getGuiTop()+hovered.y-1-slotHeight-2);
         }
         var g=event.getGuiGraphics(); g.pose().pushPose(); g.pose().translate(0,0,450);
-        g.blitSprite(SLOT_BACKGROUND,slotX-PADDING,slotY-PADDING,slotWidth+2*PADDING,slotHeight+2*PADDING);
+        SwarmUi.box(g,slotX-PADDING,slotY-PADDING,slotWidth+2*PADDING,slotHeight+2*PADDING,SwarmUi.PANEL,SwarmUi.LINE);
         int[] drones=GunData.droneSlots(expanded.getItem());
         for(int i=0;i<visibleSlots(expanded);i++) {
             int x=slotX+i%8*SLOT_PITCH,y=slotY+i/8*SLOT_PITCH;
@@ -230,7 +230,7 @@ public final class ClientGui {
         return Config.DRONE_SLOTS.get();
     }
     private static boolean overPopup(Screen screen,double x,double y) {
-        return expanded!=null&&expandedScreen==screen&&expanded.getItem().is(BuildSwarm.RAY)
+        return expanded!=null&&expandedScreen==screen&&expanded.getItem().is(BuildSwarm.RAY.get())
             &&x>=slotX-PADDING&&x<slotX+slotWidth+PADDING&&y>=slotY-PADDING&&y<slotY+slotHeight+PADDING;
     }
     private static int droneSlotAt(double mouseX,double mouseY) {
@@ -250,20 +250,20 @@ public final class ClientGui {
         var cursor=screen.getMenu().getCarried();
         boolean popup=overPopup(screen,event.getMouseX(),event.getMouseY());
         var slot=popup?expanded:screen.getSlotUnderMouse();
-        if(!popup&&(button!=GLFW.GLFW_MOUSE_BUTTON_LEFT||!cursor.is(BuildSwarm.DRONE)||slot==null||!slot.getItem().is(BuildSwarm.RAY))) return;
+        if(!popup&&(button!=GLFW.GLFW_MOUSE_BUTTON_LEFT||!cursor.is(BuildSwarm.DRONE.get())||slot==null||!slot.getItem().is(BuildSwarm.RAY.get()))) return;
 
         // Vanilla handles release and dragging separately, even when the press was canceled.
         capturedClicks.put(button,screen);
         event.setCanceled(true);
         int droneSlot=popup?droneSlotAt(event.getMouseX(),event.getMouseY()):-1;
         if(popup&&(droneSlot<0||(button!=GLFW.GLFW_MOUSE_BUTTON_LEFT&&button!=GLFW.GLFW_MOUSE_BUTTON_RIGHT)
-            ||(!cursor.isEmpty()&&!cursor.is(BuildSwarm.DRONE)))) return;
+            ||(!cursor.isEmpty()&&!cursor.is(BuildSwarm.DRONE.get())))) return;
 
         var out=Network.message("drone_click"); out.putInt("menu",p.containerMenu.containerId); out.putInt("slot",slot.index); out.putInt("button",button); out.putBoolean("shift",Screen.hasShiftDown());
         out.putInt("droneSlot",droneSlot);
         if(screen instanceof CreativeModeInventoryScreen) {
             int index=-1; for(int i=0;i<p.getInventory().getContainerSize();i++) if(p.getInventory().getItem(i)==slot.getItem()) { index=i; break; }
-            if(index<0) return; out.putInt("inventorySlot",index); if(!cursor.isEmpty()) out.put("creativeCursor",cursor.save(p.registryAccess()));
+            if(index<0) return; out.putInt("inventorySlot",index); if(!cursor.isEmpty()) out.put("creativeCursor",cursor.save(new net.minecraft.nbt.CompoundTag()));
         }
         Network.request(out);
     }

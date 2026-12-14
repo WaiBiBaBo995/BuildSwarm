@@ -28,8 +28,8 @@ class ConstructorRayModelTest {
             .findFirst().orElseThrow();
         var predicates = override.getPredicates().toList();
         assertEquals(1, predicates.size());
-        assertEquals("buildswarm:demolish", predicates.getFirst().getProperty().toString());
-        assertEquals(1f, predicates.getFirst().getValue());
+        assertEquals("buildswarm:demolish", predicates.get(0).getProperty().toString());
+        assertEquals(1f, predicates.get(0).getValue());
         var variant = BlockModel.fromString(text("models/" + override.getModel().getPath() + ".json"));
         assertTrue(variant.getOverrides().isEmpty());
         assertEquals(base.getMaterial("#1"), variant.getMaterial("#1"));
@@ -45,7 +45,7 @@ class ConstructorRayModelTest {
         var pulse = variant.getMaterial("#0").texture();
         assertEquals("buildswarm:item/constructor_ray_demolish_pulse", pulse.toString());
         long faces = variant.getElements().stream().flatMap(e -> e.faces.values().stream())
-            .filter(f -> variant.getMaterial(f.texture()).texture().equals(pulse)).count();
+            .filter(f -> variant.getMaterial(f.texture).texture().equals(pulse)).count();
         assertEquals(4, faces);
         String path = "textures/" + pulse.getPath() + ".png";
         var meta = AnimationMetadataSection.SERIALIZER.fromJson(

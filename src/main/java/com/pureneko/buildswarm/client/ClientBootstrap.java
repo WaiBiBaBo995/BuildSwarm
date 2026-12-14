@@ -6,14 +6,13 @@ import com.pureneko.buildswarm.item.ConstructorRayItem;
 import com.pureneko.buildswarm.network.Network;
 import net.minecraft.client.*;
 import net.minecraft.client.renderer.item.ItemProperties;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
-import net.neoforged.neoforge.client.event.*;
-import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
-import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsEvent;
-import net.neoforged.neoforge.client.settings.*;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
+import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
+import net.minecraftforge.client.event.*;
+import net.minecraftforge.client.gui.overlay.VanillaGuiOverlay;
+import net.minecraftforge.client.settings.*;
 import org.lwjgl.glfw.GLFW;
 
 @EventBusSubscriber(modid=BuildSwarm.ID,bus=EventBusSubscriber.Bus.MOD,value=Dist.CLIENT)
@@ -39,12 +38,9 @@ public final class ClientBootstrap {
                 RaySwitch.redModel(entity,stack)?1.0F:0.0F);
         });
     }
-    @SubscribeEvent public static void extensions(RegisterClientExtensionsEvent event) {
-        event.registerItem(new RaySwitch(),BuildSwarm.RAY.get());
-    }
     @SubscribeEvent public static void keys(RegisterKeyMappingsEvent event) { for(var k:new KeyMapping[]{LOCK,MODE,DEMOLISH,UNDO,COPY,PASTE,UP,DOWN,FORWARD,BACK,LEFT,RIGHT,DEVELOPER}) event.register(k); }
-    @SubscribeEvent public static void hud(RegisterGuiLayersEvent event) {
-        event.registerAbove(VanillaGuiLayers.AIR_LEVEL,BuildSwarm.id("tool_status"),ClientGui::status);
-        event.registerAboveAll(BuildSwarm.id("controls"),ClientGui::render);
+    @SubscribeEvent public static void hud(RegisterGuiOverlaysEvent event) {
+        event.registerAbove(VanillaGuiOverlay.AIR_LEVEL.id(),"tool_status",(gui,graphics,tick,width,height) -> ClientGui.status(gui,graphics));
+        event.registerAboveAll("controls",(gui,graphics,tick,width,height) -> ClientGui.render(gui,graphics));
     }
 }

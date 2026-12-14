@@ -28,13 +28,13 @@ final class ControlHints {
             available=Math.min(available,gap*count/(2*(i+1)-count));
             break;
         }
-        int step=Math.clamp(available/count,13,18);
+        int step=net.minecraft.util.Mth.clamp(available/count,13,18);
         int total=count*step-1;
         float scale=Math.min(1f,(float)available/total);
         return new Layout(step,scale,(float)Math.floor((height-total*scale)/2));
     }
 
-    @SuppressWarnings("deprecation") // Batch the pixel bevels with GuiGraphics on 1.21.1.
+    @SuppressWarnings("deprecation") // Batch the pixel bevels with GuiGraphics.
     static void draw(GuiGraphics g,Font font,List<Hint> hints,int bottom,int statusWidth) {
         if(hints.isEmpty()) return;
         int[] widths=new int[hints.size()];

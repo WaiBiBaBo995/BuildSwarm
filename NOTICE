@@ -14,7 +14,7 @@ License, v. 2.0. If a copy of the MPL was not distributed with this
 file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 See LICENSE for the full terms. In a JAR, the displayURL field in
-META-INF/neoforge.mods.toml links to the source for that build.
+META-INF/mods.toml links to the source for that build.
 
 Artwork (CC-BY-4.0)
 

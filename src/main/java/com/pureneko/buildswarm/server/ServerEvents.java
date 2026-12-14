@@ -4,23 +4,37 @@ import com.pureneko.buildswarm.*;
 import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.*;
-import net.neoforged.bus.api.*;
-import net.neoforged.neoforge.event.*;
-import net.neoforged.neoforge.event.entity.player.PlayerEvent;
-import net.neoforged.neoforge.event.level.*;
-import net.neoforged.neoforge.event.tick.LevelTickEvent;
+import net.minecraftforge.eventbus.api.*;
+import net.minecraftforge.event.*;
+import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.level.*;
 
 public final class ServerEvents {
-    @SubscribeEvent public static void tick(LevelTickEvent.Post event) { if(event.getLevel() instanceof ServerLevel level) { BuildService.tick(level); ServerActions.tick(level); WorldSafety.endTick(level); } }
-    @SubscribeEvent public static void falling(net.neoforged.neoforge.event.entity.EntityJoinLevelEvent event) {
+    @SubscribeEvent public static void tick(TickEvent.LevelTickEvent event) { if(event.phase==TickEvent.Phase.END && event.level instanceof ServerLevel level) { BuildService.tick(level); ServerActions.tick(level); WorldSafety.endTick(level); } }
+    // 1.20.1 LiquidBlock.pickupBlock lacks the player parameter. Handle the player
+    // prediction here, while the mixin also covers dispensers and direct calls.
+    @SubscribeEvent public static void bucket(net.minecraftforge.event.entity.player.FillBucketEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)
+                || !event.getEmptyBucket().is(net.minecraft.world.item.Items.BUCKET)
+                || !(event.getTarget() instanceof net.minecraft.world.phys.BlockHitResult hit)
+                || hit.getType() != net.minecraft.world.phys.HitResult.Type.BLOCK
+                || !(event.getLevel().getBlockState(hit.getBlockPos()).getBlock() instanceof net.minecraft.world.level.block.LiquidBlock)) return;
+        var data = SwarmSavedData.peek(player.serverLevel());
+        var record = data == null ? null : data.at(hit.getBlockPos());
+        if (record != null && (!record.complete || Config.BREAK_POLICY.get() != Config.BreakPolicy.VANILLA)) {
+            event.setCanceled(true);
+            if (player.connection != null) player.inventoryMenu.sendAllDataToRemote();
+        }
+    }
+    @SubscribeEvent public static void falling(net.minecraftforge.event.entity.EntityJoinLevelEvent event) {
         if(!(event.getLevel() instanceof ServerLevel level)||!(event.getEntity() instanceof net.minecraft.world.entity.item.FallingBlockEntity falling)) return;
         var data=SwarmSavedData.peek(level); if(data==null) return;
         if(data.at(falling.blockPosition())!=null||WorldSafety.recentlyCleared(level,falling.blockPosition())) event.setCanceled(true);
     }
-    @SubscribeEvent public static void enderman(net.neoforged.neoforge.event.entity.EntityMobGriefingEvent event) {
+    @SubscribeEvent public static void enderman(net.minecraftforge.event.entity.EntityMobGriefingEvent event) {
         if(!(event.getEntity() instanceof net.minecraft.world.entity.monster.EnderMan)||!(event.getEntity().level() instanceof ServerLevel level)||Config.BREAK_POLICY.get()==Config.BreakPolicy.VANILLA) return;
         var data=SwarmSavedData.peek(level); if(data==null) return;
-        if(data.structures.values().stream().anyMatch(r->r.bounds.distanceToSqr(event.getEntity().position())<=16)) event.setCanGrief(false);
+        if(data.structures.values().stream().anyMatch(r->r.bounds.distanceToSqr(event.getEntity().position())<=16)) event.setResult(Event.Result.DENY);
     }
     @SubscribeEvent public static void copyPreferences(PlayerEvent.Clone event) {
         if(event.getOriginal().getPersistentData().getBoolean(ServerActions.AE_MATERIALS)) {

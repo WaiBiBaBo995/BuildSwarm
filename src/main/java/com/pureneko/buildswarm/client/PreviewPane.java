@@ -8,7 +8,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
-import net.neoforged.fml.ModList;
+import net.minecraftforge.fml.ModList;
 
 import static com.pureneko.buildswarm.client.SwarmUi.*;
 
@@ -130,7 +130,7 @@ final class PreviewPane {
     boolean scroll(double mx,double my,double delta) {
         if(inView(mx,my)) scene.scroll(delta);
         else if(mx>=x&&mx<x+w&&my>=labelY()&&my<y+h)
-            offset=Math.clamp(offset-(int)Math.signum(delta)*columns,0,maxOffset);
+            offset=net.minecraft.util.Mth.clamp(offset-(int)Math.signum(delta)*columns,0,maxOffset);
         else return false;
         return true;
     }

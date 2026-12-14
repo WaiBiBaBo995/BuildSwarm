@@ -32,7 +32,7 @@ public final class Voxels {
             pos.add(IntTag.valueOf(cell.pos().getX())); pos.add(IntTag.valueOf(cell.pos().getY())); pos.add(IntTag.valueOf(cell.pos().getZ()));
             b.put("pos", pos); b.putInt("state", index); if (cell.nbt() != null) b.put("nbt", cell.nbt().copy()); blocks.add(b);
         }
-        tag.put("palette", palette); tag.put("blocks", blocks); tag.putInt("DataVersion", 3955);
+        tag.put("palette", palette); tag.put("blocks", blocks); tag.putInt("DataVersion", 3465);
         return tag;
     }
     public static BlockPos size(List<Cell> cells) {

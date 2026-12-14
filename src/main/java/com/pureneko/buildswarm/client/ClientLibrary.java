@@ -151,7 +151,7 @@ final class ClientLibrary {
         if(!t.hasUUID("request")||!pending.remove(action,t.getUUID("request"))) return;
         var id=t.hasUUID("id")?key(t.getUUID("id")):null;
         if(t.contains("error")) {
-            var reason=Component.Serializer.fromJson(t.getString("error"),mc.level.registryAccess());
+            var reason=Component.Serializer.fromJson(t.getString("error"));
             if(action.equals("view")) viewFailure=reason;
             if(screen instanceof LibraryEditScreen editor) editor.retry();
             notice(reason,true);

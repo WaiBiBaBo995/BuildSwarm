@@ -1,7 +1,7 @@
 package com.pureneko.buildswarm.client;
 
 import com.mojang.blaze3d.vertex.*;
-import com.mojang.blaze3d.systems.RenderSystem;
+import static com.pureneko.buildswarm.client.SwarmRenderTypes.*;
 import com.mojang.math.Axis;
 import com.pureneko.buildswarm.*;
 import com.pureneko.buildswarm.data.*;
@@ -14,39 +14,16 @@ import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.*;
 import net.minecraft.world.phys.*;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
+import net.minecraftforge.client.event.RenderLevelStageEvent;
 
 @EventBusSubscriber(modid=BuildSwarm.ID,value=Dist.CLIENT)
 public final class HologramRenderer {
     private static final float SKY_R=0x87/255f, SKY_G=0xCE/255f, SKY_B=0xEB/255f;
-    // Show the entire selection, including the back of the box, without changing world depth.
-    private static final RenderStateShard.DepthTestStateShard OVERLAY_DEPTH=
-        new RenderStateShard.DepthTestStateShard("buildswarm_overlay",org.lwjgl.opengl.GL11.GL_ALWAYS) {
-            @Override public void setupRenderState() { RenderSystem.disableDepthTest(); }
-            @Override public void clearRenderState() { RenderSystem.enableDepthTest(); }
-        };
-    private static final RenderType FACES=RenderType.create("buildswarm_faces",DefaultVertexFormat.POSITION_COLOR,
-        VertexFormat.Mode.TRIANGLE_STRIP,1536,RenderType.CompositeState.builder()
-            .setShaderState(RenderStateShard.POSITION_COLOR_SHADER).setDepthTestState(OVERLAY_DEPTH)
-            .setCullState(RenderStateShard.NO_CULL).setWriteMaskState(RenderStateShard.COLOR_WRITE)
-            .setTransparencyState(RenderStateShard.TRANSLUCENT_TRANSPARENCY).createCompositeState(false));
-    private static final RenderType EDGES=RenderType.create("buildswarm_edges",DefaultVertexFormat.POSITION_COLOR_NORMAL,
-        VertexFormat.Mode.LINES,1536,RenderType.CompositeState.builder()
-            .setShaderState(RenderStateShard.RENDERTYPE_LINES_SHADER).setDepthTestState(OVERLAY_DEPTH)
-            .setCullState(RenderStateShard.NO_CULL).setWriteMaskState(RenderStateShard.COLOR_WRITE)
-            .setTransparencyState(RenderStateShard.TRANSLUCENT_TRANSPARENCY).createCompositeState(false));
     private static final long FLIGHT_MS=DroneMotion.FLIGHT_MS;
     private static final RenderType DRONE_LAYER=RenderType.entityCutout(BuildSwarm.id("textures/item/swarm_drone.png"));
-    // Test against terrain, but don't let translucent, unbuilt cells occlude the lens or scan.
-    private static final RenderType UPCOMING=RenderType.create("buildswarm_upcoming",DefaultVertexFormat.BLOCK,
-        VertexFormat.Mode.QUADS,65536,false,true,RenderType.CompositeState.builder()
-            .setShaderState(RenderStateShard.RENDERTYPE_TRANSLUCENT_SHADER).setLightmapState(RenderStateShard.LIGHTMAP)
-            .setTextureState(RenderStateShard.BLOCK_SHEET_MIPPED).setWriteMaskState(RenderStateShard.COLOR_WRITE)
-            .setTransparencyState(RenderStateShard.TRANSLUCENT_TRANSPARENCY)
-            .setOutputState(RenderStateShard.TRANSLUCENT_TARGET).createCompositeState(false));
     private static final SwarmDroneModel DRONE_MODEL=new SwarmDroneModel();
     private record Flight(CompoundTag tag,long appeared,long returned,List<DroneMotion> drones,List<ScanBeam> beams) {}
     private static final Map<UUID,Flight> flights=new HashMap<>();
@@ -62,13 +39,13 @@ public final class HologramRenderer {
         Vec3 to=point(packet,"To");
         UUID job=packet.hasUUID("Job")?packet.getUUID("Job"):UUID.randomUUID();
         long sequence=packet.getLong("Sequence"), now=System.nanoTime()/1_000_000, start=now;
-        long duration=packet.contains("Ticks")?Math.clamp(packet.getInt("Ticks"),1,20)*50L:500;
+        long duration=packet.contains("Ticks")?net.minecraft.util.Mth.clamp(packet.getInt("Ticks"),1,20)*50L:500;
         // Network bursts should neither launch a pile in one frame nor leave a backlog.
         for(var previous:materials) if(previous.job().equals(job)) start=Math.max(start,previous.start()+95);
         if(start-now>140) return;
         for(var entry:packet.getList("Items",net.minecraft.nbt.Tag.TAG_COMPOUND)) {
             if(materials.size()>=120) break;
-            var item=ItemStack.parseOptional(level.registryAccess(),(CompoundTag)entry);
+            var item=ItemStack.of((CompoundTag)entry);
             if(!item.isEmpty()) {
                 materials.add(new MaterialFlight(job,item,MaterialMotion.launch(from,to,sequence++),start,duration));
                 start+=150;
@@ -112,8 +89,7 @@ public final class HologramRenderer {
         buffers.endBatch(RenderType.translucent()); buffers.endBatch(RenderType.lines());
     }
     private static void demolitionHighlights(RenderLevelStageEvent event) {
-        var pose=new PoseStack();
-        pose.mulPose(event.getModelViewMatrix());
+        var pose=event.getPoseStack();
         var camera=event.getCamera().getPosition();
         var buffers=Minecraft.getInstance().renderBuffers().bufferSource();
         var hovered=ClientState.hoveredStructure();
@@ -156,7 +132,7 @@ public final class HologramRenderer {
             var start=origin.offset(i*layout[0]*size.getX(),0,i*layout[1]*size.getZ());
             for(var def:parts) {
                 var cells=Placement.transform(def,offset,start,ClientState.rotation);
-                if(cells.isEmpty()) continue; var box=new AABB(cells.getFirst().pos()); for(var c:cells) box=box.minmax(new AABB(c.pos()));
+                if(cells.isEmpty()) continue; var box=new AABB(cells.get(0).pos()); for(var c:cells) box=box.minmax(new AABB(c.pos()));
                 if(!e.getFrustum().isVisible(box)) continue;
                 boolean bad=false;
                 for(var c:cells) if(!mc.level.getBlockState(c.pos()).canBeReplaced()) { bad=true; break; }
@@ -200,7 +176,7 @@ public final class HologramRenderer {
             var tag=flight.tag();
             double x=tag.getDouble("X"),y=tag.getDouble("Y"),z=tag.getDouble("Z"),height=tag.getDouble("Height");
             var owner=mc.level.getPlayerByUUID(tag.getUUID("Owner"));
-            var home=owner==null?new Vec3(x,y+2,z):owner.getPosition(e.getPartialTick().getGameTimeDeltaPartialTick(false)).add(0,1.2,0);
+            var home=owner==null?new Vec3(x,y+2,z):owner.getPosition(e.getPartialTick()).add(0,1.2,0);
             int count=flight.drones().size();
             var upcoming=ClientState.upcoming.getOrDefault(entry.getKey(),List.of());
             boolean scanning=alive.contains(entry.getKey())&&flight.returned()==0&&tag.getInt("LaunchTicks")==0&&!tag.getBoolean("Paused")&&!upcoming.isEmpty();
@@ -236,7 +212,7 @@ public final class HologramRenderer {
             // Finish the opaque batch before switching buffers for translucent scan fans.
             if(vertices!=null) buffers.endBatch(DRONE_LAYER);
             var beams=flight.beams();
-            if(!scanning||(count==0&&(owner==null||!owner.getMainHandItem().is(BuildSwarm.RAY)))) {
+            if(!scanning||(count==0&&(owner==null||!owner.getMainHandItem().is(BuildSwarm.RAY.get())))) {
                 beams.clear();
                 continue;
             }
@@ -250,8 +226,8 @@ public final class HologramRenderer {
     }
     private static void edge(VertexConsumer buffer,PoseStack pose,Vec3 a,Vec3 b,int color) {
         var d=b.subtract(a).normalize();
-        for(var v:List.of(a,b)) buffer.addVertex(pose.last().pose(),(float)v.x,(float)v.y,(float)v.z)
-            .setColor(color).setNormal(pose.last(),(float)d.x,(float)d.y,(float)d.z);
+        for(var v:List.of(a,b)) buffer.vertex(pose.last().pose(),(float)v.x,(float)v.y,(float)v.z)
+            .color(color).normal(pose.last().normal(),(float)d.x,(float)d.y,(float)d.z).endVertex();
     }
     private static void renderMaterials(PoseStack pose,MultiBufferSource buffers,Vec3 camera) {
         var mc=Minecraft.getInstance(); long now=System.nanoTime()/1_000_000;
@@ -273,11 +249,14 @@ public final class HologramRenderer {
     private static AABB bounds(CompoundTag t) { var min=t.getIntArray("Min"); var max=t.getIntArray("Max"); return new AABB(min[0],min[1],min[2],max[0],max[1],max[2]); }
     private static void line(PoseStack pose,MultiBufferSource buffers,AABB box,Vec3 camera,float r,float g,float b,float a) { LevelRenderer.renderLineBox(pose,buffers.getBuffer(RenderType.lines()),box.move(-camera.x,-camera.y,-camera.z),r,g,b,a); }
     private record Tint(VertexConsumer target,float r,float g,float b,float a) implements VertexConsumer {
-        @Override public VertexConsumer addVertex(float x,float y,float z) { target.addVertex(x,y,z); return this; }
-        @Override public VertexConsumer setColor(int red,int green,int blue,int alpha) { target.setColor((int)(red*r),(int)(green*g),(int)(blue*b),(int)(alpha*a)); return this; }
-        @Override public VertexConsumer setUv(float u,float v) { target.setUv(u,v); return this; }
-        @Override public VertexConsumer setUv1(int u,int v) { target.setUv1(u,v); return this; }
-        @Override public VertexConsumer setUv2(int u,int v) { target.setUv2(u,v); return this; }
-        @Override public VertexConsumer setNormal(float x,float y,float z) { target.setNormal(x,y,z); return this; }
+        @Override public void endVertex() { target.endVertex(); }
+        @Override public void defaultColor(int red,int green,int blue,int alpha) { target.defaultColor(red,green,blue,alpha); }
+        @Override public void unsetDefaultColor() { target.unsetDefaultColor(); }
+        @Override public VertexConsumer vertex(double x,double y,double z) { target.vertex(x,y,z); return this; }
+        @Override public VertexConsumer color(int red,int green,int blue,int alpha) { target.color((int)(red*r),(int)(green*g),(int)(blue*b),(int)(alpha*a)); return this; }
+        @Override public VertexConsumer uv(float u,float v) { target.uv(u,v); return this; }
+        @Override public VertexConsumer overlayCoords(int u,int v) { target.overlayCoords(u,v); return this; }
+        @Override public VertexConsumer uv2(int u,int v) { target.uv2(u,v); return this; }
+        @Override public VertexConsumer normal(float x,float y,float z) { target.normal(x,y,z); return this; }
     }
 }

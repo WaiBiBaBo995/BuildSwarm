@@ -39,11 +39,11 @@ public final class ModeScreen extends Screen {
         int radius=Math.max(18,Math.round(shortSide*0.385f));
         int inner=Math.max(9,Math.round(shortSide*0.135f));
         long now=now();
-        float opening=ease(Math.clamp((now-opened)/(float)OPEN_MS,0,1));
-        float scale=closing==0?opening:opening*(1-ease(Math.clamp((now-closing)/(float)CLOSE_MS,0,1)));
+        float opening=ease(net.minecraft.util.Mth.clamp((now-opened)/(float)OPEN_MS,0,1));
+        float scale=closing==0?opening:opening*(1-ease(net.minecraft.util.Mth.clamp((now-closing)/(float)CLOSE_MS,0,1)));
         if(scale<=0.02f) return;
         if(closing==0) {
-            float dt=Math.clamp(now-lastFrame,1,50)/1000f;
+            float dt=net.minecraft.util.Mth.clamp(now-lastFrame,1,50)/1000f;
             int pick=selection(mx,my);
             hovered=pick;
             float weight=1-(float)Math.exp(-dt*17);
@@ -63,7 +63,7 @@ public final class ModeScreen extends Screen {
         if(!wheel.draw(g,radius,inner,angle,upper,lower,arrow)) drawFallback(g,radius,inner);
         int middle=(radius+inner)/2;
         // Idle icons retain the original 16px size. Only the pointed segment grows.
-        float hoverScale=Math.clamp((radius-inner)/20f,1f,2.4f);
+        float hoverScale=net.minecraft.util.Mth.clamp((radius-inner)/20f,1f,2.4f);
         drawModeIcon(g,SINGLE,-middle,upper,hoverScale);
         drawModeIcon(g,BATCH,middle,lower,hoverScale);
         if(hovered>=0) {

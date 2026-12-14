@@ -38,8 +38,8 @@ class SnapTargetTest {
             assertEquals(new SnapTarget(BASE,surface,edge,null),snap);
             for(int turns=0;turns<4;turns++) {
                 var origin=snap.origin(parts,turns,BASE::equals);
-                var a=parts.getFirst().cells().getFirst().pos().subtract(Placement.anchor(parts)).rotate(Placement.rotation(turns)).offset(origin);
-                var b=parts.getLast().cells().getFirst().pos().subtract(Placement.anchor(parts)).rotate(Placement.rotation(turns)).offset(origin);
+                var a=parts.get(0).cells().get(0).pos().subtract(Placement.anchor(parts)).rotate(Placement.rotation(turns)).offset(origin);
+                var b=parts.get(parts.size()-1).cells().get(0).pos().subtract(Placement.anchor(parts)).rotate(Placement.rotation(turns)).offset(origin);
                 assertEquals(0,Math.max(distance(surface,a),distance(surface,b)),snap.toString());
                 assertEquals(1,Math.min(distance(edge,a),distance(edge,b)),snap.toString());
             }

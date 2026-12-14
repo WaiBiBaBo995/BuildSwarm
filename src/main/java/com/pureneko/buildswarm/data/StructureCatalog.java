@@ -10,7 +10,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.*;
 import net.minecraft.util.profiling.ProfilerFiller;
 import net.minecraft.world.item.crafting.RecipeManager;
-import net.neoforged.neoforge.event.AddReloadListenerEvent;
+import net.minecraftforge.event.AddReloadListenerEvent;
 
 public final class StructureCatalog extends SimplePreparableReloadListener<StructureCatalog.Resources> {
     private static final String DIRECTORY = "buildswarm/structures";
@@ -44,7 +44,7 @@ public final class StructureCatalog extends SimplePreparableReloadListener<Struc
             String name = path.getPath().substring(DIRECTORY.length() + 1, path.getPath().length() - 4);
             var id = ResourceLocation.fromNamespaceAndPath(path.getNamespace(), name);
             try (var in = resource.open()) {
-                var cells = Voxels.read(NbtIo.readCompressed(in, NbtAccounter.create(64L * 1024 * 1024)), lookup);
+                var cells = Voxels.read(com.pureneko.buildswarm.util.LimitedNbt.read(in,64L * 1024 * 1024), lookup);
                 if (cells.isEmpty() || cells.size() > 1_000_000) throw new IllegalArgumentException("Invalid block count");
                 structures.put(id, List.copyOf(cells));
             } catch (Exception ex) {
@@ -56,7 +56,7 @@ public final class StructureCatalog extends SimplePreparableReloadListener<Struc
             String name = path.getPath().substring(CATEGORY_DIRECTORY.length() + 1, path.getPath().length() - 5);
             var id = ResourceLocation.fromNamespaceAndPath(path.getNamespace(), name);
             try (var reader = resource.openAsReader()) {
-                var fields = StructureCategory.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseReader(reader)).getOrThrow();
+                var fields = StructureCategory.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseReader(reader)).getOrThrow(false, message -> {});
                 List<ResourceLocation> members = fields.structures().stream().distinct().filter(member -> {
                     if (structures.containsKey(member)) return true;
                     BuildSwarm.LOG.warn("Category {} refers to missing BuildSwarm structure {}", id, member);
@@ -76,9 +76,9 @@ public final class StructureCatalog extends SimplePreparableReloadListener<Struc
         var indexed = new TreeMap<ResourceLocation, List<ResourceLocation>>();
         var byStructure = new HashMap<ResourceLocation, StructureRecipe>();
         for (var holder : recipes.getAllRecipesFor(StructureRecipe.TYPE.get())) {
-            var recipe = holder.value();
-            var target = recipe.structure().orElse(holder.id());
-            indexed.computeIfAbsent(target, key -> new ArrayList<>()).add(holder.id());
+            var recipe = holder;
+            var target = recipe.structure().orElse(holder.getId());
+            indexed.computeIfAbsent(target, key -> new ArrayList<>()).add(holder.getId());
             byStructure.put(target, recipe);
         }
         indexed.forEach((target, ids) -> {
@@ -87,7 +87,7 @@ public final class StructureCatalog extends SimplePreparableReloadListener<Struc
                 BuildSwarm.LOG.error("Multiple BuildSwarm recipes for {}: {}", target, ids);
                 byStructure.remove(target);
             } else if (!structures.containsKey(target)) {
-                BuildSwarm.LOG.warn("BuildSwarm recipe {} refers to missing structure {}", ids.getFirst(), target);
+                BuildSwarm.LOG.warn("BuildSwarm recipe {} refers to missing structure {}", ids.get(0), target);
             }
         });
         var definitions = new TreeMap<ResourceLocation, Definition>();

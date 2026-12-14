@@ -5,7 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.component.DataComponentPatch;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
@@ -52,15 +52,15 @@ public final class StructureMaterials {
             if (state.isAir() || state.getOptionalValue(BlockStateProperties.DOUBLE_BLOCK_HALF).orElse(null) == DoubleBlockHalf.UPPER
                 || state.getOptionalValue(BedBlock.PART).orElse(null) == BedPart.HEAD) continue;
 
-            if (state.getBlock() instanceof FlowerPotBlock pot && pot.getPotted() != Blocks.AIR) {
+            if (state.getBlock() instanceof FlowerPotBlock pot && pot.getContent() != Blocks.AIR) {
                 add(costs, Items.FLOWER_POT, 1, cell);
-                add(costs, pot.getPotted().asItem(), 1, cell);
+                add(costs, pot.getContent().asItem(), 1, cell);
             } else {
                 add(costs, state.getBlock().asItem(), itemCount(state), cell);
             }
         }
         return costs.entrySet().stream().map(entry -> new Material(
-            BuiltInRegistries.ITEM.getKey(entry.getKey()).toString(), entry.getValue(), DataComponentPatch.EMPTY
+            BuiltInRegistries.ITEM.getKey(entry.getKey()).toString(), entry.getValue(), new CompoundTag()
         )).toList();
     }
 

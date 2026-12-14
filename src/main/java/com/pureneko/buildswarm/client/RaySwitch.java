@@ -14,7 +14,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.client.extensions.common.IClientItemExtensions;
+import net.minecraftforge.client.extensions.common.IClientItemExtensions;
 
 public final class RaySwitch implements IClientItemExtensions {
     private static final Map<UUID,SwitchMotion> motions=new HashMap<>();
@@ -113,7 +113,7 @@ public final class RaySwitch implements IClientItemExtensions {
 
     /** Hand-local pose immediately before the held model's display transform. */
     public static void heldItem(Player player,ItemStack stack,ItemDisplayContext context,boolean left,PoseStack pose) {
-        if(stack!=player.getMainHandItem()||left!=(player.getMainArm()==HumanoidArm.LEFT)||!stack.is(BuildSwarm.RAY)) return;
+        if(stack!=player.getMainHandItem()||left!=(player.getMainArm()==HumanoidArm.LEFT)||!stack.is(BuildSwarm.RAY.get())) return;
         if(player==Minecraft.getInstance().player&&localSlot!=player.getInventory().selected) return;
         if(context==ItemDisplayContext.THIRD_PERSON_LEFT_HAND||context==ItemDisplayContext.THIRD_PERSON_RIGHT_HAND) {
             var draw=equips.get(player.getUUID());
@@ -127,7 +127,7 @@ public final class RaySwitch implements IClientItemExtensions {
 
     /** Called after the vanilla arm pose and before the player model copies it to the sleeve. */
     public static void poseArm(Player player,ModelPart arm) {
-        if((motions.isEmpty()&&equips.isEmpty())||!player.getMainHandItem().is(BuildSwarm.RAY)) return;
+        if((motions.isEmpty()&&equips.isEmpty())||!player.getMainHandItem().is(BuildSwarm.RAY.get())) return;
         if(player==Minecraft.getInstance().player&&localSlot!=player.getInventory().selected) return;
         float side=player.getMainArm()==HumanoidArm.RIGHT?1:-1;
         var draw=equips.get(player.getUUID());

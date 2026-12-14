@@ -3,16 +3,13 @@ package com.pureneko.buildswarm.item;
 import com.pureneko.buildswarm.util.UserMessageException;
 import java.util.UUID;
 import java.util.Arrays;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
-import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.component.CustomData;
 
 public final class GunData {
-    public static CompoundTag read(ItemStack stack) { return stack.getOrDefault(DataComponents.CUSTOM_DATA,CustomData.EMPTY).copyTag(); }
-    public static void write(ItemStack stack, CompoundTag tag) { stack.set(DataComponents.CUSTOM_DATA,CustomData.of(tag)); }
+    public static CompoundTag read(ItemStack stack) { return stack.hasTag() ? stack.getTag().copy() : new CompoundTag(); }
+    public static void write(ItemStack stack, CompoundTag tag) { stack.setTag(tag.copy()); }
     public static UUID id(ItemStack stack) {
         var tag = read(stack); if(!tag.hasUUID("GunId")) { tag.putUUID("GunId",UUID.randomUUID()); write(stack,tag); } return tag.getUUID("GunId");
     }
@@ -20,7 +17,7 @@ public final class GunData {
         var tag=read(stack);
         if(tag.contains("DroneSlots")) return Arrays.copyOf(tag.getIntArray("DroneSlots"),16);
         int[] slots=new int[16];
-        int remaining=Math.clamp(tag.getInt("Drones"),0,16*64);
+        int remaining=net.minecraft.util.Mth.clamp(tag.getInt("Drones"),0,16*64);
         for(int i=0;i<slots.length&&remaining>0;i++) { slots[i]=Math.min(64,remaining); remaining-=slots[i]; }
         return slots;
     }
@@ -47,7 +44,7 @@ public final class GunData {
     public static boolean hasBlueprint(ItemStack stack) { var t=read(stack); return t.contains("BlueprintCompressed")||t.contains("Blueprint"); }
     public static CompoundTag blueprint(ItemStack stack) {
         var t=read(stack); if(!t.contains("BlueprintCompressed")) return t.getCompound("Blueprint");
-        try { return NbtIo.readCompressed(new java.io.ByteArrayInputStream(t.getByteArray("BlueprintCompressed")),NbtAccounter.create(64L*1024*1024)); }
+        try { return com.pureneko.buildswarm.util.LimitedNbt.read(new java.io.ByteArrayInputStream(t.getByteArray("BlueprintCompressed")),64L*1024*1024); }
         catch(java.io.IOException e) { var error=new UserMessageException("error.blueprint_invalid"); error.initCause(e); throw error; }
     }
     public static void blueprint(ItemStack stack,CompoundTag blueprint) {

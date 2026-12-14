@@ -45,7 +45,7 @@ final class LibraryActions {
         var result=response(input);
         if(!(error instanceof UserMessageException)) BuildSwarm.LOG.debug("Blueprint library operation failed",error);
         var message=error instanceof UserMessageException known?known.component():Component.translatable("buildswarm.personal.invalid");
-        result.putString("error",Component.Serializer.toJson(message,p.registryAccess()));
+        result.putString("error",Component.Serializer.toJson(message));
         if(input.getString("action").equals("project")) p.displayClientMessage(message,true);
         Network.send(p,result);
     }
@@ -127,7 +127,7 @@ final class LibraryActions {
 
     private static void putParts(ServerPlayer p,CompoundTag result,List<Definition> parts) {
         var list=new ListTag();
-        for(var def:parts) list.add(def.save(p.registryAccess()));
+        for(var def:parts) list.add(def.save(p.level().registryAccess()));
         result.put("Parts",list);
     }
 }

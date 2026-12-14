@@ -9,21 +9,19 @@ import io.netty.channel.embedded.EmbeddedChannel;
 import java.nio.file.*;
 import java.util.*;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.*;
 import net.minecraft.nbt.*;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.storage.LevelResource;
-import net.neoforged.neoforge.common.util.FakePlayerFactory;
-import net.neoforged.neoforge.gametest.*;
+import net.minecraftforge.common.util.FakePlayerFactory;
+import net.minecraftforge.gametest.*;
 
 @GameTestHolder(BuildSwarm.ID)
 @PrefixGameTestTemplate(false)
@@ -32,12 +30,12 @@ public final class EditorGameTests {
     public static void materialDataReadsLegacyAndPreservesComponents(GameTestHelper h) {
         var lookup=h.getLevel().registryAccess();
         var named=new ItemStack(Items.PAPER,3);
-        named.set(DataComponents.CUSTOM_NAME,Component.literal("Card"));
+        named.setHoverName(Component.literal("Card"));
         var tag=new CompoundTag();
         tag.putString("materials","[{\"tag\":\"minecraft:planks\",\"count\":12}]");
         var old=Material.readList(tag,"materials",lookup);
-        h.assertTrue(old.getFirst().id().equals("#minecraft:planks"),"Read a legacy JSON material list");
-        var materials=List.of(old.getFirst(),Material.exact(named));
+        h.assertTrue(old.get(0).id().equals("#minecraft:planks"),"Read a legacy JSON material list");
+        var materials=List.of(old.get(0),Material.exact(named));
         Material.writeList(tag,"materials",materials,lookup);
         h.assertTrue(Material.readList(tag,"materials",lookup).equals(materials),"Preserve tags, counts and item components");
         h.succeed();
@@ -45,7 +43,7 @@ public final class EditorGameTests {
 
     private static CompoundTag blueprint(ServerPlayer player,Definition definition) {
         var entries=new ListTag();
-        entries.add(definition.save(player.registryAccess()));
+        entries.add(definition.save(player.level().registryAccess()));
         var blueprint=new CompoundTag();
         blueprint.put("Parts",entries);
         GunData.blueprint(player.getMainHandItem(),blueprint);
@@ -55,7 +53,7 @@ public final class EditorGameTests {
     @GameTest(template="empty")
     public static void hiddenPartsUseCopiedBlocksAndPreserveOriginal(GameTestHelper h) {
         var player=FakePlayerFactory.get(h.getLevel(),new GameProfile(UUID.randomUUID(),"editor-test"));
-        player.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack());
+        player.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.get().getDefaultInstance());
         var source=BuildSwarm.id("platform");
         var cells=List.of(new Cell(BlockPos.ZERO,Blocks.COBBLESTONE.defaultBlockState(),null),
             new Cell(BlockPos.ZERO.above(),Blocks.FIRE.defaultBlockState(),null));
@@ -68,13 +66,13 @@ public final class EditorGameTests {
                 recipe.allowSpecial(),recipe.autoMaterials(),true,true));
             StructureCatalog.recipesByStructure=Map.copyOf(hidden);
             var preview=BlueprintService.resolve(player);
-            var part=preview.parts().getFirst();
-            h.assertTrue(part.id().equals(BlueprintService.ORDINARY)&&part.cells().equals(List.of(cells.getFirst())),
+            var part=preview.parts().get(0);
+            h.assertTrue(part.id().equals(BlueprintService.ORDINARY)&&part.cells().equals(List.of(cells.get(0))),
                 "A hidden source becomes ordinary blocks");
             h.assertTrue(part.materials().equals(StructureMaterials.fromBlocks(part.cells()))&&preview.skipped().equals(Map.of("minecraft:fire",1)),
                 "Unsupported blocks are reported and excluded from the cost");
             h.assertTrue(GunData.blueprint(player.getMainHandItem()).equals(original),"Preview preserves the saved blueprint");
-            blueprint(player,new Definition(source,"",List.of(cells.getLast()),List.of(),true,false));
+            blueprint(player,new Definition(source,"",List.of(cells.get(cells.size()-1)),List.of(),true,false));
             h.assertTrue(BlueprintService.resolve(player).parts().isEmpty(),"Skipping every cell yields an empty preview");
         } finally {
             StructureCatalog.recipesByStructure=before;
@@ -88,15 +86,15 @@ public final class EditorGameTests {
         var server=h.getLevel().getServer();
         // Never create fixtures or reload packs on a player's actual save.
         if(!(server instanceof GameTestServer)) { h.succeed(); return; }
-        var cookie=CommonListenerCookie.createInitial(new GameProfile(UUID.randomUUID(),"editor-test"),false);
-        var player=new ServerPlayer(server,h.getLevel(),cookie.gameProfile(),cookie.clientInformation()) {
+        var profile=new GameProfile(UUID.randomUUID(),"editor-test");
+        var player=new ServerPlayer(server,h.getLevel(),profile) {
             int permission;
             @Override protected int getPermissionLevel() { return permission; }
         };
         var connection=new Connection(PacketFlow.SERVERBOUND);
         var channel=new EmbeddedChannel(connection);
-        player.connection=new ServerGamePacketListenerImpl(server,connection,player,cookie);
-        player.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack());
+        player.connection=new ServerGamePacketListenerImpl(server,connection,player);
+        player.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.get().getDefaultInstance());
         String fixture="fixture_"+UUID.randomUUID().toString().replace("-","");
         var id=BuildSwarm.id(fixture);
         var root=server.getWorldPath(LevelResource.DATAPACK_DIR).resolve("buildswarm_editor");
@@ -104,7 +102,7 @@ public final class EditorGameTests {
         boolean hadMeta=Files.exists(root.resolve("pack.mcmeta"));
         var template=root.resolve("data/buildswarm/buildswarm/structures/"+fixture+".nbt");
         var category=root.resolve("data/buildswarm/buildswarm/categories/"+fixture+".json");
-        var recipe=root.resolve("data/buildswarm/recipe/"+fixture+".json");
+        var recipe=root.resolve("data/buildswarm/recipes/"+fixture+".json");
         var source=StructureCatalog.ALL.get(BuildSwarm.id("platform"));
         blueprint(player,source);
         var request=Network.message("editor_save");
@@ -112,7 +110,7 @@ public final class EditorGameTests {
         request.putString("category",fixture);
         request.putBoolean("create",true);
         request.putLong("revision",StructureCatalog.revision);
-        Material.writeList(request,"manual",List.of(Material.exact(new ItemStack(Items.DIAMOND,3))),player.registryAccess());
+        Material.writeList(request,"manual",List.of(Material.exact(new ItemStack(Items.DIAMOND,3))),player.level().registryAccess());
         try {
             var toggle=Network.message("developer");
             ServerActions.handle(player,toggle);
@@ -140,7 +138,7 @@ public final class EditorGameTests {
             Files.delete(recipe);
             ServerActions.handle(player,request);
             var result=StructureCatalog.ALL.get(id);
-            h.assertTrue(result!=null&&result.cells().equals(source.cells())&&result.materials().getFirst().count()==3,
+            h.assertTrue(result!=null&&result.cells().equals(source.cells())&&result.materials().get(0).count()==3,
                 "Template and manual recipe reload");
             h.assertTrue(StructureCatalog.CATEGORIES.stream().anyMatch(c->id.equals(c.id())&&c.structures().contains(id)),
                 "New category reloads");
@@ -154,7 +152,7 @@ public final class EditorGameTests {
             ServerActions.handle(player,request);
             h.assertTrue(StructureCatalog.hidden(id)&&StructureCatalog.ALL.get(id).materials().equals(StructureMaterials.fromTemplate(source.cells())),
                 "Editing reloads hidden and automatic cost");
-            h.assertTrue(StructureCatalog.recipesByStructure.get(id).materials().orElseThrow().getFirst().count()==3,
+            h.assertTrue(StructureCatalog.recipesByStructure.get(id).materials().orElseThrow().get(0).count()==3,
                 "Switching to automatic preserves manual entries");
             h.assertTrue(ServerActions.canView(player,id),"The editor can find a hidden structure");
             request.putBoolean("hidden",false);
@@ -162,7 +160,7 @@ public final class EditorGameTests {
             h.assertTrue(StructureCatalog.hidden(id),"A stale edit must be reviewed before retrying");
             request.putLong("revision",StructureCatalog.revision);
             request.putBoolean("auto",false);
-            Material.writeList(request,"manual",List.of(),player.registryAccess());
+            Material.writeList(request,"manual",List.of(),player.level().registryAccess());
             ServerActions.handle(player,request);
             h.assertTrue(StructureCatalog.hidden(id),"No free structure without confirmation");
             ServerActions.handle(player,toggle);

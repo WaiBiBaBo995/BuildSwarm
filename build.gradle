@@ -1,45 +1,65 @@
 plugins {
     id 'java-library'
-    id 'net.neoforged.moddev' version '2.0.149'
+    id 'net.minecraftforge.gradle' version '6.0.54'
 }
 version = mod_version
 group = 'com.pureneko.buildswarm'
-base { archivesName = 'buildswarm' }
-java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+base { archivesName = 'buildswarm-1.20.1-forge' }
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+sourceSets.test.compileClasspath += sourceSets.main.compileClasspath
 repositories {
-    maven { url = 'https://maven.blamejared.com' }
+    mavenCentral()
     maven {
         url = 'https://api.modrinth.com/maven'
         content { includeGroup 'maven.modrinth' }
     }
 }
-def neoVersion = providers.gradleProperty('neoVersion').getOrElse('21.1.169')
-def jeiVersion = providers.gradleProperty('jeiVersion').getOrElse('19.19.3.224')
-def ae2Version = '19.2.20'
-configurations { runtimeClasspath.extendsFrom localRuntime }
-neoForge {
-    version = neoVersion
-    addModdingDependenciesTo sourceSets.test
+def forgeVersion = providers.gradleProperty('forgeVersion').getOrElse('47.4.28')
+def jeiVersion = providers.gradleProperty('jeiVersion').getOrElse('8v3RFqan')
+def ae2Version = 'QRpVsqDI'
+minecraft {
+    mappings channel: 'official', version: '1.20.1'
     runs {
-        client {
-            client(); gameDirectory = project.file('run-client'); jvmArgument '-Xmx3G'
-            if (project.hasProperty('smokeWorld')) programArguments.addAll('--quickPlaySingleplayer', project.property('smokeWorld').toString())
+        configureEach {
+            property 'mixin.env.remapRefMap', 'true'
+            property 'mixin.env.refMapRemappingFile', file('build/createSrgToMcp/output.srg').absolutePath
+            args '--mixin.config', 'buildswarm.mixins.json'
+            mods { buildswarm { source sourceSets.main } }
         }
-        server { server(); gameDirectory = project.file('run-server'); programArgument '--nogui' }
-        gameTestServer { type = 'gameTestServer'; gameDirectory = project.file('run-gametest'); systemProperty 'neoforge.enabledGameTestNamespaces', 'buildswarm' }
+        client {
+            workingDirectory project.file('run-client')
+            jvmArgs '-Xmx3G'
+            if (project.hasProperty('smokeWorld')) args '--quickPlaySingleplayer', project.property('smokeWorld').toString()
+        }
+        server {
+            workingDirectory project.file('run-server')
+            args '--nogui'
+        }
+        gameTestServer {
+            workingDirectory project.file('run-gametest')
+            property 'forge.enabledGameTestNamespaces', 'buildswarm'
+        }
     }
-    mods { buildswarm { sourceSet(sourceSets.main) } }
 }
 dependencies {
-    compileOnly "mezz.jei:jei-1.21.1-common-api:$jeiVersion"
-    compileOnly "mezz.jei:jei-1.21.1-neoforge-api:$jeiVersion"
-    if (!project.hasProperty('withoutJei')) localRuntime "mezz.jei:jei-1.21.1-neoforge:$jeiVersion"
-    compileOnly "maven.modrinth:ae2:$ae2Version"
-    if (project.hasProperty('withAe2')) {
-        localRuntime "maven.modrinth:ae2:$ae2Version"
-        localRuntime 'maven.modrinth:guideme:21.1.1'
+    minecraft "net.minecraftforge:forge:1.20.1-$forgeVersion"
+    annotationProcessor 'org.spongepowered:mixin:0.8.5'
+    annotationProcessor 'com.google.guava:guava:31.1-jre'
+    annotationProcessor 'com.google.code.gson:gson:2.10'
+    annotationProcessor 'org.ow2.asm:asm-util:9.9.1'
+    annotationProcessor 'org.ow2.asm:asm-commons:9.9.1'
+    compileOnly fg.deobf("maven.modrinth:jei:$jeiVersion")
+    if (!project.hasProperty('withoutJei')) {
+        runtimeOnly fg.deobf("maven.modrinth:jei:$jeiVersion")
+        runtimeOnly fg.deobf('maven.modrinth:mezzconfig:wcPo3ErK')
     }
-    if (project.hasProperty('withCurios')) localRuntime 'maven.modrinth:curios:yohfFbgD'
+    compileOnly fg.deobf("maven.modrinth:ae2:$ae2Version")
+    if (project.hasProperty('withAe2')) {
+        runtimeOnly fg.deobf("maven.modrinth:ae2:$ae2Version")
+        runtimeOnly fg.deobf('maven.modrinth:guideme:i7Tp1AHw')
+    }
+    compileOnly fg.deobf('maven.modrinth:curios:IPQlZkz1')
+    if (project.hasProperty('withCurios')) runtimeOnly fg.deobf('maven.modrinth:curios:IPQlZkz1')
     testImplementation platform('org.junit:junit-bom:5.11.4')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
@@ -47,16 +67,31 @@ dependencies {
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 tasks.withType(Test).configureEach { useJUnitPlatform() }
 
+// Build the production Mixin refmap against the same official-to-SRG mapping as reobfJar.
+def refmap = layout.buildDirectory.file('generated/mixins/buildswarm.refmap.json')
+tasks.named('compileJava', JavaCompile) {
+    dependsOn 'createMcpToSrg'
+    def srg = layout.buildDirectory.file('createMcpToSrg/output.tsrg')
+    inputs.file(srg)
+    outputs.file(refmap)
+    options.compilerArgs += ["-AreobfTsrgFile=${srg.get().asFile}", "-AoutRefMapFile=${refmap.get().asFile}", '-AmappingTypes=tsrg']
+}
+tasks.matching { it.name in ['runClient','runServer','runGameTestServer'] }.configureEach { dependsOn 'createSrgToMcp' }
+
 tasks.named('processResources', ProcessResources) {
+    dependsOn 'compileJava'
+    from(refmap)
     def metadata = [
         mod_version: mod_version,
-        source_url: providers.gradleProperty('sourceUrl').getOrElse('https://github.com/WaiBiBaBo995/BuildSwarm')
+        source_url: providers.gradleProperty('sourceUrl').getOrElse('https://github.com/WaiBiBaBo995/BuildSwarm/tree/1.20.1forge')
     ]
     inputs.properties(metadata)
-    filesMatching('META-INF/neoforge.mods.toml') { expand(metadata) }
+    filesMatching('META-INF/mods.toml') { expand(metadata) }
 }
 
 tasks.named('jar', Jar) {
+    manifest.attributes('MixinConfigs': 'buildswarm.mixins.json')
     from(['LICENSE', 'NOTICE']) { into 'META-INF' }
     from('LICENSES') { into 'META-INF/LICENSES' }
+    finalizedBy 'reobfJar'
 }

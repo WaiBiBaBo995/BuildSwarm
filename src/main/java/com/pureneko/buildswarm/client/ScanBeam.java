@@ -12,11 +12,7 @@ import org.joml.Matrix4f;
 /** One active projector. Rebuild the contact geometry only on a new server preview. */
 final class ScanBeam {
     static ShaderInstance shader;
-    static final RenderType LAYER=RenderType.create("buildswarm_scan",DefaultVertexFormat.POSITION_TEX_COLOR,
-        VertexFormat.Mode.TRIANGLES,4096,RenderType.CompositeState.builder()
-            .setShaderState(new RenderStateShard.ShaderStateShard(()->shader))
-            .setCullState(RenderStateShard.NO_CULL).setWriteMaskState(RenderStateShard.COLOR_WRITE)
-            .setTransparencyState(RenderStateShard.TRANSLUCENT_TRANSPARENCY).createCompositeState(false));
+    static final RenderType LAYER = SwarmRenderTypes.LAYER;
     private static final int SHEET=0, CONTACT=128, LENS=255;
     private List<Cell> window;
     private ScanSurface surface,previous;
@@ -37,7 +33,7 @@ final class ScanBeam {
         int phase=(int)Math.round(ScanSurface.phase(now-appeared,index)*255);
         var mesh=new Mesh(out,pose.last().pose(),phase,drone?178:255);
         // Fade between real faces instead of sliding a bright stripe through gaps.
-        double mix=previous==null?1:Math.clamp((now-changed)/95.0,0,1);
+        double mix=previous==null?1:net.minecraft.util.Mth.clamp((now-changed)/95.0,0,1);
         if(mix<1) mesh.project(previous,origin,camera.getPosition(),1-mix);
         else previous=null;
         mesh.project(surface,origin,camera.getPosition(),mix);
@@ -67,7 +63,7 @@ final class ScanBeam {
         }
 
         void vertex(Vec3 v,float u,float w,int part,int alpha) {
-            out.addVertex(matrix,(float)v.x,(float)v.y,(float)v.z).setUv(u,w).setColor(phase,weight,part,alpha);
+            out.vertex(matrix,(float)v.x,(float)v.y,(float)v.z).uv(u,w).color(phase,weight,part,alpha).endVertex();
         }
     }
 }

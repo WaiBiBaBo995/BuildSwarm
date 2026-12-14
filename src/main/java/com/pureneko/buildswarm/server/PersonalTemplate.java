@@ -178,8 +178,8 @@ public final class PersonalTemplate {
     private static boolean restricted(BlockState state) {
         var block=state.getBlock();
         return state.isAir()||WorldSafety.special(state)||block instanceof GameMasterBlock||block.defaultDestroyTime()<0
-            ||block==Blocks.LIGHT||block==Blocks.STRUCTURE_VOID||block==Blocks.SPAWNER||block==Blocks.TRIAL_SPAWNER
-            ||block==Blocks.VAULT||block==Blocks.MOVING_PISTON||block==Blocks.PISTON_HEAD;
+            ||block==Blocks.LIGHT||block==Blocks.STRUCTURE_VOID||block==Blocks.SPAWNER
+            ||block==Blocks.MOVING_PISTON||block==Blocks.PISTON_HEAD;
     }
 
     // A catalogue part is encoded solely as a transform of a known server template.

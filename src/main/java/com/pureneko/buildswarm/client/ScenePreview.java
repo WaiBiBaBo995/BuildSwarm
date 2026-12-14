@@ -68,6 +68,6 @@ public final class ScenePreview {
         }
         return new Definition(definition.id(),definition.category(),List.copyOf(reduced.values()),List.of(),definition.buildable(),false);
     }
-    public void drag(double dx,double dy,int button) { if(button==0) { yaw+=(float)dx; pitch=Math.clamp(pitch+(float)dy,-85,85); } else { panX+=(float)dx; panY+=(float)dy; } }
-    public void scroll(double delta) { zoom=Math.clamp(zoom*(float)Math.pow(1.12,delta),0.2f,5f); }
+    public void drag(double dx,double dy,int button) { if(button==0) { yaw+=(float)dx; pitch=net.minecraft.util.Mth.clamp(pitch+(float)dy,-85,85); } else { panX+=(float)dx; panY+=(float)dy; } }
+    public void scroll(double delta) { zoom=net.minecraft.util.Mth.clamp(zoom*(float)Math.pow(1.12,delta),0.2f,5f); }
 }

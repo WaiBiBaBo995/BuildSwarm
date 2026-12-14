@@ -24,7 +24,7 @@ final class DroneMotion {
         // Order slots along the same axis as the scan groups. Adjacent groups alternate sides.
         int step=index%8;
         int slot=ringSize/2+((ringSize+step)%2==0?1:-1)*((step+1)/2);
-        double angle=ringSize==1?0:Math.TAU*(slot+0.25)/ringSize;
+        double angle=ringSize==1?0:(2 * Math.PI)*(slot+0.25)/ringSize;
         outward=alongZ?new Vec3(Math.sin(angle),0,Math.cos(angle)):new Vec3(Math.cos(angle),0,Math.sin(angle));
         radius=1.65+ring*1.05;
         height=1.55+ring*0.45+(index%2)*0.18;
@@ -35,12 +35,12 @@ final class DroneMotion {
     /** Smooth position and velocity at both ends, with optional inherited momentum on a retarget. */
     record Route(Vec3 from,Vec3 to,Vec3 bend,Vec3 tangent) {
         Vec3 at(double phase) {
-            double u=Math.clamp(phase,0,1);
+            double u=net.minecraft.util.Mth.clamp(phase,0,1);
             double s=u*u*(3-2*u);
             return from.lerp(to,s).add(bend.scale(4*s*(1-s))).add(tangent.scale(u*(1-u)*(1-u)));
         }
         boolean clear(Predicate<Vec3> open) {
-            int samples=Math.clamp((int)Math.ceil((from.distanceTo(to)+2*bend.length())/0.55),3,64);
+            int samples=net.minecraft.util.Mth.clamp((int)Math.ceil((from.distanceTo(to)+2*bend.length())/0.55),3,64);
             for(int i=1;i<samples;i++) if(!open.test(at(i/(double)samples))) return false;
             return true;
         }
@@ -74,7 +74,7 @@ final class DroneMotion {
     }
 
     boolean update(Vec3 home,Vec3 focus,boolean scanning,long now,long appeared,long returned,Predicate<Vec3> open) {
-        double dt=Math.clamp(now-lastFrame,0,100)/1000.0;
+        double dt=net.minecraft.util.Mth.clamp(now-lastFrame,0,100)/1000.0;
         var previous=position;
         lastFrame=now;
         boolean changed=focus!=null&&!focus.equals(target);
@@ -106,7 +106,7 @@ final class DroneMotion {
             if(!atWork||changed) {
                 var start=atWork?route.at((now-moveStart)/moveTime):previous==null?station:previous;
                 double distance=start.distanceTo(station);
-                moveTime=Math.clamp(155+distance*37,175,620);
+                moveTime=net.minecraft.util.Mth.clamp(155+distance*37,175,620);
                 var bend=distance<=2.5?Vec3.ZERO:outward.scale(0.35).add(0,Math.min(2.5,(distance-2.5)*0.18),0);
                 var carried=velocity.scale(Math.min(moveTime/1000,Math.min(2.5,distance)/Math.max(0.01,velocity.length())));
                 route=plan(start,station,bend,carried,open);
@@ -123,14 +123,14 @@ final class DroneMotion {
         if(heading.horizontalDistanceSqr()>1e-8) {
             double desired=Math.atan2(heading.x,heading.z);
             if(previous==null) yaw=desired;
-            turn=Math.IEEEremainder(desired-yaw,Math.TAU);
+            turn=Math.IEEEremainder(desired-yaw,(2 * Math.PI));
             yaw+=turn*(1-Math.exp(-dt*9));
         }
         double forward=velocity.x*Math.sin(yaw)+velocity.z*Math.cos(yaw);
         double side=velocity.x*Math.cos(yaw)-velocity.z*Math.sin(yaw);
         double blend=1-Math.exp(-dt*10);
-        pitch+=(Math.clamp(forward*0.026,-0.16,0.16)-pitch)*blend;
-        roll+=(Math.clamp(-side*0.035-turn*0.12,-0.24,0.24)-roll)*blend;
+        pitch+=(net.minecraft.util.Mth.clamp(forward*0.026,-0.16,0.16)-pitch)*blend;
+        roll+=(net.minecraft.util.Mth.clamp(-side*0.035-turn*0.12,-0.24,0.24)-roll)*blend;
         return true;
     }
 

@@ -11,10 +11,7 @@ import appeng.api.storage.StorageHelper;
 import appeng.core.definitions.AEItems;
 import appeng.helpers.IPatternTerminalMenuHost;
 import appeng.helpers.WirelessTerminalMenuHost;
-import appeng.integration.modules.curios.CuriosIntegration;
 import appeng.items.tools.powered.WirelessTerminalItem;
-import appeng.menu.locator.ItemMenuHostLocator;
-import appeng.menu.locator.MenuLocators;
 import appeng.menu.me.items.PatternEncodingTermMenu;
 import appeng.parts.encoding.EncodingMode;
 import com.pureneko.buildswarm.data.Material;
@@ -27,8 +24,8 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
+import net.minecraftforge.fml.ModList;
 
 public final class Ae2Integration {
     private Ae2Integration() {}
@@ -38,41 +35,47 @@ public final class Ae2Integration {
         return host == null ? null : new MeMaterials(host, player);
     }
 
-    private static WirelessTerminalMenuHost<?> findTerminal(ServerPlayer player) {
-        if (!player.getOffhandItem().isEmpty()) {
-            var host = connected(player, MenuLocators.forHand(player, InteractionHand.OFF_HAND));
+    private static WirelessTerminalMenuHost findTerminal(ServerPlayer player) {
+        var host = connected(player, player.getOffhandItem());
+        if (host != null) return host;
+        for (var stack : player.getInventory().items) {
+            host = connected(player, stack);
             if (host != null) return host;
         }
-        for (int slot = 0; slot < player.getInventory().items.size(); slot++) {
-            var host = connected(player, MenuLocators.forInventorySlot(slot));
-            if (host != null) return host;
-        }
-        var accessories = player.getCapability(CuriosIntegration.ITEM_HANDLER);
-        if (accessories != null) {
-            for (int slot = 0; slot < accessories.getSlots(); slot++) {
-                var host = connected(player, MenuLocators.forCurioSlot(slot));
-                if (host != null) return host;
-            }
-        }
-        return null;
+        return ModList.get().isLoaded("curios") ? Curios.find(player) : null;
     }
 
-    private static WirelessTerminalMenuHost<?> connected(ServerPlayer player, ItemMenuHostLocator locator) {
-        var stack = locator.locateItem(player);
+    // Keep the optional API off the class path until Curios is present. Use the live
+    // stack so AE2 charges the terminal that is actually equipped.
+    private static final class Curios {
+        static WirelessTerminalMenuHost find(ServerPlayer player) {
+            var inventory = top.theillusivec4.curios.api.CuriosApi.getCuriosInventory(player).orElse(null);
+            if (inventory == null) return null;
+            for (var result : inventory.findCurios(stack -> stack.getItem() instanceof WirelessTerminalItem)) {
+                var host = connected(player, result.stack());
+                if (host != null) return host;
+            }
+            return null;
+        }
+    }
+
+    private static WirelessTerminalMenuHost connected(ServerPlayer player, ItemStack stack) {
         var item = stack.getItem();
         if (item != AEItems.WIRELESS_TERMINAL.asItem() && item != AEItems.WIRELESS_CRAFTING_TERMINAL.asItem()) return null;
         var terminal = (WirelessTerminalItem)item;
         if (terminal.getAECurrentPower(stack) < 1) return null;
-        var host = terminal.getMenuHost(player, locator, null);
-        return host != null && host.getLinkStatus().connected() && host.getActionableNode() != null ? host : null;
+        if (terminal.getLinkedGrid(stack, player.level(), null) == null) return null;
+        // This host never opens a menu and need not occupy a player inventory slot.
+        var host = new WirelessTerminalMenuHost(player, null, stack, (owner, menu) -> {});
+        return host.getActionableNode() != null ? host : null;
     }
 
     private static final class MeMaterials implements InventoryTransaction.ExternalMaterials {
-        private final WirelessTerminalMenuHost<?> host;
+        private final WirelessTerminalMenuHost host;
         private final MEStorage storage;
         private final IActionSource source;
 
-        private MeMaterials(WirelessTerminalMenuHost<?> host, ServerPlayer player) {
+        private MeMaterials(WirelessTerminalMenuHost host, ServerPlayer player) {
             this.host = host;
             storage = host.getActionableNode().getGrid().getStorageService().getInventory();
             source = IActionSource.ofPlayer(player, host);
@@ -129,7 +132,7 @@ public final class Ae2Integration {
         if (inputs.size() > slots.size()) throw new UserMessageException("ae.transfer_full", slots.size());
         var encoded = inputs.entrySet().stream().map(input -> new GenericStack(input.getKey(), input.getValue())).toList();
         for (int i = 0; i < encoded.size(); i++) {
-            if (!slots.isAllowedIn(i, encoded.get(i).what())) throw new UserMessageException("ae.transfer_invalid");
+            if (!slots.isAllowed(encoded.get(i))) throw new UserMessageException("ae.transfer_invalid");
         }
 
         slots.beginBatch();

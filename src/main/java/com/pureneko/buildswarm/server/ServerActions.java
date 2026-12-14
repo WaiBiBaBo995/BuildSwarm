@@ -15,7 +15,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.*;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.*;
-import net.neoforged.fml.ModList;
+import net.minecraftforge.fml.ModList;
 
 public final class ServerActions {
     public static final String AE_MATERIALS="BuildSwarmUseMeMaterials";
@@ -43,7 +43,7 @@ public final class ServerActions {
         if(op.equals("drone_click")) { droneClick(p,t); return; }
         // The tool can leave the hand while an open menu or a paste response exits demolition.
         boolean clearRay=op.equals("ray_mode")&&!t.getBoolean("demolish");
-        if(!clearRay&&(p.isSpectator()||(!p.getMainHandItem().is(BuildSwarm.RAY)&&!op.equals("ae_transfer")&&!op.equals("developer")))) {
+        if(!clearRay&&(p.isSpectator()||(!p.getMainHandItem().is(BuildSwarm.RAY.get())&&!op.equals("ae_transfer")&&!op.equals("developer")))) {
             if(op.equals("build")) buildResult(p,t,false);
             if(op.equals("editor_save")) WorldStructurePack.failure(p,new UserMessageException("editor.gun"));
             if(op.equals("library")) LibraryActions.failed(p,t,new UserMessageException("editor.gun"));
@@ -218,19 +218,19 @@ public final class ServerActions {
             int index=t.getInt("slot"); if(index<0||index>=p.containerMenu.slots.size()) return;
             var slot=p.containerMenu.getSlot(index); if(!slot.allowModification(p)) return; gun=slot.getItem();
         }
-        if(!gun.is(BuildSwarm.RAY)) return;
+        if(!gun.is(BuildSwarm.RAY.get())) return;
         int index=t.getInt("droneSlot"),button=t.getInt("button");
         if(index < -1 || index >= 16 || button < 0 || button > 1) return;
         boolean creativeInventory=t.contains("inventorySlot")&&p.isCreative();
         if(creativeInventory) {
-            var supplied=net.minecraft.world.item.ItemStack.parseOptional(p.registryAccess(),t.getCompound("creativeCursor"));
-            if((!supplied.isEmpty()&&!supplied.is(BuildSwarm.DRONE))||supplied.getCount()>64) return;
+            var supplied=net.minecraft.world.item.ItemStack.of(t.getCompound("creativeCursor"));
+            if((!supplied.isEmpty()&&!supplied.is(BuildSwarm.DRONE.get()))||supplied.getCount()>64) return;
             p.containerMenu.setCarried(supplied);
         }
         var cursor=p.containerMenu.getCarried(); int current=GunData.drones(gun);
         int[] amounts=GunData.droneSlots(gun);
         if(index==-1) {
-            if(button==0&&cursor.is(BuildSwarm.DRONE)) {
+            if(button==0&&cursor.is(BuildSwarm.DRONE.get())) {
                 int n=Math.min(cursor.getCount(),GunData.freeDroneSlots(gun,Config.DRONE_SLOTS.get()));
                 cursor.shrink(n); GunData.drones(gun,current+n);
             }
@@ -241,7 +241,7 @@ public final class ServerActions {
             } else if(cursor.isEmpty()&&stored>0) {
                 int n=button==0?stored:(stored+1)/2;
                 amounts[index]-=n; p.containerMenu.setCarried(new net.minecraft.world.item.ItemStack(BuildSwarm.DRONE.get(),n));
-            } else if(cursor.is(BuildSwarm.DRONE)&&index<Config.DRONE_SLOTS.get()) {
+            } else if(cursor.is(BuildSwarm.DRONE.get())&&index<Config.DRONE_SLOTS.get()) {
                 int n=Math.min(64-stored,button==0?cursor.getCount():1);
                 amounts[index]+=n; cursor.shrink(n);
             }
@@ -249,7 +249,7 @@ public final class ServerActions {
         }
         p.containerMenu.broadcastFullState();
         if(creativeInventory) {
-            var out=Network.message("drone_inventory"); out.putInt("slot",t.getInt("inventorySlot")); out.putIntArray("slots",GunData.droneSlots(gun)); if(!p.containerMenu.getCarried().isEmpty()) out.put("cursor",p.containerMenu.getCarried().save(p.registryAccess())); Network.send(p,out);
+            var out=Network.message("drone_inventory"); out.putInt("slot",t.getInt("inventorySlot")); out.putIntArray("slots",GunData.droneSlots(gun)); if(!p.containerMenu.getCarried().isEmpty()) out.put("cursor",p.containerMenu.getCarried().save(new net.minecraft.nbt.CompoundTag())); Network.send(p,out);
         }
         if(current!=GunData.drones(gun)) BuildEffects.sound(p,net.minecraft.sounds.SoundEvents.BUNDLE_INSERT,0.45f,1.2f);
     }
@@ -258,7 +258,7 @@ public final class ServerActions {
         int remaining=count;
         for(int pass=0;pass<2;pass++) for(int i=0;i<36&&remaining>0;i++) {
             var stack=inventory.getItem(i);
-            if(pass==0&&stack.is(BuildSwarm.DRONE)&&stack.getComponentsPatch().isEmpty()) {
+            if(pass==0&&stack.is(BuildSwarm.DRONE.get())&&!stack.hasTag()) {
                 int n=Math.min(remaining,64-stack.getCount()); stack.grow(n); remaining-=n;
             } else if(pass==1&&stack.isEmpty()) {
                 inventory.setItem(i,new net.minecraft.world.item.ItemStack(BuildSwarm.DRONE.get(),remaining)); remaining=0;
@@ -289,7 +289,7 @@ public final class ServerActions {
             if(s.rayDemolition||s.visibleRaySlot>=0||s.lastHotbarSlot!=p.getInventory().selected) syncRay(p,s,false);
             if(s.developer&&(!p.hasPermissions(2)||p.isSpectator())) { s.developer=false; syncCatalog(p); }
             if(!s.demolishing.isEmpty()) {
-                if(!p.getMainHandItem().is(BuildSwarm.RAY)||p.isSpectator()||level.getGameTime()-s.lastHeartbeat>8) { s.demolishing=List.of(); s.progress=0; progress(p,s); }
+                if(!p.getMainHandItem().is(BuildSwarm.RAY.get())||p.isSpectator()||level.getGameTime()-s.lastHeartbeat>8) { s.demolishing=List.of(); s.progress=0; progress(p,s); }
                 else try {
                     var data=SwarmSavedData.get(level); List<StructureRecord> records=new ArrayList<>();
                     for(var id:s.demolishing) { var r=data.structures.get(id); if(r==null||r.bounds.distanceToSqr(p.position())>64*64) throw new UserMessageException("error.target_invalid"); records.add(r); }
@@ -307,7 +307,7 @@ public final class ServerActions {
             for(var p:level.players()) {
                 var session=SESSIONS.get(p.getUUID());
                 boolean hasJobs=!data.jobs.isEmpty();
-                if(hasJobs||p.getMainHandItem().is(BuildSwarm.RAY)||(session!=null&&session.trackingJobs)) {
+                if(hasJobs||p.getMainHandItem().is(BuildSwarm.RAY.get())||(session!=null&&session.trackingJobs)) {
                     if(session==null) session=SESSIONS.computeIfAbsent(p.getUUID(),id->new Session());
                     syncWorld(p,session);
                 }
@@ -316,7 +316,7 @@ public final class ServerActions {
     }
     // The equip gesture and the demolition colour travel together, without writing item data.
     private static int redSlot(ServerPlayer player,Session session) {
-        return session.rayDemolition&&!player.isSpectator()&&player.getMainHandItem().is(BuildSwarm.RAY)
+        return session.rayDemolition&&!player.isSpectator()&&player.getMainHandItem().is(BuildSwarm.RAY.get())
             ?player.getInventory().selected:-1;
     }
     private static CompoundTag rayAppearance(ServerPlayer player,boolean red,boolean animate) {
@@ -329,7 +329,7 @@ public final class ServerActions {
     static void syncRay(ServerPlayer player,Session session,boolean animate) {
         int selected=player.getInventory().selected;
         boolean equip=session.lastHotbarSlot>=0&&session.lastHotbarSlot!=selected&&!animate
-            &&player.getMainHandItem().is(BuildSwarm.RAY)&&!player.isSpectator();
+            &&player.getMainHandItem().is(BuildSwarm.RAY.get())&&!player.isSpectator();
         session.lastHotbarSlot=selected;
         int slot=redSlot(player,session);
         if(session.visibleRaySlot==slot&&!equip) return;
@@ -377,10 +377,10 @@ public final class ServerActions {
                 if(recipe!=null) {
                     out.putBoolean("hidden",recipe.hidden());
                     out.putBoolean("auto",recipe.autoMaterials());
-                    Material.writeList(out,"manual",recipe.materials().orElse(List.of()),p.registryAccess());
+                    Material.writeList(out,"manual",recipe.materials().orElse(List.of()),p.level().registryAccess());
                 }
             }
-            out.put("definition",def.save(p.registryAccess()));
+            out.put("definition",def.save(p.level().registryAccess()));
             Network.send(p,out);
         }
         for(var category:StructureCatalog.CATEGORIES) {
@@ -403,7 +403,7 @@ public final class ServerActions {
         }
         var out=Network.message("blueprint");
         var list=new ListTag();
-        for(var def:preview.parts()) list.add(def.save(p.registryAccess()));
+        for(var def:preview.parts()) list.add(def.save(p.level().registryAccess()));
         var skipped=new CompoundTag();
         preview.skipped().forEach(skipped::putInt);
         out.put("skipped",skipped); out.put("Parts",list); out.putBoolean("paste",paste);
@@ -445,7 +445,7 @@ public final class ServerActions {
         var data=SwarmSavedData.get(p.serverLevel()); var out=Network.message("world"); var list=new ListTag();
         out.putString("Dimension",p.serverLevel().dimension().location().toString());
         double range=Config.HIGHLIGHT_RANGE.get();
-        if(p.getMainHandItem().is(BuildSwarm.RAY)) for(var r:data.structures.values()) if(r.bounds.distanceToSqr(p.position())<=range*range&&p.serverLevel().hasChunkAt(r.cells.getFirst().pos())) list.add(r.summary()); out.put("Structures",list);
+        if(p.getMainHandItem().is(BuildSwarm.RAY.get())) for(var r:data.structures.values()) if(r.bounds.distanceToSqr(p.position())<=range*range&&p.serverLevel().hasChunkAt(r.cells.get(0).pos())) list.add(r.summary()); out.put("Structures",list);
         var jobs=new ListTag();
         for(var j:data.jobs) {
             var row=j.summary(); int placed=0,total=0; AABB bounds=null;
@@ -453,7 +453,7 @@ public final class ServerActions {
             for(var id:j.parts) { var r=data.structures.get(id); if(r!=null) { records.add(r); placed+=r.placed; total+=r.cells.size(); bounds=bounds==null?r.bounds:bounds.minmax(r.bounds); } }
             row.putInt("Placed",placed); row.putInt("Total",total); row.putBoolean("Paused",j.paused);
             if(j.owner.equals(p.getUUID())&&!records.isEmpty()) {
-                var first=records.getFirst().source;
+                var first=records.get(0).source;
                 if(records.stream().allMatch(record->first.equals(record.source))) row.putString("Source",first.toString());
             }
             if(bounds!=null) { row.putDouble("X",bounds.getCenter().x); row.putDouble("Y",bounds.minY); row.putDouble("Z",bounds.getCenter().z); row.putDouble("Width",Math.max(bounds.getXsize(),bounds.getZsize())); row.putDouble("Height",bounds.getYsize()); }

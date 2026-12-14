@@ -27,7 +27,7 @@ import org.lwjgl.glfw.GLFW;
 
 import static com.pureneko.buildswarm.client.SwarmUi.*;
 
-public final class StructureEditor extends Screen {
+public final class StructureEditor extends SwarmScreen {
     private static final int MAX_COUNT=1_000_000;
     private static final int ROW_HEIGHT=20;
     private static final int CATEGORY_ROW=14;
@@ -104,12 +104,12 @@ public final class StructureEditor extends Screen {
     public boolean acceptsItems() { return !auto&&!saving&&ClientState.developer; }
 
     @Override protected void init() {
-        panelWidth=Math.clamp(width-182,214,292);
+        panelWidth=net.minecraft.util.Mth.clamp(width-182,214,292);
         left=(width-panelWidth)/2;
         margin=Math.max(3,(height-396)/2);
         top=margin+(create?75:53);
         rows=Math.max(1,(inventoryY()-top-16)/ROW_HEIGHT);
-        offset=Math.clamp(offset,0,Math.max(0,shown().size()-rows));
+        offset=net.minecraft.util.Mth.clamp(offset,0,Math.max(0,shown().size()-rows));
         int half=(panelWidth-16)/2;
         int right=left+panelWidth/2+2;
         if(create) {
@@ -213,7 +213,7 @@ public final class StructureEditor extends Screen {
 
     private int categoryTop() { return categoryInput.getY()+categoryInput.getHeight()+2; }
     private int categoryRows() {
-        return Math.min(matches.size(),Math.clamp((inventoryY()-14-categoryTop())/CATEGORY_ROW,1,6));
+        return Math.min(matches.size(),net.minecraft.util.Mth.clamp((inventoryY()-14-categoryTop())/CATEGORY_ROW,1,6));
     }
     private int categoryAt(double x,double y) {
         if(!categoriesOpen||x<left+6||x>=left+panelWidth-6||y<categoryTop()) return -1;
@@ -236,8 +236,8 @@ public final class StructureEditor extends Screen {
             if(key==GLFW.GLFW_KEY_DOWN||key==GLFW.GLFW_KEY_UP) {
                 if(!categoriesOpen) showCategories();
                 else {
-                    categoryIndex=Math.clamp(categoryIndex+(key==GLFW.GLFW_KEY_DOWN?1:-1),0,matches.size()-1);
-                    categoryOffset=Math.clamp(categoryOffset,categoryIndex-categoryRows()+1,categoryIndex);
+                    categoryIndex=net.minecraft.util.Mth.clamp(categoryIndex+(key==GLFW.GLFW_KEY_DOWN?1:-1),0,matches.size()-1);
+                    categoryOffset=net.minecraft.util.Mth.clamp(categoryOffset,categoryIndex-categoryRows()+1,categoryIndex);
                 }
                 return true;
             }
@@ -337,8 +337,8 @@ public final class StructureEditor extends Screen {
         // ServerboundCustomPayloadPacket limits payloads to 32767 bytes. Count the encoded NBT,
         // not the number of items, since a single stack may itself contain an entire blueprint.
         try(var output=new DataOutputStream(OutputStream.nullOutputStream())) {
-            NbtIo.writeAnyTag(request,output);
-            return output.size()<=Short.MAX_VALUE;
+            NbtIo.write(request,output);
+            return output.size()+1<=Short.MAX_VALUE; // SimpleChannel packet discriminator
         }
     }
 
@@ -349,7 +349,7 @@ public final class StructureEditor extends Screen {
             return;
         }
         if(response.contains("revision")) revision=response.getLong("revision");
-        error=Component.Serializer.fromJson(response.getString("error"),minecraft.level.registryAccess());
+        error=Component.Serializer.fromJson(response.getString("error"));
         rebuildWidgets();
     }
 
@@ -468,7 +468,7 @@ public final class StructureEditor extends Screen {
             }
             if(categoriesOpen) {
                 closeCategories();
-                clearFocus();
+                setFocused(null);
             }
         }
         int sx=(int)x-(width/2-81),sy=(int)y-inventoryY();
@@ -491,22 +491,22 @@ public final class StructureEditor extends Screen {
         return super.mouseReleased(x,y,button);
     }
 
-    @Override public boolean mouseScrolled(double x,double y,double dx,double dy) {
+    @Override public boolean mouseScrolled(double x,double y,double dy) {
         if(categoriesOpen&&(categoryAt(x,y)>=0||categoryInput.isMouseOver(x,y))) {
             int count=categoryRows();
-            categoryOffset=Math.clamp(categoryOffset-(int)Math.signum(dy),0,matches.size()-count);
-            categoryIndex=Math.clamp(categoryIndex,categoryOffset,categoryOffset+count-1);
+            categoryOffset=net.minecraft.util.Mth.clamp(categoryOffset-(int)Math.signum(dy),0,matches.size()-count);
+            categoryIndex=net.minecraft.util.Mth.clamp(categoryIndex,categoryOffset,categoryOffset+count-1);
             return true;
         }
         if(!saving&&dropArea().contains((int)x,(int)y)) {
-            int next=Math.clamp(offset-(int)Math.signum(dy),0,Math.max(0,shown().size()-rows));
+            int next=net.minecraft.util.Mth.clamp(offset-(int)Math.signum(dy),0,Math.max(0,shown().size()-rows));
             if(offset!=next) {
                 offset=next;
                 rebuildWidgets();
             }
             return true;
         }
-        return super.mouseScrolled(x,y,dx,dy);
+        return super.mouseScrolled(x,y,dy);
     }
 
     @Override public void onClose() { if(!saving) minecraft.setScreen(parent); }

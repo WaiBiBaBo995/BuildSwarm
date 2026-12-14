@@ -45,7 +45,7 @@ final class SwarmDroneModel {
 
     void render(PoseStack pose, VertexConsumer vertices, Vec3 center, Vec3 camera, DroneMotion drone, long now, int index) {
         double turns = now * (ROTOR_RPS / 1000) + index * 0.137;
-        float angle = (float) ((turns % 1) * Math.TAU);
+        float angle = (float) ((turns % 1) * (2 * Math.PI));
         // Blockbench's Java export flips X, reversing the sign of rotations about Y.
         frontLeft.yRot = backRight.yRot = -angle;
         frontRight.yRot = backLeft.yRot = angle;

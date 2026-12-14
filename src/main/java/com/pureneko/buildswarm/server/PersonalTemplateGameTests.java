@@ -15,21 +15,21 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
-import net.neoforged.neoforge.common.util.FakePlayerFactory;
-import net.neoforged.neoforge.gametest.*;
+import net.minecraftforge.common.util.FakePlayerFactory;
+import net.minecraftforge.gametest.*;
 
 @GameTestHolder(BuildSwarm.ID)
 @PrefixGameTestTemplate(false)
 public final class PersonalTemplateGameTests {
     private static ServerPlayer player(GameTestHelper h) {
         var player=FakePlayerFactory.get(h.getLevel(),new GameProfile(UUID.randomUUID(),"blueprint-test"));
-        player.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack());
+        player.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.get().getDefaultInstance());
         return player;
     }
 
     private static CompoundTag store(ServerPlayer player,Definition... parts) {
         var entries=new ListTag();
-        for(var part:parts) entries.add(part.save(player.registryAccess()));
+        for(var part:parts) entries.add(part.save(player.level().registryAccess()));
         var blueprint=new CompoundTag();
         blueprint.put("Parts",entries);
         GunData.blueprint(player.getMainHandItem(),blueprint);
@@ -62,11 +62,11 @@ public final class PersonalTemplateGameTests {
             var normalized=PersonalTemplate.normalize(p,captured);
             var result=PersonalTemplate.resolve(p,normalized);
             h.assertTrue(captured.equals(normalized)&&!captured.toString().contains("Secret"),"Sharing excludes block entity data");
-            h.assertTrue(result.size()==2&&result.getFirst().cells().equals(basin.cells())
-                &&result.getFirst().materials().equals(basin.materials()),"A trusted water basin keeps the server recipe and water");
-            var blocks=result.getLast();
-            h.assertTrue(!blocks.allowSpecial()&&blocks.cells().getFirst().nbt()==null&&blocks.materials().size()==2
-                &&blocks.materials().getLast().count()==4,"Ordinary blocks are sanitized and priced from states");
+            h.assertTrue(result.size()==2&&result.get(0).cells().equals(basin.cells())
+                &&result.get(0).materials().equals(basin.materials()),"A trusted water basin keeps the server recipe and water");
+            var blocks=result.get(result.size()-1);
+            h.assertTrue(!blocks.allowSpecial()&&blocks.cells().get(0).nbt()==null&&blocks.materials().size()==2
+                &&blocks.materials().get(blocks.materials().size()-1).count()==4,"Ordinary blocks are sanitized and priced from states");
             h.assertTrue(GunData.blueprint(p.getMainHandItem()).equals(original),"Saving or importing never replaces the held blueprint");
         } finally { p.discard(); }
         h.succeed();
@@ -88,11 +88,11 @@ public final class PersonalTemplateGameTests {
             store(p,new Definition(id,"",rotated,List.of(),true,false));
             var template=PersonalTemplate.capture(p);
             var cost=List.of(Material.exact(new ItemStack(Items.IRON_INGOT,2)));
-            catalog.put(id,new Definition(id,"",cells.reversed(),cost,true,false));
-            var resolved=PersonalTemplate.resolve(p,template).getFirst();
+            catalog.put(id,new Definition(id,"",com.google.common.collect.Lists.reverse(cells),cost,true,false));
+            var resolved=PersonalTemplate.resolve(p,template).get(0);
             h.assertTrue(new HashSet<>(resolved.cells()).equals(new HashSet<>(rotated))&&resolved.materials().equals(cost),
                 "Rotations and offsets survive a palette reorder and a changed server recipe");
-            catalog.put(id,new Definition(id,"",List.of(cells.getFirst()),cost,true,false));
+            catalog.put(id,new Definition(id,"",List.of(cells.get(0)),cost,true,false));
             reject(h,()->PersonalTemplate.resolve(p,template),"Same ID with a different shape must fail");
             catalog.remove(id);
             reject(h,()->PersonalTemplate.resolve(p,template),"Missing source must fail");

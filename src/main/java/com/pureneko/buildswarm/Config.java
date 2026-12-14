@@ -1,16 +1,16 @@
 package com.pureneko.buildswarm;
 
-import net.neoforged.neoforge.common.ModConfigSpec;
+import net.minecraftforge.common.ForgeConfigSpec;
 
 public final class Config {
     public enum BreakPolicy { WHOLE_REFUND, PROTECTED, VANILLA }
-    public static final ModConfigSpec SPEC;
-    public static final ModConfigSpec.IntValue DRONE_SLOTS, FREE_BLOCKS, BLOCKS_PER_DRONE, MAX_AXIS, MAX_BLOCKS, MAX_BATCH, MAX_DEMOLITION, RANGE, HIGHLIGHT_RANGE, BASE_SPEED, DRONE_SPEED, MAX_SPEED;
-    public static final ModConfigSpec.DoubleValue DEMOLISH_BASE, DEMOLISH_MULTIPLIER;
-    public static final ModConfigSpec.BooleanValue OWNER_ONLY;
-    public static final ModConfigSpec.EnumValue<BreakPolicy> BREAK_POLICY;
+    public static final ForgeConfigSpec SPEC;
+    public static final ForgeConfigSpec.IntValue DRONE_SLOTS, FREE_BLOCKS, BLOCKS_PER_DRONE, MAX_AXIS, MAX_BLOCKS, MAX_BATCH, MAX_DEMOLITION, RANGE, HIGHLIGHT_RANGE, BASE_SPEED, DRONE_SPEED, MAX_SPEED;
+    public static final ForgeConfigSpec.DoubleValue DEMOLISH_BASE, DEMOLISH_MULTIPLIER;
+    public static final ForgeConfigSpec.BooleanValue OWNER_ONLY;
+    public static final ForgeConfigSpec.EnumValue<BreakPolicy> BREAK_POLICY;
     static {
-        var b = new ModConfigSpec.Builder();
+        var b = new ForgeConfigSpec.Builder();
         b.push("construction");
         DRONE_SLOTS = b.comment("Drone slots per Constructor Ray. Each slot holds 64 drones.").defineInRange("droneSlots", 1, 1, 16);
         FREE_BLOCKS = b.defineInRange("freeBlocks", 64, 0, 1000000);

@@ -15,7 +15,7 @@ import org.lwjgl.glfw.GLFW;
 import static com.pureneko.buildswarm.client.ClientLibrary.tr;
 import static com.pureneko.buildswarm.client.SwarmUi.*;
 
-final class LibraryEditScreen extends Screen implements ClientLibrary.Host {
+final class LibraryEditScreen extends SwarmScreen implements ClientLibrary.Host {
     final Screen parent;
     private final ClientLibrary library;
     private final String action,original;
@@ -96,8 +96,8 @@ final class LibraryEditScreen extends Screen implements ClientLibrary.Host {
     @Override public boolean mouseClicked(double mx,double my,int button) {
         return !busy&&pane!=null&&button==0&&pane.clickMaterial(mx,my)||super.mouseClicked(mx,my,button);
     }
-    @Override public boolean mouseScrolled(double mx,double my,double horizontal,double vertical) {
-        return pane!=null&&pane.scroll(mx,my,vertical)||super.mouseScrolled(mx,my,horizontal,vertical);
+    @Override public boolean mouseScrolled(double mx,double my,double vertical) {
+        return pane!=null&&pane.scroll(mx,my,vertical)||super.mouseScrolled(mx,my,vertical);
     }
     @Override public boolean mouseDragged(double mx,double my,int button,double dx,double dy) {
         return pane!=null&&pane.drag(mx,my,dx,dy,button)||super.mouseDragged(mx,my,button,dx,dy);

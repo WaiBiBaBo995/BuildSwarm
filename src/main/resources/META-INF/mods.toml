@@ -1,8 +1,6 @@
 modLoader="javafml"
-loaderVersion="[4,)"
+loaderVersion="[47,)"
 license="MPL-2.0 AND CC-BY-4.0"
-[[mixins]]
-config="buildswarm.mixins.json"
 [[mods]]
 modId="buildswarm"
 version="${mod_version}"
@@ -11,27 +9,34 @@ displayURL="${source_url}"
 authors="PureNeko"
 description='''Build, copy and dismantle structures with a Constructor Ray and a swarm of drones.'''
 [[dependencies.buildswarm]]
-modId="neoforge"
-type="required"
-versionRange="[21.1.169,)"
+modId="forge"
+mandatory=true
+versionRange="[47.4.28,)"
 ordering="NONE"
 side="BOTH"
 [[dependencies.buildswarm]]
 modId="minecraft"
-type="required"
-versionRange="[1.21.1,1.21.2)"
+mandatory=true
+versionRange="[1.20.1,1.20.2)"
 ordering="NONE"
 side="BOTH"
 [[dependencies.buildswarm]]
 modId="jei"
-type="optional"
-versionRange="[19.19.3.224,)"
+mandatory=false
+versionRange="[15.75.0.244,)"
 ordering="AFTER"
 side="CLIENT"
 
 [[dependencies.buildswarm]]
 modId="ae2"
-type="optional"
-versionRange="[19.2.20,)"
+mandatory=false
+versionRange="[15.4.12,)"
+ordering="AFTER"
+side="BOTH"
+
+[[dependencies.buildswarm]]
+modId="curios"
+mandatory=false
+versionRange="[5.14.1,)"
 ordering="AFTER"
 side="BOTH"

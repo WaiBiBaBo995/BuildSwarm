@@ -30,7 +30,7 @@ public final class PacketCompression {
             part.parts()[index]=bytes;
             for(var b:part.parts()) if(b==null) return Optional.empty();
             pending.remove(id);
-            try { var out=new ByteArrayOutputStream(); for(var b:part.parts()) out.write(b); return Optional.of(NbtIo.readCompressed(new ByteArrayInputStream(out.toByteArray()),NbtAccounter.create(64L*1024*1024))); }
+            try { var out=new ByteArrayOutputStream(); for(var b:part.parts()) out.write(b); return Optional.of(com.pureneko.buildswarm.util.LimitedNbt.read(new ByteArrayInputStream(out.toByteArray()),64L*1024*1024)); }
             catch(IOException e) { throw new UncheckedIOException(e); }
         }
     }

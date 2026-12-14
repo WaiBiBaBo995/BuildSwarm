@@ -10,11 +10,11 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.neoforged.neoforge.capabilities.Capabilities;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.common.util.BlockSnapshot;
-import net.neoforged.neoforge.event.level.BlockEvent;
-import net.neoforged.neoforge.items.IItemHandlerModifiable;
+import net.minecraftforge.common.capabilities.ForgeCapabilities;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.common.util.BlockSnapshot;
+import net.minecraftforge.event.level.BlockEvent;
+import net.minecraftforge.items.IItemHandlerModifiable;
 
 public final class WorldSafety {
     public static boolean internal;
@@ -34,23 +34,23 @@ public final class WorldSafety {
     public static boolean placeAllowed(ServerPlayer p,ServerLevel level,Cell cell) {
         if(!level.mayInteract(p,cell.pos()) || !p.mayBuild()) return false;
         boolean before = internal; internal = true;
-        try { return !NeoForge.EVENT_BUS.post(new BlockEvent.EntityPlaceEvent(BlockSnapshot.create(level.dimension(),level,cell.pos()),level.getBlockState(cell.pos().below()),p)).isCanceled(); }
+        try { return !MinecraftForge.EVENT_BUS.post(new BlockEvent.EntityPlaceEvent(BlockSnapshot.create(level.dimension(),level,cell.pos()),level.getBlockState(cell.pos().below()),p)); }
         finally { internal = before; }
     }
     public static boolean breakAllowed(ServerPlayer p,ServerLevel level,BlockPos pos) {
         if(!level.mayInteract(p,pos) || !p.mayBuild()) return false;
         boolean before = internal; internal = true;
-        try { return !NeoForge.EVENT_BUS.post(new BlockEvent.BreakEvent(level,pos,level.getBlockState(pos),p)).isCanceled(); }
+        try { return !MinecraftForge.EVENT_BUS.post(new BlockEvent.BreakEvent(level,pos,level.getBlockState(pos),p)); }
         finally { internal = before; }
     }
     public static boolean hasContents(ServerLevel level,BlockPos pos) {
         var be = level.getBlockEntity(pos);
         if(be instanceof Container c && !c.isEmpty()) return true;
-        var items = level.getCapability(Capabilities.ItemHandler.BLOCK,pos,null);
+        var items = be == null ? null : be.getCapability(ForgeCapabilities.ITEM_HANDLER).orElse(null);
         if(items != null) for(int i=0;i<items.getSlots();i++) if(!items.getStackInSlot(i).isEmpty()) return true;
-        var energy = level.getCapability(Capabilities.EnergyStorage.BLOCK,pos,null);
+        var energy = be == null ? null : be.getCapability(ForgeCapabilities.ENERGY).orElse(null);
         if(energy != null && energy.getEnergyStored() > 0) return true;
-        var fluid = level.getCapability(Capabilities.FluidHandler.BLOCK,pos,null);
+        var fluid = be == null ? null : be.getCapability(ForgeCapabilities.FLUID_HANDLER).orElse(null);
         if(fluid != null) for(int i=0;i<fluid.getTanks();i++) if(!fluid.getFluidInTank(i).isEmpty()) return true;
         return false;
     }
@@ -60,11 +60,11 @@ public final class WorldSafety {
             for(int i=0;i<c.getContainerSize();i++) { var stack = c.removeItemNoUpdate(i); if(!stack.isEmpty()) drop(level,pos,stack); }
             c.setChanged();
         } else {
-            var items = level.getCapability(Capabilities.ItemHandler.BLOCK,pos,null);
+            var items = be == null ? null : be.getCapability(ForgeCapabilities.ITEM_HANDLER).orElse(null);
             if(items != null) for(int i=0;i<items.getSlots();i++) {
                 ItemStack stack;
                 if(items instanceof IItemHandlerModifiable modifiable) { stack = modifiable.getStackInSlot(i).copy(); modifiable.setStackInSlot(i,ItemStack.EMPTY); }
-                else { stack=items.getStackInSlot(i).copy(); items.extractItem(i,Integer.MAX_VALUE,false); }
+                else stack = items.extractItem(i, Integer.MAX_VALUE, false);
                 if(!stack.isEmpty()) drop(level,pos,stack);
             }
         }
@@ -78,7 +78,7 @@ public final class WorldSafety {
             level.setBlock(cell.pos(),cell.state(),Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
             if(cell.nbt() != null) {
                 var be = level.getBlockEntity(cell.pos());
-                if(be != null) { var tag = cell.nbt().copy(); tag.putInt("x",cell.pos().getX()); tag.putInt("y",cell.pos().getY()); tag.putInt("z",cell.pos().getZ()); be.loadWithComponents(tag,level.registryAccess()); be.setChanged(); level.sendBlockUpdated(cell.pos(),cell.state(),cell.state(),3); }
+                if(be != null) { var tag = cell.nbt().copy(); tag.putInt("x",cell.pos().getX()); tag.putInt("y",cell.pos().getY()); tag.putInt("z",cell.pos().getZ()); be.load(tag); be.setChanged(); level.sendBlockUpdated(cell.pos(),cell.state(),cell.state(),3); }
             }
         } finally { internal = before; }
     }
@@ -87,7 +87,7 @@ public final class WorldSafety {
             var c = r.cells.get(i);
             if(!level.hasChunkAt(c.pos()) || !level.getBlockState(c.pos()).equals(c.state()) || (checkContents && hasContents(level,c.pos()))) return false;
             var be = level.getBlockEntity(c.pos());
-            if(be != null && c.nbt() != null && !sanitize(be.saveWithFullMetadata(level.registryAccess()),false).equals(sanitize(c.nbt(),false))) return false;
+            if(be != null && c.nbt() != null && !sanitize(be.saveWithFullMetadata(),false).equals(sanitize(c.nbt(),false))) return false;
         } return true;
     }
     public static void erase(ServerLevel level,StructureRecord r,boolean dropContents) {

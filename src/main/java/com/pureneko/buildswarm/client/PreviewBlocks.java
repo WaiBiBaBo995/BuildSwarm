@@ -15,7 +15,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.level.material.FluidState;
-import net.neoforged.neoforge.client.model.pipeline.VertexConsumerWrapper;
+import net.minecraftforge.client.model.pipeline.VertexConsumerWrapper;
 
 /** Give the fluid tessellator the template's actual neighbors instead of the terrain behind it. */
 final class PreviewBlocks implements BlockAndTintGetter {
@@ -35,20 +35,23 @@ final class PreviewBlocks implements BlockAndTintGetter {
         renderer.renderSingleBlock(state,poses,buffers,LightTexture.FULL_BRIGHT,OverlayTexture.NO_OVERLAY);
         if(state.getFluidState().isEmpty()) return;
         if(states==null) {
-            states=HashMap.newHashMap(cells.size());
+            states=new HashMap<>(cells.size());
             for(var c:cells) states.put(c.pos(),c.state());
         }
         var pose=poses.last();
         var pos=cell.pos();
         var sink=new VertexConsumerWrapper(buffers.getBuffer(Sheets.translucentCullBlockSheet())) {
-            @Override public VertexConsumer addVertex(float x,float y,float z) {
+            @Override public VertexConsumer vertex(double x,double y,double z) {
                 // LiquidBlockRenderer emits coordinates relative to the chunk section, not the block.
-                parent.addVertex(pose.pose(),x-(pos.getX()&15),y-(pos.getY()&15),z-(pos.getZ()&15))
-                    .setOverlay(OverlayTexture.NO_OVERLAY);
+                parent.vertex(pose.pose(),(float)x-(pos.getX()&15),(float)y-(pos.getY()&15),(float)z-(pos.getZ()&15));
                 return this;
             }
-            @Override public VertexConsumer setNormal(float x,float y,float z) {
-                parent.setNormal(pose,x,y,z);
+            @Override public VertexConsumer uv(float u, float v) {
+                parent.uv(u,v).overlayCoords(OverlayTexture.NO_OVERLAY);
+                return this;
+            }
+            @Override public VertexConsumer normal(float x,float y,float z) {
+                parent.normal(pose.normal(),x,y,z);
                 return this;
             }
         };

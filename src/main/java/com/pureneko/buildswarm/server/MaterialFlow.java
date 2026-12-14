@@ -48,9 +48,9 @@ final class MaterialFlow {
             long[] cumulative=new long[samples.size()];
             for(int i=0;i<samples.size();i++) {
                 var one=samples.get(i).copyWithCount(1);
-                var tag=one.save(lookup);
+                var tag=one.save(new net.minecraft.nbt.CompoundTag());
                 // Large container components have no place in a recurring visual packet.
-                icons.add(tag.sizeInBytes()>4096?new ItemStack(one.getItem()).save(lookup):tag);
+                icons.add(tag.sizeInBytes()>4096?new ItemStack(one.getItem()).save(new net.minecraft.nbt.CompoundTag()):tag);
                 cumulative[i]=weights[i]+(i==0?0:cumulative[i-1]);
             }
             units+=cumulative[cumulative.length-1];
@@ -60,21 +60,21 @@ final class MaterialFlow {
             byPart[part]=indices.computeIfAbsent(palette,key->{ palettes.add(key); return palettes.size()-1; });
         }
         if(units==0) return null;
-        long duration=Math.min(LEAD,launch)+Math.ceilDiv(20L*blocks,speed);
-        long gap=units==1?duration:Math.max(3,Math.ceilDiv(window(duration),units-1));
+        long duration=Math.min(LEAD,launch)-Math.floorDiv(-20L*blocks,speed);
+        long gap=units==1?duration:Math.max(3,-Math.floorDiv(-window(duration),units-1));
         return new MaterialFlow(palettes,byPart,duration,gap,0);
     }
 
     private static void add(List<ItemStack> items,long[] weights,ItemStack item,int count) {
         if(item.isEmpty()) return;
         for(int i=0;i<items.size();i++) {
-            if(ItemStack.isSameItemSameComponents(items.get(i),item)) { weights[i]+=count; return; }
+            if(ItemStack.isSameItemSameTags(items.get(i),item)) { weights[i]+=count; return; }
         }
         if(items.size()<LIMIT) { weights[items.size()]=count; items.add(item); }
     }
 
     private static long window(long duration) {
-        return Math.max(0,duration-Math.clamp(duration/3,3L,FLIGHT));
+        return Math.max(0,duration-Math.max(3L,Math.min(duration/3,FLIGHT)));
     }
 
     // Advance only during active ticks. A short task gets a shorter trip, never extra build time.
@@ -83,7 +83,7 @@ final class MaterialFlow {
         long time=elapsed++;
         if(time>window(duration)||time%gap!=0) return;
         int ticks=(int)Math.min(FLIGHT,duration-time);
-        int lookAhead=Math.clamp((ticks-job.launchTicks-1)*speed/20,0,599);
+        int lookAhead=net.minecraft.util.Mth.clamp((ticks-job.launchTicks-1)*speed/20,0,599);
         var destination=BuildService.preview(records,lookAhead+1,null);
         if(destination==null) return;
         long sequence=time/gap;

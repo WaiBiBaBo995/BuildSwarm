@@ -4,7 +4,6 @@ import com.pureneko.buildswarm.network.BlueprintShare;
 import com.pureneko.buildswarm.data.*;
 import com.pureneko.buildswarm.util.UserMessageException;
 import java.util.*;
-import net.minecraft.core.HolderLookup;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.*;
 import net.minecraft.server.level.ServerPlayer;
@@ -28,10 +27,10 @@ final class BlueprintLibrary extends SavedData {
 
     static BlueprintLibrary get(ServerPlayer p) {
         return p.serverLevel().getServer().overworld().getDataStorage().computeIfAbsent(
-            new Factory<>(BlueprintLibrary::new,BlueprintLibrary::load),"buildswarm_blueprints_"+p.getUUID());
+            BlueprintLibrary::load,BlueprintLibrary::new,"buildswarm_blueprints_"+p.getUUID());
     }
 
-    static BlueprintLibrary load(CompoundTag root,HolderLookup.Provider lookup) {
+    static BlueprintLibrary load(CompoundTag root) {
         var library=new BlueprintLibrary();
         for(var item:root.getList("entries",Tag.TAG_COMPOUND)) {
             var tag=(CompoundTag)item;
@@ -41,7 +40,7 @@ final class BlueprintLibrary extends SavedData {
         return library;
     }
 
-    @Override public CompoundTag save(CompoundTag root,HolderLookup.Provider lookup) {
+    @Override public CompoundTag save(CompoundTag root) {
         var list=new ListTag();
         for(var entry:entries.values()) {
             var tag=entry.summary();
@@ -83,7 +82,7 @@ final class BlueprintLibrary extends SavedData {
         var anchor=Placement.anchor(parts);
         int span=Math.max(size.getX(),Math.max(size.getY(),size.getZ()));
         for(int edge=7;edge>=1;edge--) {
-            int step=Math.max(1,Math.ceilDiv(span,edge));
+            int step=Math.max(1,(span + edge - 1) / edge);
             var samples=new LinkedHashMap<BlockPos,Cell>();
             for(var part:parts) for(var cell:part.cells()) {
                 var p=cell.pos().subtract(anchor);

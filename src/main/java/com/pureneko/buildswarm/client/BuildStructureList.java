@@ -37,7 +37,7 @@ final class BuildStructureList {
     BuildStructureList(int x,int y,int width,int height) {
         this.x=x; this.y=y; this.width=width; this.height=height;
         headerHeight=height<170?16:21;
-        entryHeight=Math.clamp((height-2*headerHeight)/3,30,51);
+        entryHeight=net.minecraft.util.Mth.clamp((height-2*headerHeight)/3,30,51);
     }
 
     void restore(BuildStructureList previous) {
@@ -53,7 +53,7 @@ final class BuildStructureList {
         for(var row:rows) if(row.structure()!=null&&row.structure().id().equals(id)) {
             if(row.top()+row.height()<=height) scroll=0;
             else if(row.top()<scroll||row.top()+row.height()>scroll+height)
-                scroll=Math.clamp(row.top()+row.height()-height,0,maxScroll());
+                scroll=net.minecraft.util.Mth.clamp(row.top()+row.height()-height,0,maxScroll());
             return;
         }
     }
@@ -116,11 +116,11 @@ final class BuildStructureList {
                 contentHeight+=entryHeight;
             }
         }
-        scroll=Math.clamp(scroll,0,maxScroll());
+        scroll=net.minecraft.util.Mth.clamp(scroll,0,maxScroll());
     }
 
     Definition visibleOrFirst(ResourceLocation id) {
-        return visible.isEmpty()?null:visible.getOrDefault(id,visible.firstEntry().getValue());
+        return visible.isEmpty()?null:visible.getOrDefault(id,visible.values().iterator().next());
     }
 
     boolean contains(double mouseX,double mouseY) {
@@ -206,7 +206,7 @@ final class BuildStructureList {
 
     boolean drag(double mouseY) {
         if(!dragging) return false;
-        scroll=Math.clamp((mouseY-y-dragOffset)/Math.max(1,height-thumbHeight())*maxScroll(),0,maxScroll());
+        scroll=net.minecraft.util.Mth.clamp((mouseY-y-dragOffset)/Math.max(1,height-thumbHeight())*maxScroll(),0,maxScroll());
         return true;
     }
 
@@ -218,7 +218,7 @@ final class BuildStructureList {
 
     boolean scroll(double mouseX,double mouseY,double amount) {
         if(amount==0||!contains(mouseX,mouseY)) return false;
-        scroll=Math.clamp(scroll-amount*entryHeight,0,maxScroll());
+        scroll=net.minecraft.util.Mth.clamp(scroll-amount*entryHeight,0,maxScroll());
         return true;
     }
 }

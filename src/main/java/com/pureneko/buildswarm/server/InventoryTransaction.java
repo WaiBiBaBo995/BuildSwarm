@@ -8,7 +8,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 
 public final class InventoryTransaction {
-    private record Ingredient(String id, net.minecraft.core.component.DataComponentPatch components) {}
+    private record Ingredient(String id, net.minecraft.nbt.CompoundTag components) {}
     public static final class MissingMaterials extends UserMessageException {
         MissingMaterials(Component message) {
             super(message);
@@ -59,7 +59,7 @@ public final class InventoryTransaction {
         for(int slot=0;slot<player.getInventory().getContainerSize();slot++) {
             if(slot>=36&&slot!=40) continue;
             var stack=player.getInventory().getItem(slot);
-            if(stack.isEmpty()||slot==player.getInventory().selected&&stack.is(com.pureneko.buildswarm.BuildSwarm.RAY)) continue;
+            if(stack.isEmpty()||slot==player.getInventory().selected&&stack.is(com.pureneko.buildswarm.BuildSwarm.RAY.get())) continue;
             backpackSlots.add(slot);
             sources.add(new Stock(stack,stack.getCount()));
         }
@@ -105,7 +105,7 @@ public final class InventoryTransaction {
                 var material = new Material(ingredient.id(), 1, ingredient.components());
                 return Component.translatable("buildswarm.missing_material_entry", material.displayName(), entry.getValue());
             }).toList();
-            Component list = descriptions.getFirst();
+            Component list = descriptions.get(0);
             for (int i = 1; i < descriptions.size(); i++) {
                 list = Component.translatable("buildswarm.missing_material_join", list, descriptions.get(i));
             }
@@ -164,7 +164,7 @@ public final class InventoryTransaction {
             }
         } catch(RuntimeException failure) {
             var recovery=new ArrayList<ItemStack>();
-            for(var charge:extracted.reversed()) {
+            for(var charge:com.google.common.collect.Lists.reverse(extracted)) {
                 int returned=0;
                 try {
                     returned=payment.external.putBack(charge.stock(),charge.amount());

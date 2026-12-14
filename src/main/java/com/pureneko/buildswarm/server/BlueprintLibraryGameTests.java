@@ -7,8 +7,8 @@ import com.pureneko.buildswarm.util.UserMessageException;
 import java.util.UUID;
 import net.minecraft.gametest.framework.*;
 import net.minecraft.nbt.CompoundTag;
-import net.neoforged.neoforge.common.util.FakePlayerFactory;
-import net.neoforged.neoforge.gametest.*;
+import net.minecraftforge.common.util.FakePlayerFactory;
+import net.minecraftforge.gametest.*;
 
 @GameTestHolder(BuildSwarm.ID)
 @PrefixGameTestTemplate(false)
@@ -30,9 +30,9 @@ public final class BlueprintLibraryGameTests {
                 other.find(first.id());
                 h.fail("Looking up another player's entry by UUID must fail");
             } catch(UserMessageException expected) {}
-            alice.getInventory().setItem(0,BuildSwarm.RAY.toStack());
+            alice.getInventory().setItem(0,BuildSwarm.RAY.get().getDefaultInstance());
             h.assertTrue(BlueprintLibrary.get(alice).find(first.id()).template().equals(template),"Changing tools retains the library");
-            var restored=BlueprintLibrary.load(library.save(new CompoundTag(),alice.registryAccess()),alice.registryAccess());
+            var restored=BlueprintLibrary.load(library.save(new CompoundTag()));
             var changed=restored.rename(second.id(),"屋顶");
             h.assertTrue(BlueprintShare.decode(changed.data()).name().equals("屋顶"),"Export must include the current name");
             h.assertTrue(restored.find(first.id()).blocks()==42&&changed.template().equals(template),"Lossless persistence");

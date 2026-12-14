@@ -14,15 +14,15 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.fml.ModList;
+import net.minecraftforge.fml.ModList;
 
 import static com.pureneko.buildswarm.client.SwarmUi.*;
 
-public final class BuildScreen extends Screen implements ClientLibrary.Host {
+public final class BuildScreen extends SwarmScreen implements ClientLibrary.Host {
     private final ClientLibrary library;
     private ResourceLocation reveal;
     private Button rename,export,remove,capture;
-    private final ItemStack drone=BuildSwarm.DRONE.toStack();
+    private final ItemStack drone=BuildSwarm.DRONE.get().getDefaultInstance();
     private EditBox search;
     private ResourceLocation focusedId;
     private Definition displayed;
@@ -38,10 +38,10 @@ public final class BuildScreen extends Screen implements ClientLibrary.Host {
     void reveal(ResourceLocation id) { reveal=id; }
 
     @Override protected void init() {
-        w=Math.min(680,width-2*Math.clamp(width/36,6,22));
-        h=Math.min(430,height-2*Math.clamp(height/28,5,16));
+        w=Math.min(680,width-2*net.minecraft.util.Mth.clamp(width/36,6,22));
+        h=Math.min(430,height-2*net.minecraft.util.Mth.clamp(height/28,5,16));
         x=(width-w)/2; y=(height-h)/2;
-        int leftWidth=Math.clamp(w/3,100,205),left=x+8,bodyY=y+31;
+        int leftWidth=net.minecraft.util.Mth.clamp(w/3,100,205),left=x+8,bodyY=y+31;
         footer=y+h-27;
         previewX=left+leftWidth+13;
         previewW=x+w-8-previewX;
@@ -60,7 +60,7 @@ public final class BuildScreen extends Screen implements ClientLibrary.Host {
         capture.setTooltip(Tooltip.create(ClientLibrary.tr("capture_hint")));
         var pasteCode=addRenderableWidget(button(left+half+4,bodyY+22,leftWidth-half-4,18,ClientLibrary.tr("import"),false,b->library.fromClipboard()));
         pasteCode.setTooltip(Tooltip.create(ClientLibrary.tr("import_hint")));
-        int actionW=Math.clamp((previewW-72)/3,36,58),end=previewX+previewW;
+        int actionW=net.minecraft.util.Mth.clamp((previewW-72)/3,36,58),end=previewX+previewW;
         rename=addRenderableWidget(button(end-actionW*3-6,bodyY,actionW,18,ClientLibrary.tr("rename"),false,b->manage("rename")));
         export=addRenderableWidget(button(end-actionW*2-3,bodyY,actionW,18,ClientLibrary.tr("export"),false,b->library.export(focusedId)));
         export.setTooltip(Tooltip.create(ClientLibrary.tr("export_hint")));
@@ -81,7 +81,7 @@ public final class BuildScreen extends Screen implements ClientLibrary.Host {
             });
             requestNetworkStatus();
         }
-        int doneWidth=Math.clamp(previewW/3,45,80);
+        int doneWidth=net.minecraft.util.Mth.clamp(previewW/3,45,80);
         confirm=addRenderableWidget(button(previewX,footer,previewW-doneWidth-5,20,Component.translatable("buildswarm.build"),true,b->{
             var focused=focused();
             if(library.entries.containsKey(focusedId)) library.project(focusedId);
@@ -214,9 +214,9 @@ public final class BuildScreen extends Screen implements ClientLibrary.Host {
     @Override public boolean mouseReleased(double mx,double my,int button) {
         return button==0&&structureList.release()||super.mouseReleased(mx,my,button);
     }
-    @Override public boolean mouseScrolled(double mx,double my,double horizontal,double vertical) {
+    @Override public boolean mouseScrolled(double mx,double my,double vertical) {
         return structureList.scroll(mx,my,vertical)||displayed!=null&&pane.scroll(mx,my,vertical)
-            ||super.mouseScrolled(mx,my,horizontal,vertical);
+            ||super.mouseScrolled(mx,my,vertical);
     }
     @Override public boolean isPauseScreen() { return false; }
 }

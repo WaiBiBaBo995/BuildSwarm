@@ -35,7 +35,7 @@ public record BlueprintShare(String name, CompoundTag template) {
     public static BlueprintShare decode(byte[] data) {
         if(data.length>LIMIT) throw new UserMessageException("error.blueprint_size");
         try {
-            var tag=NbtIo.readCompressed(new ByteArrayInputStream(data),NbtAccounter.create(32L*1024*1024));
+            var tag=com.pureneko.buildswarm.util.LimitedNbt.read(new ByteArrayInputStream(data),32L*1024*1024);
             if(tag.getInt("version")!=1||!tag.contains("template",Tag.TAG_COMPOUND)) throw invalid();
             return new BlueprintShare(cleanName(tag.getString("name")),tag.getCompound("template"));
         } catch(UserMessageException e) { throw e; }

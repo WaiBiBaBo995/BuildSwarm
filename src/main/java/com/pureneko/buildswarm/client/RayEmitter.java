@@ -11,7 +11,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.minecraftforge.client.event.RenderLevelStageEvent;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
@@ -53,7 +53,7 @@ final class RayEmitter {
         var captured=world.get(player.getUUID());
         if(captured!=null) return captured;
         // A culled player may still be projecting onto a visible target.
-        float partial=event.getPartialTick().getGameTimeDeltaPartialTick(false);
+        float partial=event.getPartialTick();
         var forward=player.getViewVector(partial);
         var right=forward.cross(new Vec3(0,1,0)).normalize();
         return player.getEyePosition(partial).add(forward.scale(0.7)).add(right.scale(0.3*side)).add(0,-0.22,0);

@@ -7,6 +7,12 @@ import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.Rotation;
 
 public final class Placement {
+    public static BlockPos minimum(BlockPos a, BlockPos b) {
+        return new BlockPos(Math.min(a.getX(),b.getX()),Math.min(a.getY(),b.getY()),Math.min(a.getZ(),b.getZ()));
+    }
+    private static BlockPos maximum(BlockPos a, BlockPos b) {
+        return new BlockPos(Math.max(a.getX(),b.getX()),Math.max(a.getY(),b.getY()),Math.max(a.getZ(),b.getZ()));
+    }
     public static Rotation rotation(int turns) { return Rotation.values()[Math.floorMod(turns,4)]; }
 
     private record Bounds(BlockPos min, BlockPos max) {
@@ -54,7 +60,7 @@ public final class Placement {
         // Rotate around the original anchor so even widths keep the correct extra block.
         var a=box.min().subtract(anchor).rotate(rotation);
         var b=box.max().subtract(anchor).rotate(rotation);
-        return new Footprint(anchor,BlockPos.min(a,b),BlockPos.max(a,b));
+        return new Footprint(anchor,minimum(a,b),maximum(a,b));
     }
 
     public static BlockPos snappedOrigin(List<Definition> parts, int turns, BlockPos target, Direction face) {

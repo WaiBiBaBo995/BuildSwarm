@@ -11,7 +11,6 @@ import com.pureneko.buildswarm.util.UserMessageException;
 import io.netty.channel.embedded.EmbeddedChannel;
 import java.util.*;
 import net.minecraft.core.*;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.*;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -28,7 +27,7 @@ import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.state.properties.*;
-import net.neoforged.neoforge.gametest.*;
+import net.minecraftforge.gametest.*;
 
 @GameTestHolder(BuildSwarm.ID)
 @PrefixGameTestTemplate(false)
@@ -36,7 +35,7 @@ public final class SwarmGameTests {
     @GameTest(template="empty")
     public static void reviewPreservesSelectionUntilExplicitConfirmation(GameTestHelper h) {
         var player=survival(h);
-        var ray=BuildSwarm.RAY.toStack();
+        var ray=BuildSwarm.RAY.get().getDefaultInstance();
         player.setItemSlot(EquipmentSlot.MAINHAND,ray);
         var source=StructureCatalog.ALL.get(BuildSwarm.id("platform"));
         var select=Network.message("select");
@@ -46,7 +45,7 @@ public final class SwarmGameTests {
         confirm.putBoolean("confirm",true);
         try {
             var entries=new ListTag();
-            entries.add(source.save(player.registryAccess()));
+            entries.add(source.save(player.level().registryAccess()));
             var data=new CompoundTag();
             data.put("Parts",entries);
             GunData.blueprint(ray,data);
@@ -59,7 +58,7 @@ public final class SwarmGameTests {
             ServerActions.handle(player,confirm);
             var active=session.projectedBlueprint;
             h.assertTrue(active!=null&&session.selected==null,"The preview button accepts the reviewed blueprint");
-            entries.set(0,StructureCatalog.ALL.get(BuildSwarm.id("calibration_station")).save(player.registryAccess()));
+            entries.set(0,StructureCatalog.ALL.get(BuildSwarm.id("calibration_station")).save(player.level().registryAccess()));
             GunData.blueprint(ray,data);
             ServerActions.handle(player,confirm);
             h.assertTrue(!active.equals(session.preview)&&active==session.projectedBlueprint,
@@ -90,7 +89,7 @@ public final class SwarmGameTests {
     @GameTest(template="empty")
     public static void sameTickOverwriteChargesOnlyActualCapture(GameTestHelper h) {
         var player=survival(h);
-        var ray=BuildSwarm.RAY.toStack();
+        var ray=BuildSwarm.RAY.get().getDefaultInstance();
         player.setItemSlot(EquipmentSlot.MAINHAND,ray);
         var level=h.getLevel();
         var pos=h.absolutePos(new BlockPos(3,2,3));
@@ -107,14 +106,14 @@ public final class SwarmGameTests {
             session.cornerA=session.cornerB=pos;
             long before=session.lastExpensive;
             ServerActions.handle(player,copy);
-            h.assertTrue(session.lastExpensive==before&&BlueprintService.read(player).getFirst().cells().getFirst().state().is(Blocks.STONE),
+            h.assertTrue(session.lastExpensive==before&&BlueprintService.read(player).get(0).cells().get(0).state().is(Blocks.STONE),
                 "Opening the overwrite dialog neither writes nor starts a cooldown");
             ServerActions.handle(player,confirmed);
-            h.assertTrue(session.lastExpensive==level.getGameTime()&&BlueprintService.read(player).getFirst().cells().getFirst().state().is(Blocks.GLASS),
+            h.assertTrue(session.lastExpensive==level.getGameTime()&&BlueprintService.read(player).get(0).cells().get(0).state().is(Blocks.GLASS),
                 "An immediate confirmation overwrites the existing blueprint");
             WorldSafety.place(level,new Cell(pos,Blocks.STONE.defaultBlockState(),null));
             ServerActions.handle(player,confirmed);
-            h.assertTrue(BlueprintService.read(player).getFirst().cells().getFirst().state().is(Blocks.GLASS),
+            h.assertTrue(BlueprintService.read(player).get(0).cells().get(0).state().is(Blocks.GLASS),
                 "A second actual write still respects the cooldown");
         } finally {
             level.setBlock(pos,Blocks.AIR.defaultBlockState(),18);
@@ -127,7 +126,7 @@ public final class SwarmGameTests {
     @GameTest(template="empty")
     public static void pickingFindsCompletedCatalogPartsAtAllFourAngles(GameTestHelper h) {
         var player=survival(h);
-        player.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack());
+        player.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.get().getDefaultInstance());
         var level=h.getLevel();
         var data=SwarmSavedData.get(level);
         var pos=h.absolutePos(new BlockPos(4,2,4));
@@ -141,7 +140,7 @@ public final class SwarmGameTests {
         StructureCatalog.ALL=catalog;
         player.teleportTo(pos.getX()+0.5,pos.getY()+8,pos.getZ()+0.5);
         player.setXRot(90);
-        WorldSafety.place(level,source.cells().getFirst().at(pos,net.minecraft.world.level.block.Rotation.NONE));
+        WorldSafety.place(level,source.cells().get(0).at(pos,net.minecraft.world.level.block.Rotation.NONE));
         try {
             h.assertTrue(ServerActions.pickStructure(player,1)==null,"An ordinary block is a miss");
             for(int i=0;i<4;i++) {
@@ -189,7 +188,7 @@ public final class SwarmGameTests {
         var data=SwarmSavedData.get(level);
         data.add(record);
         try {
-            player.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack());
+            player.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.get().getDefaultInstance());
             player.teleportTo(pos.getX()+0.5,pos.getY()+2,pos.getZ()+0.5); player.setXRot(90);
             var select=Network.message("demo_select"); var stop=Network.message("demo_stop");
             var hover=ServerActions.demolitionHover(player);
@@ -215,7 +214,7 @@ public final class SwarmGameTests {
     public static void droneSlotClickUsesVanillaStackSizes(GameTestHelper h) {
         var player=survival(h);
         try {
-            var ray=BuildSwarm.RAY.toStack();
+            var ray=BuildSwarm.RAY.get().getDefaultInstance();
             player.getInventory().clearContent(); player.getInventory().setItem(0,ray);
             int menuSlot=player.containerMenu.slots.stream()
                 .filter(slot->slot.getItem()==ray).findFirst().orElseThrow().index;
@@ -238,7 +237,7 @@ public final class SwarmGameTests {
     }
     @GameTest(template="empty")
     public static void legacyDroneStorageAndIndependentSlots(GameTestHelper h) {
-        var ray=BuildSwarm.RAY.toStack();
+        var ray=BuildSwarm.RAY.get().getDefaultInstance();
         var old=new CompoundTag();
         old.putInt("Drones",87);
         com.pureneko.buildswarm.item.GunData.write(ray,old);
@@ -281,12 +280,12 @@ public final class SwarmGameTests {
         var reader=new com.pureneko.buildswarm.network.PacketCompression.Reassembler(); CompoundTag decoded=null;
         for(var p:packets) { var result=reader.accept(p); if(result.isPresent()) decoded=result.get(); }
         h.assertTrue(tag.equals(decoded),"Out-of-order fragments preserve the exact NBT");
-        var invalid=packets.getFirst().copy(); invalid.putInt("count",0); try { reader.accept(invalid); h.fail("Invalid fragment count must be rejected"); } catch(IllegalArgumentException expected) { } h.succeed();
+        var invalid=packets.get(0).copy(); invalid.putInt("count",0); try { reader.accept(invalid); h.fail("Invalid fragment count must be rejected"); } catch(IllegalArgumentException expected) { } h.succeed();
     }
     @GameTest(template="empty")
     public static void maximumBlueprintUsesCompressedItemData(GameTestHelper h) {
         List<Cell> cells=new ArrayList<>(); for(int x=0;x<32;x++) for(int y=0;y<32;y++) for(int z=0;z<32;z++) cells.add(new Cell(new BlockPos(x,y,z),Blocks.STONE.defaultBlockState(),null));
-        var tag=Voxels.write(cells); var ray=BuildSwarm.RAY.toStack(); com.pureneko.buildswarm.item.GunData.blueprint(ray,tag);
+        var tag=Voxels.write(cells); var ray=BuildSwarm.RAY.get().getDefaultInstance(); com.pureneko.buildswarm.item.GunData.blueprint(ray,tag);
         h.assertTrue(com.pureneko.buildswarm.item.GunData.blueprint(ray).equals(tag),"32,768 block blueprint round-trips without losing states or positions");
         h.assertTrue(com.pureneko.buildswarm.item.GunData.read(ray).getByteArray("BlueprintCompressed").length<256*1024,"Gun components remain comfortably below packet limits"); h.succeed();
     }
@@ -297,20 +296,20 @@ public final class SwarmGameTests {
         try {
             try { BlueprintService.capture(p,upper,upper); h.fail("A free upper-half copy must not be possible"); } catch(IllegalArgumentException expected) { }
             var blueprint=BlueprintService.capture(p,lower,upper); var parts=blueprint.getList("Parts",net.minecraft.nbt.Tag.TAG_COMPOUND); var d=Definition.load(parts.getCompound(0),level.registryAccess());
-            h.assertTrue(d.cells().size()==2&&d.materials().size()==1&&d.materials().getFirst().id().equals("minecraft:oak_door")&&d.materials().getFirst().count()==1,"A complete door costs one door item");
+            h.assertTrue(d.cells().size()==2&&d.materials().size()==1&&d.materials().get(0).id().equals("minecraft:oak_door")&&d.materials().get(0).count()==1,"A complete door costs one door item");
         } finally { level.setBlock(upper,Blocks.AIR.defaultBlockState(),18); level.setBlock(lower,Blocks.AIR.defaultBlockState(),18); p.discard(); } h.succeed();
     }
     private static net.minecraft.server.level.ServerPlayer survival(GameTestHelper h) {
-        var cookie=net.minecraft.server.network.CommonListenerCookie.createInitial(new com.mojang.authlib.GameProfile(UUID.randomUUID(),"swarm-test"),false);
-        var player=new net.minecraft.server.level.ServerPlayer(h.getLevel().getServer(),h.getLevel(),cookie.gameProfile(),cookie.clientInformation());
+        var profile=new com.mojang.authlib.GameProfile(UUID.randomUUID(),"swarm-test");
+        var player=new net.minecraft.server.level.ServerPlayer(h.getLevel().getServer(),h.getLevel(),profile);
         var connection=new net.minecraft.network.Connection(net.minecraft.network.protocol.PacketFlow.SERVERBOUND); new EmbeddedChannel(connection);
-        h.getLevel().getServer().getPlayerList().placeNewPlayer(connection,player,cookie); player.setGameMode(net.minecraft.world.level.GameType.SURVIVAL); return player;
+        h.getLevel().getServer().getPlayerList().placeNewPlayer(connection,player); player.setGameMode(net.minecraft.world.level.GameType.SURVIVAL); return player;
     }
     @GameTest(template="empty",timeoutTicks=200)
     public static void survivalBuildAndUndoConserveMaterialsAndDrones(GameTestHelper h) {
-        var p=survival(h); var level=h.getLevel(); var d=SwarmSavedData.get(level); p.getInventory().clearContent(); p.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack()); com.pureneko.buildswarm.item.GunData.drones(p.getMainHandItem(),4); p.getInventory().setItem(1,new ItemStack(Items.IRON_INGOT,3));
+        var p=survival(h); var level=h.getLevel(); var d=SwarmSavedData.get(level); p.getInventory().clearContent(); p.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.get().getDefaultInstance()); com.pureneko.buildswarm.item.GunData.drones(p.getMainHandItem(),4); p.getInventory().setItem(1,new ItemStack(Items.IRON_INGOT,3));
         var origin=h.absolutePos(new BlockPos(7,2,3)); p.teleportTo(origin.getX(),origin.getY()+2,origin.getZ()+9); List<Cell> cells=new ArrayList<>(); for(int x=0;x<13;x++) for(int z=0;z<5;z++) cells.add(new Cell(new BlockPos(x,0,z),Blocks.STONE.defaultBlockState(),null));
-        var def=new Definition(BuildSwarm.id("test"),"test",cells,List.of(new Material("minecraft:iron_ingot",3,net.minecraft.core.component.DataComponentPatch.EMPTY)),true,false);
+        var def=new Definition(BuildSwarm.id("test"),"test",cells,List.of(new Material("minecraft:iron_ingot",3,new net.minecraft.nbt.CompoundTag())),true,false);
         try {
             BuildService.start(p,List.of(def),origin,0,0,0,1);
             h.assertTrue(p.getInventory().countItem(Items.IRON_INGOT)==0&&com.pureneko.buildswarm.item.GunData.drones(p.getMainHandItem())==3,"Reserve paid items and exactly one drone for 65 blocks");
@@ -340,7 +339,7 @@ public final class SwarmGameTests {
         var level=h.getLevel();
         var data=SwarmSavedData.get(level);
         var origin=h.absolutePos(new BlockPos(7,2,4));
-        var tool=BuildSwarm.RAY.toStack();
+        var tool=BuildSwarm.RAY.get().getDefaultInstance();
         player.getInventory().clearContent();
         player.setItemSlot(EquipmentSlot.MAINHAND,tool);
         player.teleportTo(origin.getX(),origin.getY()+2,origin.getZ()+8);
@@ -353,10 +352,10 @@ public final class SwarmGameTests {
         try {
             BuildService.start(player,List.of(large),origin,0,0,0,1);
             var job=data.jobs.stream().filter(j->j.owner.equals(player.getUUID())).findFirst().orElseThrow();
-            var structure=data.structures.get(job.parts.getFirst());
+            var structure=data.structures.get(job.parts.get(0));
             h.assertTrue(job.drones==0&&job.activeDrones()==1&&job.summary().getInt("Drones")==1&&job.launchTicks==24,
                 "Creative dispatches a virtual drone for 65 blocks with an empty tool");
-            h.assertTrue(structure.paid.isEmpty()&&job.materials!=null&&ItemStack.parseOptional(level.registryAccess(),job.materials.sample(0,0)).is(Items.COPPER_INGOT),
+            h.assertTrue(structure.paid.isEmpty()&&job.materials!=null&&ItemStack.of(job.materials.sample(0,0)).is(Items.COPPER_INGOT),
                 "Only the recipe supplies creative visual samples, with no payment record");
             for(int i=0;i<24;i++) BuildService.tick(level);
             h.assertTrue(structure.placed==0&&job.launchTicks==0,"The first block waits for takeoff");
@@ -365,7 +364,7 @@ public final class SwarmGameTests {
                 "Restart preserves the visual sample and separates virtual from reserved drones");
             data.jobs.set(data.jobs.indexOf(job),restored);
             player.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
-            var obstacle=structure.cells.getFirst().pos();
+            var obstacle=structure.cells.get(0).pos();
             WorldSafety.place(level,new Cell(obstacle,Blocks.DIRT.defaultBlockState(),null));
             var before=restored.materials.save();
             BuildService.tick(level);
@@ -406,7 +405,7 @@ public final class SwarmGameTests {
         var sample=MaterialFlow.create(lookup,List.of(List.of(Material.exact(new ItemStack(Items.IRON_INGOT,3)),
             Material.exact(new ItemStack(Items.GOLD_INGOT,1)))),null,500,128,24);
         int iron=0;
-        for(int i=0;i<100;i++) if(ItemStack.parseOptional(lookup,sample.sample(0,i)).is(Items.IRON_INGOT)) iron++;
+        for(int i=0;i<100;i++) if(ItemStack.of(sample.sample(0,i)).is(Items.IRON_INGOT)) iron++;
         h.assertTrue(Math.abs(75-iron)<=2,"Visual sampling follows the 3:1 material ratio");
         var copper=List.of(Material.exact(new ItemStack(Items.COPPER_INGOT,25)));
         var mixed=MaterialFlow.create(lookup,List.of(copper,List.of(),copper),null,75,128,24);
@@ -418,8 +417,8 @@ public final class SwarmGameTests {
     public static void bundledStructureRecipeComesFromRecipeManager(GameTestHelper h) {
         var id=BuildSwarm.id("platform");
         var holder=h.getLevel().getServer().getRecipeManager().byKey(id).orElseThrow();
-        h.assertTrue(holder.value() instanceof StructureRecipe,"The standard recipe directory supplies a registered structure recipe");
-        var recipe=(StructureRecipe)holder.value();
+        h.assertTrue(holder instanceof StructureRecipe,"The standard recipe directory supplies a registered structure recipe");
+        var recipe=(StructureRecipe)holder;
         var definition=StructureCatalog.ALL.get(id);
         h.assertTrue(recipe.structure().isEmpty()&&recipe.enabled()&&!recipe.autoMaterials()&&definition.buildable()
             &&definition.materials().equals(recipe.materials().orElseThrow()),
@@ -466,7 +465,7 @@ public final class SwarmGameTests {
         var origin=h.absolutePos(new BlockPos(6,2,6));
         player.teleportTo(origin.getX()+6,origin.getY()+1,origin.getZ()+6);
         player.getInventory().clearContent();
-        player.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack());
+        player.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.get().getDefaultInstance());
         int slot=1;
         for(var cost:basin.materials()) {
             var stack=cost.icon();
@@ -491,12 +490,12 @@ public final class SwarmGameTests {
                 }
                 var state=level.getBlockState(center);
                 var pickup=(BucketPickup)state.getBlock();
-                h.assertTrue(pickup.pickupBlock(null,level,center,state).isEmpty(),"A dispenser cannot duplicate protected water");
+                h.assertTrue(pickup.pickupBlock(level,center,state).isEmpty(),"A dispenser cannot duplicate protected water");
                 player.teleportTo(center.getX()+0.5,center.getY()+2,center.getZ()+0.5);
                 player.setXRot(90);
                 player.setItemSlot(EquipmentSlot.OFFHAND,new ItemStack(Items.BUCKET,2));
                 player.inventoryMenu.broadcastChanges();
-                var channel=(EmbeddedChannel)player.connection.getConnection().channel();
+                var channel=(EmbeddedChannel)player.connection.connection.channel();
                 channel.flushOutbound();
                 int before=channel.outboundMessages().size();
                 var result=player.gameMode.useItem(player,level,player.getOffhandItem(),InteractionHand.OFF_HAND);
@@ -539,7 +538,7 @@ public final class SwarmGameTests {
         try {
             var copy=BlueprintService.capture(player,pos,pos.above());
             var part=Definition.load(copy.getList("Parts",net.minecraft.nbt.Tag.TAG_COMPOUND).getCompound(0),level.registryAccess());
-            h.assertTrue(part.cells().size()==1&&part.cells().getFirst().state().is(Blocks.STONE),
+            h.assertTrue(part.cells().size()==1&&part.cells().get(0).state().is(Blocks.STONE),
                 "Loose water sources are excluded from ordinary block copies");
         } finally {
             level.setBlock(pos.above(),Blocks.AIR.defaultBlockState(),18);
@@ -551,12 +550,12 @@ public final class SwarmGameTests {
 
     @GameTest(template="empty")
     public static void structureRecipeFlagsControlWhenMaterialsMayBeOmitted(GameTestHelper h) {
-        var recipe=h.getLevel().getRecipeManager().getAllRecipesFor(StructureRecipe.TYPE.get()).getFirst().value();
-        var serializer=recipe.getSerializer().codec().codec();
-        var ops=h.getLevel().registryAccess().createSerializationContext(JsonOps.INSTANCE);
-        var automatic=serializer.parse(ops,JsonParser.parseString("{\"auto_materials\":true}")).getOrThrow();
-        var disabled=serializer.parse(ops,JsonParser.parseString("{\"enabled\":false}")).getOrThrow();
-        var hidden=serializer.parse(ops,JsonParser.parseString("{\"hidden\":true,\"auto_materials\":true}")).getOrThrow();
+        var recipe=h.getLevel().getRecipeManager().getAllRecipesFor(StructureRecipe.TYPE.get()).get(0);
+        var serializer=StructureRecipe.CODEC;
+        var ops=JsonOps.INSTANCE;
+        var automatic=serializer.parse(ops,JsonParser.parseString("{\"auto_materials\":true}")).getOrThrow(false, message -> {});
+        var disabled=serializer.parse(ops,JsonParser.parseString("{\"enabled\":false}")).getOrThrow(false, message -> {});
+        var hidden=serializer.parse(ops,JsonParser.parseString("{\"hidden\":true,\"auto_materials\":true}")).getOrThrow(false, message -> {});
         h.assertTrue(!automatic.hidden()&&hidden.enabled()&&hidden.hidden(),"Hidden and disabled are independent flags");
         h.assertTrue(automatic.enabled()&&automatic.autoMaterials()&&automatic.materials().isEmpty(),"Automatic recipes may omit the materials field");
         h.assertTrue(!disabled.enabled()&&!disabled.autoMaterials(),"Disabled recipes may omit the materials field");
@@ -600,7 +599,7 @@ public final class SwarmGameTests {
         var level=h.getLevel();
         var data=SwarmSavedData.get(level);
         var player=survival(h);
-        var gun=BuildSwarm.RAY.toStack();
+        var gun=BuildSwarm.RAY.get().getDefaultInstance();
         player.setItemSlot(EquipmentSlot.MAINHAND,gun);
         var id=BuildSwarm.id("platform");
         var catalog=StructureCatalog.ALL;
@@ -619,7 +618,7 @@ public final class SwarmGameTests {
         WorldSafety.place(level,cell);
         data.add(built);
         try {
-            h.assertTrue(BlueprintService.read(player).getFirst().id().equals(id),"The saved blueprint can use an enabled recipe");
+            h.assertTrue(BlueprintService.read(player).get(0).id().equals(id),"The saved blueprint can use an enabled recipe");
             var filtered=new HashMap<>(catalog);
             filtered.remove(id);
             StructureCatalog.ALL=Map.copyOf(filtered);
@@ -634,7 +633,7 @@ public final class SwarmGameTests {
             h.assertTrue(level.getBlockState(cell.pos()).isAir()&&player.getInventory().countItem(Items.COBBLESTONE)==1,
                 "Dismantling still refunds the actual payment for an already built structure");
             StructureCatalog.ALL=catalog;
-            h.assertTrue(BlueprintService.read(player).getFirst().id().equals(id),"Reenabling the recipe restores the saved blueprint");
+            h.assertTrue(BlueprintService.read(player).get(0).id().equals(id),"Reenabling the recipe restores the saved blueprint");
         } finally {
             StructureCatalog.ALL=catalog;
             if(data.structures.containsKey(built.id)) { WorldSafety.erase(level,built,false); data.remove(built); }
@@ -643,11 +642,24 @@ public final class SwarmGameTests {
         h.succeed();
     }
 
-    @GameTest(template="empty")
+    @GameTest(template="empty",batch="projection_continuation")
     public static void acceptedBuildKeepsSelectionOnlyWithContinuation(GameTestHelper h) {
         var player=survival(h);
+        var data=SwarmSavedData.get(h.getLevel());
+        // Forge reuses the GameTest world. Clearing the template alone leaves reservations in SavedData.
+        Runnable cleanup=()->{
+            var owner=player.getUUID();
+            for(var record:new ArrayList<>(data.structures.values())) if(record.owner.equals(owner)) {
+                WorldSafety.erase(h.getLevel(),record,false);
+                data.remove(record);
+            }
+            data.jobs.removeIf(job->job.owner.equals(owner));
+            data.undo.remove(owner);
+            ServerActions.SESSIONS.remove(owner);
+            player.discard();
+        };
         player.setGameMode(net.minecraft.world.level.GameType.CREATIVE);
-        player.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack());
+        player.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.get().getDefaultInstance());
         var location=h.absolutePos(new BlockPos(9,2,10));
         player.teleportTo(location.getX()+0.5,location.getY(),location.getZ()+0.5);
         var select=Network.message("select");
@@ -656,10 +668,18 @@ public final class SwarmGameTests {
         var initial=Network.message("build");
         initial.putInt("count",1);
         initial.putLong("origin",h.absolutePos(new BlockPos(3,2,3)).asLong());
-        ServerActions.handle(player,select);
-        ServerActions.handle(player,initial);
-        var session=ServerActions.SESSIONS.get(player.getUUID());
-        h.assertTrue(session.selected==null&&session.projectedBlueprint==null,"A regular accepted build clears the server-side projection");
+        ServerActions.Session session;
+        try {
+            ServerActions.handle(player,select);
+            ServerActions.handle(player,initial);
+            session=ServerActions.SESSIONS.get(player.getUUID());
+            h.assertTrue(data.structures.values().stream().filter(r->r.owner.equals(player.getUUID())).count()==1,
+                "The initial request must reserve exactly one structure");
+            h.assertTrue(session.selected==null&&session.projectedBlueprint==null,"A regular accepted build clears the server-side projection");
+        } catch(RuntimeException|Error failure) {
+            cleanup.run();
+            throw failure;
+        }
         h.runAtTickTime(12,()->{
             try {
                 var repeated=Network.message("build");
@@ -668,19 +688,18 @@ public final class SwarmGameTests {
                 repeated.putBoolean("continueProjection",true);
                 ServerActions.handle(player,select);
                 ServerActions.handle(player,repeated);
-                var structures=SwarmSavedData.get(h.getLevel()).structures.values();
-                h.assertTrue(source.equals(session.selected)&&structures.stream().filter(r->r.owner.equals(player.getUUID())).count()==2,
+                h.assertTrue(source.equals(session.selected)&&data.structures.values().stream().filter(r->r.owner.equals(player.getUUID())).count()==2,
                     "An accepted Alt build places the second structure and retains selection");
                 h.succeed();
             } finally {
-                player.discard();
+                cleanup.run();
             }
         });
     }
 
     @GameTest(template="empty")
     public static void ae2WirelessPaymentAndPatternTransfer(GameTestHelper h) {
-        if(net.neoforged.fml.ModList.get().isLoaded("ae2")) {
+        if(net.minecraftforge.fml.ModList.get().isLoaded("ae2")) {
             com.pureneko.buildswarm.compat.Ae2GameTest.test(h,survival(h));
         } else h.succeed();
     }
@@ -695,9 +714,9 @@ public final class SwarmGameTests {
         var material=definition.materials().get(1);
         var paper=new ItemStack(Items.PAPER);
         h.assertTrue(!material.matches(paper),"Plain paper is insufficient");
-        paper.set(DataComponents.CUSTOM_NAME,Component.literal("Wrong name"));
+        paper.setHoverName(Component.literal("Wrong name"));
         h.assertTrue(!material.matches(paper),"A different custom name is insufficient");
-        paper.set(DataComponents.CUSTOM_NAME,Component.literal("Calibration Card"));
+        paper.setHoverName(Component.literal("Calibration Card"));
         h.assertTrue(material.matches(paper),"The anvil name from the example matches exactly");
         h.succeed();
     }
@@ -709,7 +728,7 @@ public final class SwarmGameTests {
             p.getInventory().clearContent();
             p.getInventory().setItem(0,new ItemStack(Items.IRON_INGOT,3));
             var named=new ItemStack(Items.PAPER);
-            named.set(DataComponents.CUSTOM_NAME,Component.literal("Calibration Card"));
+            named.setHoverName(Component.literal("Calibration Card"));
             var card=new InventoryTransaction.Stock(named,1);
             var iron=new InventoryTransaction.Stock(new ItemStack(Items.IRON_INGOT),2);
             class TestNetwork implements InventoryTransaction.ExternalMaterials {
@@ -756,9 +775,9 @@ public final class SwarmGameTests {
         var player=survival(h);
         player.getInventory().clearContent();
         var named=new ItemStack(Items.IRON_INGOT,2);
-        named.set(DataComponents.CUSTOM_NAME,Component.literal("precision alloy"));
+        named.setHoverName(Component.literal("precision alloy"));
         try {
-            var patch=net.minecraft.core.component.DataComponentPatch.EMPTY;
+            var patch=new net.minecraft.nbt.CompoundTag();
             var diamond=new Material("minecraft:diamond",1,patch);
             InventoryTransaction.plan(player,List.of(
                 List.of(Material.exact(named),diamond,new Material("#minecraft:planks",3,patch),new Material("minecraft:gold_ingot",4,patch)),
@@ -777,39 +796,39 @@ public final class SwarmGameTests {
 
     @GameTest(template="empty")
     public static void materialReservationIsAtomic(GameTestHelper h) {
-        var p=h.makeMockServerPlayerInLevel(); p.getInventory().clearContent(); p.getInventory().setItem(0,new ItemStack(Items.IRON_INGOT,5));
-        try { InventoryTransaction.plan(p,List.of(List.of(new Material("minecraft:iron_ingot",3,net.minecraft.core.component.DataComponentPatch.EMPTY)),List.of(new Material("minecraft:diamond",1,net.minecraft.core.component.DataComponentPatch.EMPTY)))); h.fail("Missing second material should reject the entire reservation"); } catch(IllegalArgumentException expected) { }
+        var p=survival(h); p.getInventory().clearContent(); p.getInventory().setItem(0,new ItemStack(Items.IRON_INGOT,5));
+        try { InventoryTransaction.plan(p,List.of(List.of(new Material("minecraft:iron_ingot",3,new net.minecraft.nbt.CompoundTag())),List.of(new Material("minecraft:diamond",1,new net.minecraft.nbt.CompoundTag())))); h.fail("Missing second material should reject the entire reservation"); } catch(IllegalArgumentException expected) { }
         h.assertTrue(p.getInventory().getItem(0).getCount()==5,"Planning a failed batch must not consume the first ingredient");
-        p.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack());
-        try { InventoryTransaction.plan(p,List.of(List.of(new Material("buildswarm:constructor_ray",1,net.minecraft.core.component.DataComponentPatch.EMPTY)))); h.fail("The active ray must never consume itself as a recipe ingredient"); } catch(IllegalArgumentException expected) { }
+        p.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.get().getDefaultInstance());
+        try { InventoryTransaction.plan(p,List.of(List.of(new Material("buildswarm:constructor_ray",1,new net.minecraft.nbt.CompoundTag())))); h.fail("The active ray must never consume itself as a recipe ingredient"); } catch(IllegalArgumentException expected) { }
         p.discard(); h.succeed();
     }
     @GameTest(template="empty")
     public static void broadMaterialsDoNotStealSpecificComponents(GameTestHelper h) {
-        var p=survival(h); p.getInventory().clearContent(); var named=new ItemStack(Items.IRON_INGOT,3); named.set(DataComponents.CUSTOM_NAME,Component.literal("specific")); p.getInventory().setItem(0,named); p.getInventory().setItem(1,new ItemStack(Items.IRON_INGOT,3));
-        var payment=InventoryTransaction.plan(p,List.of(List.of(new Material("minecraft:iron_ingot",3,net.minecraft.core.component.DataComponentPatch.EMPTY)),List.of(Material.exact(named)))); InventoryTransaction.commit(p,payment);
-        h.assertTrue(payment.parts().get(1).stream().allMatch(s->Component.literal("specific").equals(s.get(DataComponents.CUSTOM_NAME))),"Narrow component requirement must receive the named items");
+        var p=survival(h); p.getInventory().clearContent(); var named=new ItemStack(Items.IRON_INGOT,3); named.setHoverName(Component.literal("specific")); p.getInventory().setItem(0,named); p.getInventory().setItem(1,new ItemStack(Items.IRON_INGOT,3));
+        var payment=InventoryTransaction.plan(p,List.of(List.of(new Material("minecraft:iron_ingot",3,new net.minecraft.nbt.CompoundTag())),List.of(Material.exact(named)))); InventoryTransaction.commit(p,payment);
+        h.assertTrue(payment.parts().get(1).stream().allMatch(s->Component.literal("specific").equals(s.getHoverName())),"Narrow component requirement must receive the named items");
         h.assertTrue(p.getInventory().countItem(Items.IRON_INGOT)==0,"Both demands can be satisfied without false missing-material errors"); p.discard(); h.succeed();
     }
     @GameTest(template="empty")
     public static void exactComponentsSurvivePaymentAndRefund(GameTestHelper h) {
-        var p=h.makeMockServerPlayerInLevel(); p.getInventory().clearContent(); var named=new ItemStack(Items.IRON_INGOT,5); named.set(DataComponents.CUSTOM_NAME,Component.literal("precision alloy")); p.getInventory().setItem(0,named);
-        var plain=new Material("minecraft:iron_ingot",3,net.minecraft.core.component.DataComponentPatch.EMPTY);
+        var p=survival(h); p.getInventory().clearContent(); var named=new ItemStack(Items.IRON_INGOT,5); named.setHoverName(Component.literal("precision alloy")); p.getInventory().setItem(0,named);
+        var plain=new Material("minecraft:iron_ingot",3,new net.minecraft.nbt.CompoundTag());
         var payment=InventoryTransaction.plan(p,List.of(List.of(plain))); InventoryTransaction.commit(p,payment);
-        h.assertTrue(p.getInventory().getItem(0).getCount()==2,"Payment count"); InventoryTransaction.refund(p,payment.parts().getFirst());
-        h.assertTrue(p.getInventory().getItem(0).getCount()==5&&Component.literal("precision alloy").equals(p.getInventory().getItem(0).get(DataComponents.CUSTOM_NAME)),"Refund must preserve the actual named stack");
-        var other=new ItemStack(Items.IRON_INGOT); other.set(DataComponents.CUSTOM_NAME,Component.literal("other")); h.assertTrue(!Material.exact(named).matches(other),"Specified components must match");
+        h.assertTrue(p.getInventory().getItem(0).getCount()==2,"Payment count"); InventoryTransaction.refund(p,payment.parts().get(0));
+        h.assertTrue(p.getInventory().getItem(0).getCount()==5&&Component.literal("precision alloy").equals(p.getInventory().getItem(0).getHoverName()),"Refund must preserve the actual named stack");
+        var other=new ItemStack(Items.IRON_INGOT); other.setHoverName(Component.literal("other")); h.assertTrue(!Material.exact(named).matches(other),"Specified components must match");
         p.discard(); h.succeed();
     }
     @GameTest(template="empty")
     public static void saveRestoresReservationsAndJobs(GameTestHelper h) {
         var d=new SwarmSavedData(); var r=new StructureRecord(UUID.randomUUID(),BuildSwarm.id("platform"),List.of(new Cell(h.absolutePos(new BlockPos(1,2,1)),Blocks.STONE.defaultBlockState(),null)));
-        var paid=new ItemStack(Items.DIAMOND,2); paid.set(DataComponents.CUSTOM_NAME,Component.literal("original")); r.paid.add(paid); r.placed=1; d.add(r);
+        var paid=new ItemStack(Items.DIAMOND,2); paid.setHoverName(Component.literal("original")); r.paid.add(paid); r.placed=1; d.add(r);
         var j=new BuildJob(); j.owner=r.owner; j.gun=UUID.randomUUID(); j.parts.add(r.id); j.drones=3; j.budget=7; d.jobs.add(j); d.pendingDrones.put(r.owner,4); d.undo.put(r.owner,List.of(r.id));
-        var restored=SwarmSavedData.load(d.save(new CompoundTag(),h.getLevel().registryAccess()),h.getLevel().registryAccess());
-        h.assertTrue(restored.at(r.cells.getFirst().pos()).id.equals(r.id),"Restore the block reservation index");
-        h.assertTrue(restored.jobs.getFirst().drones==3&&restored.jobs.getFirst().gun.equals(j.gun)&&restored.jobs.getFirst().budget==7,"Restore occupied drones, original gun and fractional speed budget");
-        h.assertTrue(ItemStack.isSameItemSameComponents(restored.structures.get(r.id).paid.getFirst(),paid)&&restored.pendingDrones.get(r.owner)==4,"Restore actual payment and pending returns"); h.succeed();
+        var restored=SwarmSavedData.load(d.save(new CompoundTag()),h.getLevel().registryAccess());
+        h.assertTrue(restored.at(r.cells.get(0).pos()).id.equals(r.id),"Restore the block reservation index");
+        h.assertTrue(restored.jobs.get(0).drones==3&&restored.jobs.get(0).gun.equals(j.gun)&&restored.jobs.get(0).budget==7,"Restore occupied drones, original gun and fractional speed budget");
+        h.assertTrue(ItemStack.isSameItemSameTags(restored.structures.get(r.id).paid.get(0),paid)&&restored.pendingDrones.get(r.owner)==4,"Restore actual payment and pending returns"); h.succeed();
     }
     @GameTest(template="empty")
     public static void protectionBlocksDirectWritesBeforeDrops(GameTestHelper h) {
@@ -823,7 +842,7 @@ public final class SwarmGameTests {
     }
     @GameTest(template="empty")
     public static void containerRequiresReleaseAndSecondHold(GameTestHelper h) {
-        var p=h.makeMockServerPlayerInLevel(); p.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack()); var pos=h.absolutePos(new BlockPos(3,2,3)); p.teleportTo(pos.getX()+3,pos.getY()+1,pos.getZ()+3);
+        var p=survival(h); p.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.get().getDefaultInstance()); var pos=h.absolutePos(new BlockPos(3,2,3)); p.teleportTo(pos.getX()+3,pos.getY()+1,pos.getZ()+3);
         var cell=new Cell(pos,Blocks.CHEST.defaultBlockState(),null); WorldSafety.place(h.getLevel(),cell); ((ChestBlockEntity)h.getLevel().getBlockEntity(pos)).setItem(0,new ItemStack(Items.DIAMOND,3));
         var r=new StructureRecord(p.getUUID(),BuildSwarm.id("platform"),List.of(cell)); r.complete=true; r.placed=1; r.paid.add(new ItemStack(Items.COBBLESTONE,5)); var d=SwarmSavedData.get(h.getLevel()); d.add(r);
         var s=new ServerActions.Session(); ServerActions.SESSIONS.put(p.getUUID(),s); s.selection.add(r.id);

@@ -8,7 +8,7 @@ import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.*;
 import net.minecraft.resources.ResourceLocation;
-import net.neoforged.fml.ModList;
+import net.minecraftforge.fml.ModList;
 
 public final class ClientState {
     public enum Mode { BUILD, DEMOLISH, COPY }
@@ -131,8 +131,8 @@ public final class ClientState {
             case "drone_inventory" -> {
                 if(mc.player!=null) {
                     var gun=mc.player.getInventory().getItem(tag.getInt("slot"));
-                    if(gun.is(com.pureneko.buildswarm.BuildSwarm.RAY)) com.pureneko.buildswarm.item.GunData.droneSlots(gun,tag.getIntArray("slots"));
-                    mc.player.containerMenu.setCarried(net.minecraft.world.item.ItemStack.parseOptional(mc.level.registryAccess(),tag.getCompound("cursor")));
+                    if(gun.is(com.pureneko.buildswarm.BuildSwarm.RAY.get())) com.pureneko.buildswarm.item.GunData.droneSlots(gun,tag.getIntArray("slots"));
+                    mc.player.containerMenu.setCarried(net.minecraft.world.item.ItemStack.of(tag.getCompound("cursor")));
                 }
             }
             case "confirm_overwrite" -> mc.setScreen(new ConfirmScreen(yes->{ mc.setScreen(null); if(yes) { var out=Network.message("copy"); out.putBoolean("overwrite",true); Network.request(out); } },net.minecraft.network.chat.Component.translatable("buildswarm.overwrite"),net.minecraft.network.chat.Component.translatable("buildswarm.overwrite_detail")));

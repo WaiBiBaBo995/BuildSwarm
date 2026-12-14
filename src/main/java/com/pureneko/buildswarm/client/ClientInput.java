@@ -12,10 +12,10 @@ import net.minecraft.core.*;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.*;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.*;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
+import net.minecraftforge.client.event.*;
 import org.lwjgl.glfw.GLFW;
 
 @EventBusSubscriber(modid=BuildSwarm.ID,value=Dist.CLIENT)
@@ -43,10 +43,10 @@ public final class ClientInput {
         ClientState.rotation=Math.floorMod(response.getInt("rotation"),4);
         updateProjection();
     }
-    public static boolean holding() { var p=Minecraft.getInstance().player; return p!=null&&p.getMainHandItem().is(BuildSwarm.RAY); }
+    public static boolean holding() { var p=Minecraft.getInstance().player; return p!=null&&p.getMainHandItem().is(BuildSwarm.RAY.get()); }
     public static boolean ctrl() { return InputConstants.isKeyDown(Minecraft.getInstance().getWindow().getWindow(),GLFW.GLFW_KEY_LEFT_CONTROL); }
     @SubscribeEvent public static void logout(ClientPlayerNetworkEvent.LoggingOut e) { pickSlot=-1; ClientGui.resetHints(); ClientState.reset(); }
-    @SubscribeEvent public static void stopTracking(net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent event) {
+    @SubscribeEvent public static void stopTracking(net.minecraftforge.event.entity.EntityLeaveLevelEvent event) {
         if(event.getEntity() instanceof net.minecraft.client.player.AbstractClientPlayer player) RaySwitch.forget(player.getUUID());
     }
     @SubscribeEvent public static void changedDimension(ClientPlayerNetworkEvent.Clone e) {
@@ -57,7 +57,8 @@ public final class ClientInput {
         ClientState.clearHover();
         ClientState.jobs.clear(); ClientState.upcoming.clear(); ClientState.structures.clear(); HologramRenderer.reset();
     }
-    @SubscribeEvent public static void tick(ClientTickEvent.Post e) {
+    @SubscribeEvent public static void tick(net.minecraftforge.event.TickEvent.ClientTickEvent e) {
+        if (e.phase != net.minecraftforge.event.TickEvent.Phase.END) return;
         var mc=Minecraft.getInstance(); if(mc.level==null||mc.player==null) return; ClientState.tick++;
         RaySwitch.tick(mc.player);
         while(!ClientState.queued.isEmpty()) ClientState.receive(ClientState.queued.remove());
@@ -203,10 +204,10 @@ public final class ClientInput {
         int count=1+(x?Math.abs(delta.getX())/Math.max(1,size.getX()):Math.abs(delta.getZ())/Math.max(1,size.getZ())); return new int[]{dx,dz,Math.min(maxCount,count)};
     }
     @SubscribeEvent public static void scroll(InputEvent.MouseScrollingEvent e) {
-        if(e.getScrollDeltaY()==0) return;
+        if(e.getScrollDelta()==0) return;
         if(holding()&&Minecraft.getInstance().screen==null&&ClientState.mode==ClientState.Mode.BUILD&&!ClientState.parts().isEmpty()) {
             operated();
-            ClientState.rotation=Math.floorMod(ClientState.rotation+(e.getScrollDeltaY()>0?-1:1),4);
+            ClientState.rotation=Math.floorMod(ClientState.rotation+(e.getScrollDelta()>0?-1:1),4);
             updateProjection();
             e.setCanceled(true);
         }

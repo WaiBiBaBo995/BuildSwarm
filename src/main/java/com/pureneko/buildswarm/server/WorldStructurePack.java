@@ -87,7 +87,7 @@ final class WorldStructurePack {
         }
         List<Material> manual;
         try {
-            manual = Material.readList(request, "manual", player.registryAccess());
+            manual = Material.readList(request, "manual", player.level().registryAccess());
         } catch (RuntimeException error) {
             BuildSwarm.LOG.debug("Invalid structure editor materials", error);
             throw new UserMessageException("editor.invalid_material");
@@ -109,9 +109,9 @@ final class WorldStructurePack {
         // A recipe can target a structure whose ID differs from the recipe's own path.
         var manager = server.getRecipeManager();
         var matches = manager.getAllRecipesFor(StructureRecipe.TYPE.get()).stream()
-            .filter(holder -> holder.value().structure().orElse(holder.id()).equals(id)).toList();
+            .filter(holder -> holder.structure().orElse(holder.getId()).equals(id)).toList();
         if (matches.size() > 1 || create && !matches.isEmpty()) throw new UserMessageException("editor.duplicate");
-        if (!matches.isEmpty()) return checkedId(matches.getFirst().id().toString(), "editor.invalid_id");
+        if (!matches.isEmpty()) return checkedId(matches.get(0).getId().toString(), "editor.invalid_id");
         if (manager.byKey(id).isPresent()) throw new UserMessageException("editor.duplicate");
         return id;
     }
@@ -164,7 +164,7 @@ final class WorldStructurePack {
         var materials = new JsonArray();
         for (var material : export.manual()) materials.add(material.json(server.registryAccess()));
         recipe.add("materials", materials);
-        var target = file(root, export.recipeId(), "recipe", ".json");
+        var target = file(root, export.recipeId(), "recipes", ".json");
         files.add(new Output(target, recipe.toString().getBytes(StandardCharsets.UTF_8), !export.create()));
         return files;
     }
@@ -284,7 +284,7 @@ final class WorldStructurePack {
         var message = error instanceof UserMessageException known ? known.component() : Component.translatable("buildswarm.editor.failed");
         var result = Network.message("editor_result");
         result.putLong("revision", StructureCatalog.revision);
-        result.putString("error", Component.Serializer.toJson(message, player.registryAccess()));
+        result.putString("error", Component.Serializer.toJson(message));
         Network.send(player, result);
     }
 }
