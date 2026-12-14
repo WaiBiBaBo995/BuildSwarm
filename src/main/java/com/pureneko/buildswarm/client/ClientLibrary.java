@@ -31,7 +31,7 @@ final class ClientLibrary {
     private boolean error;
 
     static Component tr(String key,Object... args) { return Component.translatable("buildswarm.personal."+key,args); }
-    private static ResourceLocation key(UUID id) { return ResourceLocation.fromNamespaceAndPath("buildswarm_personal",id.toString()); }
+    private static ResourceLocation key(UUID id) { return new ResourceLocation("buildswarm_personal",id.toString()); }
 
     Component title(Definition entry) {
         var personal=entries.get(entry.id());

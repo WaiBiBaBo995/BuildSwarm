@@ -148,7 +148,7 @@ final class WorldStructurePack {
             NbtIo.writeCompressed(Voxels.write(export.cells()), data);
             files.add(new Output(file(root, export.id(), "buildswarm/structures", ".nbt"), data.toByteArray(), false));
             if (!export.category().isEmpty()) {
-                var group = ResourceLocation.parse(export.category());
+                var group = new ResourceLocation(export.category());
                 var path = file(root, group, "buildswarm/categories", ".json");
                 checkPath(root, path);
                 files.add(new Output(path, categoryJson(server, path, group, export.id()), true));

@@ -13,7 +13,7 @@ class PlacementTest {
 
     private static Definition part(BlockPos pos) {
         // Geometry only needs positions, so these fixtures require no block registry.
-        return new Definition(ResourceLocation.fromNamespaceAndPath("buildswarm","fixture"),
+        return new Definition(new ResourceLocation("buildswarm","fixture"),
             "blueprint",List.of(new Cell(pos,null,null)),List.of(),true,false);
     }
 

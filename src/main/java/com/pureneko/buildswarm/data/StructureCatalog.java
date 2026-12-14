@@ -42,7 +42,7 @@ public final class StructureCatalog extends SimplePreparableReloadListener<Struc
         Map<ResourceLocation, List<Cell>> structures = new TreeMap<>();
         manager.listResources(DIRECTORY, id -> id.getPath().endsWith(".nbt")).forEach((path, resource) -> {
             String name = path.getPath().substring(DIRECTORY.length() + 1, path.getPath().length() - 4);
-            var id = ResourceLocation.fromNamespaceAndPath(path.getNamespace(), name);
+            var id = new ResourceLocation(path.getNamespace(), name);
             try (var in = resource.open()) {
                 var cells = Voxels.read(com.pureneko.buildswarm.util.LimitedNbt.read(in,64L * 1024 * 1024), lookup);
                 if (cells.isEmpty() || cells.size() > 1_000_000) throw new IllegalArgumentException("Invalid block count");
@@ -54,7 +54,7 @@ public final class StructureCatalog extends SimplePreparableReloadListener<Struc
         var categories = new ArrayList<StructureCategory>();
         manager.listResources(CATEGORY_DIRECTORY, id -> id.getPath().endsWith(".json")).forEach((path, resource) -> {
             String name = path.getPath().substring(CATEGORY_DIRECTORY.length() + 1, path.getPath().length() - 5);
-            var id = ResourceLocation.fromNamespaceAndPath(path.getNamespace(), name);
+            var id = new ResourceLocation(path.getNamespace(), name);
             try (var reader = resource.openAsReader()) {
                 var fields = StructureCategory.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseReader(reader)).getOrThrow(false, message -> {});
                 List<ResourceLocation> members = fields.structures().stream().distinct().filter(member -> {

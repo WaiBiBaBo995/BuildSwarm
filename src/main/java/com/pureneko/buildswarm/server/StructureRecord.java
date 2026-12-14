@@ -27,7 +27,7 @@ public final class StructureRecord {
         var list = new ListTag(); for(var stack : paid) if(!stack.isEmpty()) list.add(stack.save(new net.minecraft.nbt.CompoundTag())); t.put("Paid",list); return t;
     }
     public static StructureRecord load(CompoundTag t,HolderLookup.Provider lookup) {
-        var r = new StructureRecord(t.getUUID("Owner"),ResourceLocation.parse(t.getString("Source")),Voxels.read(t,lookup));
+        var r = new StructureRecord(t.getUUID("Owner"),new ResourceLocation(t.getString("Source")),Voxels.read(t,lookup));
         r.id = t.getUUID("Id"); r.refundable = t.getBoolean("Refundable"); r.complete = t.getBoolean("Complete"); r.placed = t.getInt("Placed");
         for(var entry : t.getList("Paid",Tag.TAG_COMPOUND)) { var stack = ItemStack.of((CompoundTag)entry); if(!stack.isEmpty()) r.paid.add(stack); } return r;
     }

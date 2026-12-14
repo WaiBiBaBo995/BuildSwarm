@@ -35,7 +35,7 @@ public record StructureCategory(ResourceLocation id, int order, List<ResourceLoc
 
     public static StructureCategory load(CompoundTag tag) {
         var members = tag.getList("structures", Tag.TAG_STRING).stream()
-            .map(value -> ResourceLocation.parse(value.getAsString())).toList();
-        return new StructureCategory(ResourceLocation.parse(tag.getString("id")), tag.getInt("order"), members);
+            .map(value -> new ResourceLocation(value.getAsString())).toList();
+        return new StructureCategory(new ResourceLocation(tag.getString("id")), tag.getInt("order"), members);
     }
 }

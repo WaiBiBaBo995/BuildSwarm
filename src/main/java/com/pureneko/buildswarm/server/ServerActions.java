@@ -105,7 +105,7 @@ public final class ServerActions {
                 }
                 case "select" -> {
                     s.library.clearProjection();
-                    s.selected=ResourceLocation.parse(t.getString("id")); s.projectedBlueprint=null;
+                    s.selected=new ResourceLocation(t.getString("id")); s.projectedBlueprint=null;
                     s.selectedPreview=t.contains("revision")&&t.getLong("revision")!=StructureCatalog.revision
                         ? null : StructureCatalog.ALL.get(s.selected);
                 }

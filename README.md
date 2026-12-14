@@ -3,7 +3,7 @@
 **English** · [简体中文](README.zh-CN.md)
 
 ![Minecraft Java Edition 1.20.1](https://img.shields.io/badge/Minecraft-1.20.1-56852B)
-![Forge 47.4.28+](https://img.shields.io/badge/Forge-47.4.28%2B-D86729)
+![Forge 47.1.3+](https://img.shields.io/badge/Forge-47.1.3%2B-D86729)
 ![Java 17](https://img.shields.io/badge/Java-17-376F9B)
 
 Build one span of a bridge by hand. Save it as a blueprint, snap the next span to its edge,
@@ -18,7 +18,7 @@ layer. **Swarm Drones** fly out to help on larger jobs and return when the work 
 
 ## Installation
 
-Use **Minecraft Java Edition 1.20.1**, **Java 17**, and **Forge 47.4.28+** for that game version.
+Use **Minecraft Java Edition 1.20.1**, **Java 17**, and **Forge 47.1.3+** for that game version.
 Put the BuildSwarm JAR in your instance’s `mods/` folder. For multiplayer, install the **same JAR**
 on the server and every client. Several builds share the `1.0.0` version number.
 Compare the SHA-256 checksums to verify that the files match.
@@ -161,13 +161,17 @@ and choose **Construction tasks → Claim returned supplies**.
 
 ## Integrations
 
-- **JEI 15.75.0.244+** (client). Click an ingredient in the construction, blueprint, or
+These are the minimum versions BuildSwarm accepts for each optional mod.
+Check the requirements of the files you install. Newer releases may require a newer Forge,
+GuideME for AE2, or MezzConfig for JEI.
+
+- **JEI 15.20.0.100+** (client). Click an ingredient in the construction, blueprint, or
   import preview to see its recipes. Esc takes you back to the preview.
-- **Applied Energistics 2 15.4.12+** (client and server). Enable **Use ME materials**.
+- **Applied Energistics 2 15.0.10+** (client and server). Enable **Use ME materials**.
   Carry a linked, charged Wireless Terminal or Wireless Crafting Terminal within range.
   BuildSwarm checks the offhand and inventory first. It draws from ME storage
   first and uses your inventory for the rest. Refunds go to the player.
-- **Curios 5.14.1+** (client and server). With AE2 installed, BuildSwarm also checks accessory slots for a wireless terminal.
+- **Curios 5.2.0+** (client and server). With AE2 installed, BuildSwarm also checks accessory slots for a wireless terminal.
 - **JEI with AE2.** Transfer a structure recipe in the Pattern Encoding Terminal to set
   the processing inputs. This replaces the input list and keeps the outputs and physical
   pattern. For a tag, the most plentiful matching item in the network takes priority.
@@ -294,8 +298,14 @@ Use **JDK 17** and the included Gradle wrapper. On macOS or Linux, use `./gradle
 .\gradlew.bat runGameTestServer -PwithAe2 -PwithCurios
 ```
 
-Find the JAR in `build/libs/buildswarm-1.20.1-forge-1.0.0.jar`. Add `-PwithAe2` for AE2 and GuideME, and optionally
-`-PwithCurios` for accessory slots. To regenerate just the sample structures and recipes,
+Find the JAR in `build/libs/buildswarm-1.20.1-forge-1.0.0.jar`.
+
+Use `-PwithAe2` to load AE2. Add `-PwithCurios` to test accessory slots.
+The default versions match the minimums above. To test other builds, pass Modrinth version IDs
+with `-PjeiVersion`, `-Pae2Version`, and `-PcuriosVersion`. Add `-PwithGuideMe` or `-PwithMezzConfig`
+when the selected builds require them.
+
+To regenerate just the sample structures and recipes,
 run `node tools/generate-assets.mjs --examples-only`. A normal build does not require Node.js.
 
 When distributing a build, use `-PsourceUrl=<URL>` to link to the corresponding source

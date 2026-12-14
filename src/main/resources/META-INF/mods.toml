@@ -11,7 +11,7 @@ description='''Build, copy and dismantle structures with a Constructor Ray and a
 [[dependencies.buildswarm]]
 modId="forge"
 mandatory=true
-versionRange="[47.4.28,)"
+versionRange="[47.1.3,)"
 ordering="NONE"
 side="BOTH"
 [[dependencies.buildswarm]]
@@ -23,20 +23,20 @@ side="BOTH"
 [[dependencies.buildswarm]]
 modId="jei"
 mandatory=false
-versionRange="[15.75.0.244,)"
+versionRange="[15.20.0.100,)"
 ordering="AFTER"
 side="CLIENT"
 
 [[dependencies.buildswarm]]
 modId="ae2"
 mandatory=false
-versionRange="[15.4.12,)"
+versionRange="[15.0.10,)"
 ordering="AFTER"
 side="BOTH"
 
 [[dependencies.buildswarm]]
 modId="curios"
 mandatory=false
-versionRange="[5.14.1,)"
+versionRange="[5.2.0,)"
 ordering="AFTER"
 side="BOTH"

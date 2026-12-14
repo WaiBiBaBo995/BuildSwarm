@@ -3,20 +3,30 @@
   "version": "1.0.0",
   "networkProtocol": "10",
   "minecraft": "1.20.1",
-  "minimumForge": "47.4.28",
-  "minimumJei": "15.75.0.244",
+  "minimumForge": "47.1.3",
+  "minimumJei": "15.20.0.100",
+  "minimumAe2": "15.0.10",
+  "minimumCurios": "5.2.0",
   "java": 17,
   "gradle": "8.8",
   "jar": "buildswarm-1.20.1-forge-1.0.0.jar",
-  "jarSha256": "e0571bb65a86d1afe5ab1e5968640fa94ce508501c453171fb422484557badfc",
+  "jarSha256": "e243b413756a0c420035666c61bd549ac76d946dedd73bc75af94f14dccc4c7e",
   "checks": [
     {
-      "forge": "47.4.28",
+      "forge": "47.1.3",
       "jei": null,
       "ae2": null,
       "curios": null,
       "passed": 43,
-      "note": "GameTest server without optional mods. The integration test skips its AE2 checks in this configuration."
+      "note": "No optional mods. The AE2 integration test skips its mod-specific assertions."
+    },
+    {
+      "forge": "47.1.3",
+      "jei": "15.20.0.100",
+      "ae2": "15.0.10",
+      "curios": "5.2.0+1.20.1",
+      "passed": 43,
+      "note": "Tested ME withdrawals, wireless terminal energy use, processing pattern inputs and a terminal equipped in a configured Curios slot."
     },
     {
       "forge": "47.4.28",
@@ -25,13 +35,14 @@
       "guideMe": "20.1.15",
       "curios": "5.14.1+1.20.1",
       "passed": 43,
-      "note": "GameTest server with all integrations. Tested ME inventory withdrawals, terminal energy use and processing pattern inputs. A configured Curios slot was also tested."
+      "note": "GameTest regression with classes built against the minimums. Verified ME payment from a configured Curios slot.",
+      "mezzConfig": "0.7.1"
     }
   ],
   "unitTests": [
     {
-      "forge": "47.4.28",
-      "jeiApi": "15.75.0.244",
+      "forge": "47.1.3",
+      "jeiApi": "15.20.0.100",
       "passed": 35,
       "skipped": 0,
       "failed": 0
@@ -45,16 +56,16 @@
       "Rotated catalog bridge",
       "Reflecting pool, rotated bridge and ordinary blocks"
     ],
-    "result": "The three reference exports were imported and re-exported on both ports. The codes matched for each example. All six exports from the ports were imported on the reference build.",
+    "result": "CrossVersionGameTests compared each imported reference code with a local export and checked the resolved structure, orientation and materials.",
     "scope": "Share codes only. Missing blocks, incompatible states and changed templates invalidate a design. The destination applies its recipes."
   },
   "desktopChecks": [
-    "Ran development clients in isolated instances, both without optional mods and with JEI, AE2 and Curios. Temporary instrumentation is excluded from the distributed JAR.",
-    "Entered a world, synced all three catalog structures, rendered the menu preview and selected the Reflecting Pool.",
-    "Triggered real hotbar key bindings in first and third person with each main hand. Inspected the grip rotation, arm lift, return to rest and switching away. EquipMotionTest checks the 380 ms turn and 70 ms settle."
+    "Launched a development client with the minimum loader and all three integrations. Entered a fresh world, synced the catalog and rendered the BuildSwarm recipe category in JEI. The test instrumentation is excluded from the JAR."
   ],
   "limitations": [
+    "These checks cover the listed combinations. Other mods may impose higher minimum versions.",
     "No live multiplayer session with two independent clients.",
     "No world, player library or in-progress job migration between game versions."
-  ]
+  ],
+  "previousValidation": "https://github.com/WaiBiBaBo995/BuildSwarm/blob/4a815dbf6e30b411c7180ca310f7943d0ff62b19/VALIDATION.json"
 }

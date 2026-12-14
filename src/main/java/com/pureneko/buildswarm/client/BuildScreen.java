@@ -70,7 +70,7 @@ public final class BuildScreen extends SwarmScreen implements ClientLibrary.Host
             false,b->minecraft.setScreen(new TaskScreen(this))));
         networkToggle=null;
         if(hasAe) {
-            var icon=new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("ae2","wireless_terminal")));
+            var icon=new ItemStack(BuiltInRegistries.ITEM.get(new ResourceLocation("ae2","wireless_terminal")));
             networkToggle=addRenderableWidget(new Button(left+leftWidth-21,footer,21,20,
                 Component.translatable("buildswarm.ae.toggle"),b->toggleNetwork(),t->t.get()) {
                 @Override protected void renderWidget(GuiGraphics g,int mouseX,int mouseY,float partial) {

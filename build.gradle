@@ -14,9 +14,10 @@ repositories {
         content { includeGroup 'maven.modrinth' }
     }
 }
-def forgeVersion = providers.gradleProperty('forgeVersion').getOrElse('47.4.28')
-def jeiVersion = providers.gradleProperty('jeiVersion').getOrElse('8v3RFqan')
-def ae2Version = 'QRpVsqDI'
+def forgeVersion = providers.gradleProperty('forgeVersion').getOrElse('47.1.3')
+def jeiVersion = providers.gradleProperty('jeiVersion').getOrElse('NsSi2kQJ')
+def ae2Version = providers.gradleProperty('ae2Version').getOrElse('CkK2zzkf')
+def curiosVersion = providers.gradleProperty('curiosVersion').getOrElse('GbHsY4Wa')
 minecraft {
     mappings channel: 'official', version: '1.20.1'
     runs {
@@ -51,15 +52,15 @@ dependencies {
     compileOnly fg.deobf("maven.modrinth:jei:$jeiVersion")
     if (!project.hasProperty('withoutJei')) {
         runtimeOnly fg.deobf("maven.modrinth:jei:$jeiVersion")
-        runtimeOnly fg.deobf('maven.modrinth:mezzconfig:wcPo3ErK')
+        if (project.hasProperty('withMezzConfig')) runtimeOnly fg.deobf('maven.modrinth:mezzconfig:wcPo3ErK')
     }
     compileOnly fg.deobf("maven.modrinth:ae2:$ae2Version")
     if (project.hasProperty('withAe2')) {
         runtimeOnly fg.deobf("maven.modrinth:ae2:$ae2Version")
-        runtimeOnly fg.deobf('maven.modrinth:guideme:i7Tp1AHw')
+        if (project.hasProperty('withGuideMe')) runtimeOnly fg.deobf('maven.modrinth:guideme:i7Tp1AHw')
     }
-    compileOnly fg.deobf('maven.modrinth:curios:IPQlZkz1')
-    if (project.hasProperty('withCurios')) runtimeOnly fg.deobf('maven.modrinth:curios:IPQlZkz1')
+    compileOnly fg.deobf("maven.modrinth:curios:$curiosVersion")
+    if (project.hasProperty('withCurios')) runtimeOnly fg.deobf("maven.modrinth:curios:$curiosVersion")
     testImplementation platform('org.junit:junit-bom:5.11.4')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
@@ -83,7 +84,7 @@ tasks.named('processResources', ProcessResources) {
     from(refmap)
     def metadata = [
         mod_version: mod_version,
-        source_url: providers.gradleProperty('sourceUrl').getOrElse('https://github.com/WaiBiBaBo995/BuildSwarm/tree/1.20.1forge')
+        source_url: providers.gradleProperty('sourceUrl').getOrElse('https://github.com/WaiBiBaBo995/BuildSwarm/tree/forge-1.20.1')
     ]
     inputs.properties(metadata)
     filesMatching('META-INF/mods.toml') { expand(metadata) }

@@ -3,7 +3,7 @@
 [English](README.md) · **简体中文**
 
 ![Minecraft Java 版 1.20.1](https://img.shields.io/badge/Minecraft-1.20.1-56852B)
-![Forge 47.4.28+](https://img.shields.io/badge/Forge-47.4.28%2B-D86729)
+![Forge 47.1.3+](https://img.shields.io/badge/Forge-47.1.3%2B-D86729)
 ![Java 17](https://img.shields.io/badge/Java-17-376F9B)
 
 搭好一段桥，连同栏杆和灯笼一起存成蓝图。把投影对齐桥头，朝对岸拉出一整排桥段。
@@ -15,7 +15,7 @@
 
 ## 安装
 
-使用 **Minecraft Java 版 1.20.1** 和 **Java 17**，安装适配该游戏版本的 **Forge 47.4.28 或更高版本**。
+使用 **Minecraft Java 版 1.20.1** 和 **Java 17**，安装适配该游戏版本的 **Forge 47.1.3 或更高版本**。
 将模组 JAR 放进实例的 `mods/` 文件夹。联机时，服务端和所有客户端都要使用**同一个 JAR 文件**。
 本项目有多个构建沿用 `1.0.0` 版本号。请比对 SHA-256 校验值，确认文件一致。
 
@@ -137,10 +137,13 @@
 
 ## 可选联动
 
-- **JEI 15.75.0.244+**（客户端）。在建造终端、蓝图预览或导入预览中，左键点击材料即可查看获取配方。按 Esc 返回原预览。
-- **应用能源 2（AE2）15.4.12+**（双端）。携带已绑定、有电且处于连接范围内的无线终端或无线合成终端，在建造终端开启「使用 ME 网络材料」。
+以下是 BuildSwarm 允许的最低版本。安装时还要满足各联动模组自身的依赖要求。
+较新的联动版本可能需要更高版本的 Forge，或额外安装 GuideME（AE2）、MezzConfig（JEI）。
+
+- **JEI 15.20.0.100+**（客户端）。在建造终端、蓝图预览或导入预览中，左键点击材料即可查看获取配方。按 Esc 返回原预览。
+- **应用能源 2（AE2）15.0.10+**（双端）。携带已绑定、有电且处于连接范围内的无线终端或无线合成终端，在建造终端开启「使用 ME 网络材料」。
   模组依次检查副手和物品栏。优先从 ME 库存取料，缺额由背包补足。返还物资交给玩家。
-- **Curios 5.14.1+**（双端）。与 AE2 一起安装后，模组还会在饰品栏中查找无线终端。
+- **Curios 5.2.0+**（双端）。与 AE2 一起安装后，模组还会在饰品栏中查找无线终端。
 - **同时安装 JEI 和 AE2** 时，可在样板编码终端转移结构配方。终端会切换到处理样板模式，替换输入清单，保留输出和实体样板。
   标签材料优先选取网络中库存最多的匹配物品。
 
@@ -252,7 +255,12 @@ data/<namespace>/buildswarm/categories/<group>.json
 .\gradlew.bat runGameTestServer -PwithAe2 -PwithCurios
 ```
 
-成品位于 `build/libs/buildswarm-1.20.1-forge-1.0.0.jar`。启动开发环境时可加 `-PwithAe2` 加载 AE2 和 GuideME，再加 `-PwithCurios` 检查饰品栏联动。
+成品位于 `build/libs/buildswarm-1.20.1-forge-1.0.0.jar`。
+
+启动开发环境时可加 `-PwithAe2` 加载 AE2，再加 `-PwithCurios` 检查饰品栏联动。
+默认使用上面列出的最低版本。测试其他组合时，可用 `-PjeiVersion`、`-Pae2Version`、`-PcuriosVersion` 指定对应的 Modrinth 版本 ID。
+如果所选版本需要 GuideME 或 MezzConfig，可分别加上 `-PwithGuideMe` 或 `-PwithMezzConfig`。
+
 仅需重新生成内置示例和配方时，可运行 `node tools/generate-assets.mjs --examples-only`。普通构建无需 Node.js。
 
 分发构建时，可用 `-PsourceUrl=<URL>` 将游戏内模组列表中的链接指向本次构建对应的源码提交。

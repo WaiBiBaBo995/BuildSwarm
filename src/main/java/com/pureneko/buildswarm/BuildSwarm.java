@@ -11,6 +11,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
 import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.config.ModConfig;
@@ -32,8 +33,9 @@ public final class BuildSwarm {
         TABS.register("main", () -> CreativeModeTab.builder().title(Component.translatable("buildswarm.creative_tab"))
             .icon(() -> RAY.get().getDefaultInstance()).displayItems((p, out) -> { out.accept(RAY.get()); out.accept(DRONE.get()); }).build());
     }
-    public BuildSwarm(FMLJavaModLoadingContext container) {
-        IEventBus bus = container.getModEventBus();
+    public BuildSwarm() {
+        IEventBus bus = FMLJavaModLoadingContext.get().getModEventBus();
+        ModLoadingContext container = ModLoadingContext.get();
         ITEMS.register(bus); TABS.register(bus);
         StructureRecipe.register(bus);
         container.registerConfig(ModConfig.Type.SERVER, Config.SPEC);
@@ -42,5 +44,5 @@ public final class BuildSwarm {
         MinecraftForge.EVENT_BUS.register(ServerEvents.class);
         MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.AddReloadListenerEvent e) -> StructureCatalog.reload(e));
     }
-    public static ResourceLocation id(String path) { return ResourceLocation.fromNamespaceAndPath(ID, path); }
+    public static ResourceLocation id(String path) { return new ResourceLocation(ID, path); }
 }

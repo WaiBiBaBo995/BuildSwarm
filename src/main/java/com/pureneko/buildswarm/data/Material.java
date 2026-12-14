@@ -81,7 +81,7 @@ public record Material(String id, int count, CompoundTag components) {
         return DataResult.success(new Material(id, fields.count(), fields.components()));
     }, material -> {
         boolean tag = material.id.startsWith("#");
-        var id = ResourceLocation.parse(tag ? material.id.substring(1) : material.id);
+        var id = new ResourceLocation(tag ? material.id.substring(1) : material.id);
         return new Fields(tag ? Optional.empty() : Optional.of(id), tag ? Optional.of(id) : Optional.empty(), material.count, material.components);
     });
     private static final Codec<List<Material>> LIST_CODEC = CODEC.listOf();
@@ -103,7 +103,7 @@ public record Material(String id, int count, CompoundTag components) {
 
     public Component displayName() {
         if (!id.startsWith("#")) return icon().getHoverName();
-        var tag = ResourceLocation.parse(id.substring(1));
+        var tag = new ResourceLocation(id.substring(1));
         return Component.translatableWithFallback("tag.item." + tag.getNamespace() + "." + tag.getPath().replace('/', '.'),
             Definition.readablePath(tag.getPath()));
     }
@@ -112,21 +112,21 @@ public record Material(String id, int count, CompoundTag components) {
     }
     public boolean matches(ItemStack stack) {
         if (stack.isEmpty()) return false;
-        boolean item = id.startsWith("#") ? stack.is(TagKey.create(Registries.ITEM, ResourceLocation.parse(id.substring(1)))) : BuiltInRegistries.ITEM.getKey(stack.getItem()).toString().equals(id);
+        boolean item = id.startsWith("#") ? stack.is(TagKey.create(Registries.ITEM, new ResourceLocation(id.substring(1)))) : BuiltInRegistries.ITEM.getKey(stack.getItem()).toString().equals(id);
         if (!item) return false;
         return components.isEmpty() || net.minecraft.nbt.NbtUtils.compareNbt(components, stack.getTag(), false);
     }
     public ItemStack icon() {
         Item item;
         if (id.startsWith("#")) {
-            var values = BuiltInRegistries.ITEM.getTag(TagKey.create(Registries.ITEM, ResourceLocation.parse(id.substring(1))));
+            var values = BuiltInRegistries.ITEM.getTag(TagKey.create(Registries.ITEM, new ResourceLocation(id.substring(1))));
             item = values.flatMap(v -> v.stream().findFirst()).map(Holder::value).orElse(Items.BARRIER);
-        } else item = BuiltInRegistries.ITEM.get(ResourceLocation.parse(id));
+        } else item = BuiltInRegistries.ITEM.get(new ResourceLocation(id));
         var stack = new ItemStack(item, Math.min(count, 64)); if (!components.isEmpty()) stack.setTag(components.copy()); return stack;
     }
     public List<ItemStack> alternatives() {
         if(!id.startsWith("#")) return List.of(icon().copyWithCount(count));
-        var tag=BuiltInRegistries.ITEM.getTag(TagKey.create(Registries.ITEM,ResourceLocation.parse(id.substring(1))));
+        var tag=BuiltInRegistries.ITEM.getTag(TagKey.create(Registries.ITEM,new ResourceLocation(id.substring(1))));
         if(tag.isEmpty()) return List.of(icon());
         return tag.get().stream().map(holder->{ var stack=new ItemStack(holder.value(),count); if (!components.isEmpty()) stack.setTag(components.copy()); return stack; }).toList();
     }

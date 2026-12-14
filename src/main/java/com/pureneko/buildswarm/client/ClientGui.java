@@ -28,7 +28,7 @@ import static com.pureneko.buildswarm.client.SwarmUi.*;
 
 @EventBusSubscriber(modid=BuildSwarm.ID,value=Dist.CLIENT)
 public final class ClientGui {
-    private static final ResourceLocation SLOT_TEXTURE=ResourceLocation.withDefaultNamespace("textures/gui/container/generic_54.png");
+    private static final ResourceLocation SLOT_TEXTURE=new ResourceLocation("textures/gui/container/generic_54.png");
     private static final int SLOT_PITCH=20,SLOT_SIZE=18,PADDING=2;
     private static final Map<Integer,Screen> capturedClicks=new HashMap<>();
     private static Slot expanded;

@@ -22,7 +22,7 @@ abstract class SwarmScreen extends Screen {
         try {
             if (blur == null) {
                 blur = new PostChain(minecraft.getTextureManager(), minecraft.getResourceManager(),
-                    target, ResourceLocation.withDefaultNamespace("shaders/post/blur.json"));
+                    target, new ResourceLocation("shaders/post/blur.json"));
                 targetWidth = targetHeight = -1;
             }
             if (target.width != targetWidth || target.height != targetHeight) {

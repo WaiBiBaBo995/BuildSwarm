@@ -82,7 +82,7 @@ public final class BlueprintScreen extends SwarmScreen implements ClientLibrary.
             box(g,x+8,top,w-16,pane.viewHeight(),DEEP,LINE);
             for(int row=0;row<detailRows()&&detailOffset+row<skippedIds.size();row++) {
                 var id=skippedIds.get(detailOffset+row);
-                var block=BuiltInRegistries.BLOCK.get(ResourceLocation.parse(id));
+                var block=BuiltInRegistries.BLOCK.get(new ResourceLocation(id));
                 var count=Component.literal("× "+skipped.getInt(id));
                 String name=font.plainSubstrByWidth(block.getName().getString(),w-42-font.width(count));
                 g.drawString(font,name,x+15,top+6+row*13,TEXT,false);

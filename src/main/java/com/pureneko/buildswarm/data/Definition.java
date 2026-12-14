@@ -29,7 +29,7 @@ public record Definition(ResourceLocation id, String category, List<Cell> cells,
         return t;
     }
     public static Definition load(CompoundTag t, HolderLookup.Provider lookup) {
-        return new Definition(ResourceLocation.parse(t.getString("id")), t.getString("category"), Voxels.read(t, lookup),
+        return new Definition(new ResourceLocation(t.getString("id")), t.getString("category"), Voxels.read(t, lookup),
             Material.readList(t, "materials", lookup), t.getBoolean("buildable"), t.getBoolean("allowSpecial"));
     }
 }
