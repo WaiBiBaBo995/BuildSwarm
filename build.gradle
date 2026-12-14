@@ -13,9 +13,11 @@ repositories {
         filter { includeGroup 'maven.modrinth' }
     }
 }
-def neoVersion = providers.gradleProperty('neoVersion').getOrElse('26.1.2.130')
-def jeiVersion = providers.gradleProperty('jeiVersion').getOrElse('dptdI3yM')
-def ae2Version = 'mpyl4AMr'
+def neoVersion = providers.gradleProperty('neoVersion').getOrElse('26.1.2.71')
+def jeiVersion = providers.gradleProperty('jeiVersion').getOrElse('XkrFsbih')
+def ae2Version = providers.gradleProperty('ae2Version').getOrElse('pK0VDmDU')
+def guideMeVersion = providers.gradleProperty('guideMeVersion').getOrElse('wiNQW8T5')
+def curiosVersion = providers.gradleProperty('curiosVersion').getOrElse('dRnRThvD')
 configurations { runtimeClasspath.extendsFrom localRuntime }
 neoForge {
     version = neoVersion
@@ -34,15 +36,15 @@ dependencies {
     compileOnly "maven.modrinth:jei:$jeiVersion"
     if (!project.hasProperty('withoutJei')) {
         localRuntime "maven.modrinth:jei:$jeiVersion"
-        localRuntime 'maven.modrinth:mezzconfig:DbkwO49N'
+        if (project.hasProperty('mezzConfigVersion')) localRuntime "maven.modrinth:mezzconfig:$mezzConfigVersion"
     }
     compileOnly "maven.modrinth:ae2:$ae2Version"
     if (project.hasProperty('withAe2')) {
         localRuntime "maven.modrinth:ae2:$ae2Version"
-        localRuntime 'maven.modrinth:guideme:OTeLaTlN'
+        localRuntime "maven.modrinth:guideme:$guideMeVersion"
     }
-    compileOnly 'maven.modrinth:curios:afbhPndf'
-    if (project.hasProperty('withCurios')) localRuntime 'maven.modrinth:curios:afbhPndf'
+    compileOnly "maven.modrinth:curios:$curiosVersion"
+    if (project.hasProperty('withCurios')) localRuntime "maven.modrinth:curios:$curiosVersion"
     testImplementation platform('org.junit:junit-bom:5.11.4')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
@@ -53,7 +55,7 @@ tasks.withType(Test).configureEach { useJUnitPlatform() }
 tasks.named('processResources', ProcessResources) {
     def metadata = [
         mod_version: mod_version,
-        source_url: providers.gradleProperty('sourceUrl').getOrElse('https://github.com/WaiBiBaBo995/BuildSwarm/tree/26.1.2neoforge')
+        source_url: providers.gradleProperty('sourceUrl').getOrElse('https://github.com/WaiBiBaBo995/BuildSwarm/tree/neoforge-26.1.2')
     ]
     inputs.properties(metadata)
     filesMatching('META-INF/neoforge.mods.toml') { expand(metadata) }

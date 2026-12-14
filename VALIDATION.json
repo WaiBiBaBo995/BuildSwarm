@@ -3,20 +3,31 @@
   "version": "1.0.0",
   "networkProtocol": "10",
   "minecraft": "26.1.2",
-  "minimumNeoForge": "26.1.2.130",
-  "minimumJei": "29.54.0.123",
+  "minimumNeoForge": "26.1.2.71",
+  "minimumJei": "29.5.0.26",
+  "minimumAe2": "26.1.10-beta",
+  "minimumCurios": "15.0.0",
   "java": 25,
   "gradle": "9.2.1",
   "jar": "buildswarm-26.1.2-neoforge-1.0.0.jar",
-  "jarSha256": "2af026496f48e8d60c37685422c41fd9f8863718b7440355d37dd6eaf24a4a6c",
+  "jarSha256": "65aab26538cfc399fce775014d9f7c3a60c5e08b7e59c457b26255c6ee078828",
   "checks": [
     {
-      "neoForge": "26.1.2.130",
+      "neoForge": "26.1.2.71",
       "jei": null,
       "ae2": null,
       "curios": null,
       "passed": 42,
-      "note": "GameTest server without optional mods. The integration test skips its AE2 checks in this configuration."
+      "note": "No optional mods. The AE2 integration test skips its mod-specific assertions."
+    },
+    {
+      "neoForge": "26.1.2.71",
+      "jei": "29.5.0.26",
+      "ae2": "26.1.10-beta",
+      "guideMe": "26.1.11-beta",
+      "curios": "15.0.0+26.1.2",
+      "passed": 42,
+      "note": "ME withdrawals, wireless terminal energy use and processing pattern transfer. The equipped terminal was also checked in a separate run."
     },
     {
       "neoForge": "26.1.2.130",
@@ -25,13 +36,28 @@
       "guideMe": "26.1.17-beta",
       "curios": "15.0.1+26.1.2",
       "passed": 42,
-      "note": "GameTest server with all integrations. Tested ME inventory withdrawals, terminal energy use and processing pattern inputs. A configured Curios slot was also tested."
+      "note": "GameTest regression with classes built against the minimums. Verified the equipped Curios terminal after resource reloads.",
+      "mezzConfig": "0.7.1"
     }
   ],
+  "curiosSlotCheck": {
+    "test": "buildswarm:ae2wirelesspaymentandpatterntransfer",
+    "curios": "15.0.0+26.1.2",
+    "passed": 1,
+    "note": "A separate run with a configured curio slot verified ME withdrawals and power use before any editor reload."
+  },
   "unitTests": [
     {
+      "neoForge": "26.1.2.71",
+      "jeiApi": "29.5.0.26",
+      "passed": 35,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
       "neoForge": "26.1.2.130",
-      "jeiApi": "29.54.0.123",
+      "jeiApi": "29.5.0.26",
+      "note": "Reused the classes compiled against the minimum versions.",
       "passed": 35,
       "skipped": 0,
       "failed": 0
@@ -45,17 +71,17 @@
       "Rotated catalog bridge",
       "Reflecting pool, rotated bridge and ordinary blocks"
     ],
-    "result": "The three reference exports were imported and re-exported on both ports. The codes matched for each example. All six exports from the ports were imported on the reference build.",
+    "result": "CrossVersionGameTests compared each imported reference code with a local export and checked the resolved structure, orientation and materials.",
     "scope": "Share codes only. Missing blocks, incompatible states and changed templates invalidate a design. The destination applies its recipes."
   },
   "desktopChecks": [
-    "Ran development clients in isolated instances, both without optional mods and with JEI, AE2 and Curios. Temporary instrumentation is excluded from the distributed JAR.",
-    "Opened the construction menu, previewed the Reflecting Pool, a chest and a bed, projected builds, observed three platform builds with drones and checked demolition highlighting and the JEI category.",
-    "Sent the reference clipboard code through the client import path, saved the entry and verified its projection. The test supplied the code directly and did not change the system clipboard.",
-    "Triggered real hotbar key bindings in first and third person with each main hand. Inspected the grip rotation, arm lift, return to rest and switching away. EquipMotionTest checks the 380 ms turn and 70 ms settle."
+    "Launched a development client with the minimum loader and all three integrations. Entered a fresh world, synced the catalog and rendered the BuildSwarm recipe category in JEI. The test instrumentation is excluded from the JAR.",
+    "JEI 29.5.0.26 reported a missing TagsUpdatedEvent on world entry. Opening the inventory triggered JEI startup. The recipe screen rendered successfully."
   ],
   "limitations": [
+    "These checks cover the listed combinations. Other mods may impose higher minimum versions.",
     "No live multiplayer session with two independent clients.",
     "No world, player library or in-progress job migration between game versions."
-  ]
+  ],
+  "previousValidation": "https://github.com/WaiBiBaBo995/BuildSwarm/blob/513b322b7fda0295ebd05ca15f23a03cf9b8b8f9/VALIDATION.json"
 }

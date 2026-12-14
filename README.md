@@ -3,7 +3,7 @@
 **English** · [简体中文](README.zh-CN.md)
 
 ![Minecraft Java Edition 26.1.2](https://img.shields.io/badge/Minecraft-26.1.2-56852B)
-![NeoForge 26.1.2.130+](https://img.shields.io/badge/NeoForge-26.1.2.130%2B-D86729)
+![NeoForge 26.1.2.71+](https://img.shields.io/badge/NeoForge-26.1.2.71%2B-D86729)
 ![Java 25](https://img.shields.io/badge/Java-25-376F9B)
 
 Build one span of a bridge by hand. Save it as a blueprint, snap the next span to its edge,
@@ -18,7 +18,7 @@ layer. **Swarm Drones** fly out to help on larger jobs and return when the work 
 
 ## Installation
 
-Use **Minecraft Java Edition 26.1.2**, **Java 25**, and **NeoForge 26.1.2.130+** for that game version.
+Use **Minecraft Java Edition 26.1.2**, **Java 25**, and **NeoForge 26.1.2.71+** for that game version.
 Put the BuildSwarm JAR in your instance’s `mods/` folder. For multiplayer, install the **same JAR**
 on the server and every client. Several builds share the `1.0.0` version number.
 Compare the SHA-256 checksums to verify that the files match.
@@ -161,13 +161,19 @@ and choose **Construction tasks → Claim returned supplies**.
 
 ## Integrations
 
-- **JEI 29.54.0.123+** (client). Click an ingredient in the construction, blueprint, or
+These are the minimum versions BuildSwarm accepts for each optional mod.
+Check the requirements of the files you install. For example, JEI 29.54.0.123 requires NeoForge 26.1.2.99 or later.
+With JEI 29.5.0.26, open your inventory once if the recipe viewer has not started yet.
+Install GuideME with AE2. If you use `/reload`, choose Curios 15.0.1 or later to avoid
+[losing slot data on reload](https://github.com/TheIllusiveC4/Curios/pull/670).
+
+- **JEI 29.5.0.26+** (client). Click an ingredient in the construction, blueprint, or
   import preview to see its recipes. Esc takes you back to the preview.
-- **Applied Energistics 2 26.1.14-beta+** (client and server). Enable **Use ME materials**.
+- **Applied Energistics 2 26.1.10-beta+** (client and server). Enable **Use ME materials**.
   Carry a linked, charged Wireless Terminal or Wireless Crafting Terminal within range.
   BuildSwarm checks the offhand and inventory first. It draws from ME storage
   first and uses your inventory for the rest. Refunds go to the player.
-- **Curios 15.0.1+** (client and server). With AE2 installed, BuildSwarm also checks accessory slots for a wireless terminal.
+- **Curios 15.0.0+** (client and server). With AE2 installed, BuildSwarm also checks accessory slots for a wireless terminal.
 - **JEI with AE2.** Transfer a structure recipe in the Pattern Encoding Terminal to set
   the processing inputs. This replaces the input list and keeps the outputs and physical
   pattern. For a tag, the most plentiful matching item in the network takes priority.
@@ -296,8 +302,14 @@ Use **JDK 25** and the included Gradle wrapper. On macOS or Linux, use `./gradle
 .\gradlew.bat runGameTestServer -PwithAe2 -PwithCurios
 ```
 
-Find the JAR in `build/libs/buildswarm-26.1.2-neoforge-1.0.0.jar`. Add `-PwithAe2` for AE2 and GuideME, and optionally
-`-PwithCurios` for accessory slots. To regenerate just the sample structures and recipes,
+Find the JAR in `build/libs/buildswarm-26.1.2-neoforge-1.0.0.jar`.
+
+Use `-PwithAe2` to load AE2 and GuideME. Add `-PwithCurios` to test accessory slots.
+The default versions match the minimums above. To test other builds, pass Modrinth version IDs
+with `-PjeiVersion`, `-Pae2Version`, and `-PcuriosVersion`. Use `-PguideMeVersion` to select GuideME
+and `-PmezzConfigVersion` to add MezzConfig when needed.
+
+To regenerate just the sample structures and recipes,
 run `node tools/generate-assets.mjs --examples-only`. A normal build does not require Node.js.
 
 When distributing a build, use `-PsourceUrl=<URL>` to link to the corresponding source
