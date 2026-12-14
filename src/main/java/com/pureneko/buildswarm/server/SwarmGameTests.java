@@ -24,6 +24,7 @@ import net.minecraft.world.item.*;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.BucketPickup;
+import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
@@ -291,14 +292,120 @@ public final class SwarmGameTests {
         h.assertTrue(com.pureneko.buildswarm.item.GunData.read(ray).getByteArray("BlueprintCompressed").length<256*1024,"Gun components remain comfortably below packet limits"); h.succeed();
     }
     @GameTest(template="empty")
-    public static void copyRejectsPartialDoorAndChargesWholeDoorOnce(GameTestHelper h) {
-        var p=survival(h); var level=h.getLevel(); var lower=h.absolutePos(new BlockPos(2,2,2)); var upper=lower.above(); p.teleportTo(lower.getX()+3,lower.getY()+1,lower.getZ()+3);
-        var state=Blocks.OAK_DOOR.defaultBlockState(); WorldSafety.place(level,new Cell(lower,state,null)); WorldSafety.place(level,new Cell(upper,state.setValue(net.minecraft.world.level.block.DoorBlock.HALF,net.minecraft.world.level.block.state.properties.DoubleBlockHalf.UPPER),null));
+    public static void copySkipsClippedFixturesAndKeepsOtherBlocks(GameTestHelper h) {
+        var player=survival(h);
+        var level=h.getLevel();
+        var start=h.absolutePos(new BlockPos(2,2,2));
+        player.teleportTo(start.getX()+3,start.getY()+1,start.getZ()+3);
+        player.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack());
+        var door=Blocks.OAK_DOOR.defaultBlockState();
+        var bed=Blocks.WHITE_BED.defaultBlockState().setValue(BedBlock.FACING,Direction.SOUTH);
+        var chest=Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING,Direction.EAST).setValue(ChestBlock.TYPE,ChestType.LEFT);
+        var sunflower=Blocks.SUNFLOWER.defaultBlockState();
+        var cells=List.of(new Cell(start,door,null),new Cell(start.above(),door.setValue(DoorBlock.HALF,DoubleBlockHalf.UPPER),null),
+            new Cell(start.east(),Blocks.STONE.defaultBlockState(),null),
+            new Cell(start.east(2),bed.setValue(BedBlock.PART,BedPart.FOOT),null),
+            new Cell(start.east(2).south(),bed.setValue(BedBlock.PART,BedPart.HEAD),null),
+            new Cell(start.east(3),chest,null),
+            new Cell(start.east(3).relative(ChestBlock.getConnectedDirection(chest)),chest.setValue(ChestBlock.TYPE,ChestType.RIGHT),null),
+            new Cell(start.east(4),sunflower,null),
+            new Cell(start.east(4).above(),sunflower.setValue(BlockStateProperties.DOUBLE_BLOCK_HALF,DoubleBlockHalf.UPPER),null));
         try {
-            try { BlueprintService.capture(p,upper,upper); h.fail("A free upper-half copy must not be possible"); } catch(IllegalArgumentException expected) { }
-            var blueprint=BlueprintService.capture(p,lower,upper); var parts=blueprint.getList("Parts",net.minecraft.nbt.Tag.TAG_COMPOUND); var d=Definition.load(parts.getCompound(0),level.registryAccess());
-            h.assertTrue(d.cells().size()==2&&d.materials().size()==1&&d.materials().getFirst().id().equals("minecraft:oak_door")&&d.materials().getFirst().count()==1,"A complete door costs one door item");
-        } finally { level.setBlock(upper,Blocks.AIR.defaultBlockState(),18); level.setBlock(lower,Blocks.AIR.defaultBlockState(),18); p.discard(); } h.succeed();
+            for(var cell:cells) WorldSafety.place(level,cell);
+            try {
+                BlueprintService.capture(player,start.above(),start.above());
+                h.fail("An upper door half alone must leave an empty selection");
+            } catch(UserMessageException ex) {
+                h.assertTrue(ex.component().equals(Component.translatable("buildswarm.error.copy_empty")),"Only clipped fixtures remain");
+            }
+            GunData.blueprint(player.getMainHandItem(),BlueprintService.capture(player,start,start.east(4)));
+            var clipped=BlueprintService.read(player);
+            h.assertTrue(clipped.size()==1&&clipped.get(0).cells().equals(List.of(new Cell(BlockPos.ZERO.east(),Blocks.STONE.defaultBlockState(),null)))
+                &&clipped.get(0).materials().equals(List.of(Material.exact(new ItemStack(Items.STONE)))),
+                "Only the stone survives a cut through the door, bed, double chest and sunflower");
+            GunData.blueprint(player.getMainHandItem(),BlueprintService.capture(player,start.north(),start.east(4).south().above()));
+            var whole=PersonalTemplate.capture(player);
+            var part=PersonalTemplate.resolve(player,whole).get(0);
+            var costs=part.materials().stream().collect(java.util.stream.Collectors.toMap(Material::id,Material::count));
+            h.assertTrue(part.cells().size()==9&&costs.equals(Map.of("minecraft:oak_door",1,"minecraft:stone",1,"minecraft:white_bed",1,
+                "minecraft:chest",2,"minecraft:sunflower",1)),"Complete fixtures remain shareable and cost their placement items");
+        } finally {
+            for(var cell:cells) level.setBlock(cell.pos(),Blocks.AIR.defaultBlockState(),18);
+            player.discard();
+        }
+        h.succeed();
+    }
+
+    @GameTest(template="empty")
+    public static void mixedCaptureRepricesClippedRecords(GameTestHelper h) {
+        var player=survival(h);
+        var level=h.getLevel();
+        var data=SwarmSavedData.get(level);
+        var origin=h.absolutePos(new BlockPos(1,2,2));
+        player.teleportTo(origin.getX()+4,origin.getY()+1,origin.getZ()+3);
+        player.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack());
+        var id=BuildSwarm.id("capture_fixture");
+        var glass=Blocks.GLASS.defaultBlockState();
+        var stone=Blocks.STONE.defaultBlockState();
+        var slab=Blocks.OAK_SLAB.defaultBlockState().setValue(SlabBlock.TYPE,SlabType.DOUBLE);
+        var source=new Definition(id,"",List.of(new Cell(BlockPos.ZERO,glass,null),new Cell(BlockPos.ZERO.east(),stone,null),
+            new Cell(BlockPos.ZERO.east(2),Blocks.GOLD_BLOCK.defaultBlockState(),null)),
+            List.of(Material.exact(new ItemStack(Items.IRON_INGOT,3))),true,false);
+        var old=StructureCatalog.ALL;
+        var catalog=new HashMap<>(old);
+        catalog.put(id,source);
+        var previous=new StructureRecord(player.getUUID(),BlueprintService.ORDINARY,
+            List.of(new Cell(origin,stone,null),new Cell(origin.east(),slab,null)));
+        var whole=new StructureRecord(player.getUUID(),id,Placement.transform(source,BlockPos.ZERO,origin.east(3),0));
+        var cut=new StructureRecord(player.getUUID(),id,Placement.transform(source,BlockPos.ZERO,origin.east(6),0));
+        var records=List.of(previous,whole,cut);
+        var loose=new Cell(origin.east(2),glass,null);
+        try {
+            StructureCatalog.ALL=catalog;
+            for(var record:records) {
+                for(var cell:record.cells) WorldSafety.place(level,cell);
+                record.complete=true;
+                record.placed=record.cells.size();
+                data.add(record);
+            }
+            WorldSafety.place(level,loose);
+            GunData.blueprint(player.getMainHandItem(),BlueprintService.capture(player,origin.east(7),origin.east()));
+            var parts=BlueprintService.read(player);
+            h.assertTrue(parts.size()==2&&parts.get(0).id().equals(id)&&parts.get(0).materials().equals(source.materials()),
+                "The full structure keeps its custom price exactly once");
+            var ordinary=parts.get(1);
+            var expected=List.of(new Cell(BlockPos.ZERO,slab,null),new Cell(BlockPos.ZERO.east(),glass,null),
+                new Cell(BlockPos.ZERO.east(5),glass,null),new Cell(BlockPos.ZERO.east(6),stone,null));
+            h.assertTrue(ordinary.id().equals(BlueprintService.ORDINARY)&&ordinary.cells().equals(expected)
+                &&ordinary.materials().equals(StructureMaterials.fromBlocks(expected)),
+                "Clipped ordinary and catalogue records merge with loose blocks at their original offsets");
+            h.assertTrue(PersonalTemplate.resolve(player,PersonalTemplate.capture(player)).equals(parts),
+                "Sharing keeps the whole recipe and the clipped blocks without double charging");
+            cut.complete=false;
+            try {
+                BlueprintService.capture(player,origin.east(6),origin.east(6));
+                h.fail("Partial selection cannot copy an unfinished record");
+            } catch(UserMessageException ex) {
+                h.assertTrue(ex.component().equals(Component.translatable("buildswarm.error.copy_unfinished")),"Unfinished record protection");
+            }
+            cut.complete=true;
+            WorldSafety.place(level,new Cell(origin.east(8),glass,null));
+            try {
+                BlueprintService.capture(player,origin.east(6),origin.east(6));
+                h.fail("A changed record must not become copyable by clipping it");
+            } catch(UserMessageException ex) {
+                h.assertTrue(ex.component().equals(Component.translatable("buildswarm.error.copy_modified")),"Modified record protection");
+            }
+        } finally {
+            StructureCatalog.ALL=old;
+            for(var record:records) {
+                data.remove(record);
+                WorldSafety.erase(level,record,false);
+            }
+            level.setBlock(loose.pos(),Blocks.AIR.defaultBlockState(),18);
+            player.discard();
+        }
+        h.succeed();
     }
     private static net.minecraft.server.level.ServerPlayer survival(GameTestHelper h) {
         var cookie=net.minecraft.server.network.CommonListenerCookie.createInitial(new com.mojang.authlib.GameProfile(UUID.randomUUID(),"swarm-test"),false);

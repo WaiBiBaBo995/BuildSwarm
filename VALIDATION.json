@@ -5,41 +5,39 @@
   "minecraft": "1.21.1",
   "minimumNeoForge": "21.1.169",
   "minimumJei": "19.19.3.224",
-  "jarSha256": "e72ddce7b15c83d2ccfa16f294af7f467b44adb11c0ecc289ff082266a451f24",
-  "legacyPackSha256": "9d6976117b4f328dbe70825224f369c408d5658a756e63204f54e27c6d96c080",
+  "java": 21,
+  "gradle": "9.2.1",
+  "jar": "buildswarm-1.0.0.jar",
+  "jarSha256": "2601081f874401a0f714ce2951c033af5c8a879dce0225622b8189663e931940",
   "checks": [
     {
       "neoForge": "21.1.169",
       "jei": null,
       "ae2": null,
-      "passed": 41,
-      "note": "All required GameTests passed in an isolated world. Optional integrations were absent. Checks include creative flight, saved state, pause and resume, mode changes, cancellation, undo and material sampling."
+      "curios": null,
+      "passed": 42,
+      "note": "Includes mixed selection, repeat capture, incomplete fixtures, material costs and protection checks."
     }
   ],
   "unitTests": [
     {
       "neoForge": "21.1.169",
       "jeiApi": "19.19.3.224",
-      "passed": 35
-    },
-    {
-      "neoForge": "21.1.262",
-      "jeiApi": "19.70.0.464",
-      "passed": 35
+      "passed": 36,
+      "skipped": 0,
+      "failed": 0
     }
   ],
   "desktopChecks": [
-    "Ran Minecraft 1.21.1 with NeoForge 21.1.169 in temporary worlds without JEI or AE2. Capture and observer harnesses are excluded from the JAR.",
-    "Inspected first-person creative construction of a 25-block platform. Two cobblestone samples overlapped in flight while the tool scanned without drones.",
-    "A 646-block creative test building dispatched three drones and reserved zero. Observed the task leave the list while the return animation continued. The largest simultaneous material count observed was four.",
-    "A survival batch of three platforms reserved one drone for 75 blocks. Checked launch, building, return and removal.",
-    "The integrated client observed another server-side test player moving while building five platforms. Checked visibility, material arrivals, individual launch and return phases. No second human client was connected."
+    "Opened the import dialog in an isolated client, checked focus and invalid input, imported a reference code, reviewed and saved it, then cancelled a second import before the response arrived.",
+    "The test supplied the clipboard text inside the test instance. It did not change the system clipboard. The test harness is excluded from the JAR.",
+    "Captured the Reflecting Pool in the build menu, blueprint preview and JEI as a rendering reference for both ports."
   ],
-  "preview": {
-    "file": "buildswarm-flight.mp4",
-    "sha256": "7a91b01ef6b3d0bb6d542efe1e4e3a082005d0aaa6caa5b08b4f29befc845b1c",
-    "note": "Silent 1280 x 720 in-game capture at 30 fps. Creative tool, creative swarm, survival batch and observer view in sequence."
-  },
+  "limitations": [
+    "No live multiplayer session with two independent clients."
+  ],
+  "legacyPackSha256": "9d6976117b4f328dbe70825224f369c408d5658a756e63204f54e27c6d96c080",
+  "previousBuild": "https://github.com/WaiBiBaBo995/BuildSwarm/blob/90d6505c07177cd743a4a03097b61273d6c2a3f4/VALIDATION.json",
   "previousValidation": {
     "mod": "buildswarm",
     "version": "1.0.0",

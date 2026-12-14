@@ -58,7 +58,7 @@ public final class BuildScreen extends Screen implements ClientLibrary.Host {
         int half=(leftWidth-4)/2;
         capture=addRenderableWidget(button(left,bodyY+22,half,18,ClientLibrary.tr("capture"),false,b->library.capture()));
         capture.setTooltip(Tooltip.create(ClientLibrary.tr("capture_hint")));
-        var pasteCode=addRenderableWidget(button(left+half+4,bodyY+22,leftWidth-half-4,18,ClientLibrary.tr("import"),false,b->library.fromClipboard()));
+        var pasteCode=addRenderableWidget(button(left+half+4,bodyY+22,leftWidth-half-4,18,ClientLibrary.tr("import"),false,b->minecraft.setScreen(new BlueprintImportScreen(this))));
         pasteCode.setTooltip(Tooltip.create(ClientLibrary.tr("import_hint")));
         int actionW=Math.clamp((previewW-72)/3,36,58),end=previewX+previewW;
         rename=addRenderableWidget(button(end-actionW*3-6,bodyY,actionW,18,ClientLibrary.tr("rename"),false,b->manage("rename")));
@@ -148,6 +148,10 @@ public final class BuildScreen extends Screen implements ClientLibrary.Host {
 
     @Override public void render(GuiGraphics g,int mx,int my,float partial) {
         if(ClientConfig.UI_BLUR.get()) renderBlurredBackground(partial);
+        renderMenu(g,mx,my,partial);
+    }
+
+    void renderMenu(GuiGraphics g,int mx,int my,float partial) {
         updateSelection();
         g.fill(0,0,width,height,0x5A070D13);
         window(g,font,x,y,w,h,title);

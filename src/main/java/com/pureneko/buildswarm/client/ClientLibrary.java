@@ -3,7 +3,6 @@ package com.pureneko.buildswarm.client;
 import com.pureneko.buildswarm.BuildSwarm;
 import com.pureneko.buildswarm.data.*;
 import com.pureneko.buildswarm.network.*;
-import com.pureneko.buildswarm.util.UserMessageException;
 import java.util.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -58,13 +57,24 @@ final class ClientLibrary {
         tag.putString("name",tr("default_name").getString());
         Network.request(tag);
     }
-    void fromClipboard() {
-        try {
-            var tag=request("import",null);
-            var text=Minecraft.getInstance().keyboardHandler.getClipboard();
-            for(var part:BlueprintShare.fragments(text,tag.getUUID("request"))) Network.request(part);
-        } catch(UserMessageException bad) { notice(bad.component(),true); }
+
+    void beginImport() {
+        // A late reply to "Save blueprint" must not replace an open import dialog.
+        pending.remove("capture");
+        message=null;
     }
+
+    void importCode(String text) {
+        var id=UUID.randomUUID();
+        var fragments=BlueprintShare.fragments(text,id);
+        pending.put("import",id);
+        message=null;
+        for(var fragment:fragments) Network.request(fragment);
+    }
+
+    // Ignore replies from a dismissed dialog, even if the player reopened it.
+    void cancelImport() { pending.remove("import"); }
+
     void export(ResourceLocation key) { Network.request(request("export",key)); }
     void commit(String action,ResourceLocation key,UUID token,String name) {
         var t=request(action,key);
@@ -152,6 +162,10 @@ final class ClientLibrary {
         var id=t.hasUUID("id")?key(t.getUUID("id")):null;
         if(t.contains("error")) {
             var reason=Component.Serializer.fromJson(t.getString("error"),mc.level.registryAccess());
+            if(action.equals("import")&&screen instanceof BlueprintImportScreen dialog) {
+                dialog.retry(reason);
+                return;
+            }
             if(action.equals("view")) viewFailure=reason;
             if(screen instanceof LibraryEditScreen editor) editor.retry();
             notice(reason,true);
@@ -168,7 +182,8 @@ final class ClientLibrary {
             }
             case "capture","import" -> {
                 message=null;
-                mc.setScreen(new LibraryEditScreen(screen,this,"save",null,t.getUUID("token"),t.getString("name"),readParts(t)));
+                var parent=screen instanceof BlueprintImportScreen dialog?dialog.parent:screen;
+                mc.setScreen(new LibraryEditScreen(parent,this,"save",null,t.getUUID("token"),t.getString("name"),readParts(t)));
             }
             case "export" -> {
                 // Only a response to this screen's explicit export click may write the clipboard.

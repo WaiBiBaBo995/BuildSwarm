@@ -112,16 +112,19 @@ and after logging back in. Only you see your entries. Project, rename, or delete
 from the menu. Deleting an entry leaves existing builds in the world.
 
 **Share a design.** Select an entry and click **Export**. Send the entire `BuildSwarm:1:`
-code. The recipient copies it, clicks **Import** in the construction menu, reviews the model
-and material list, then saves it. The receiving world checks the blocks and referenced
-templates and recalculates the cost. Importing leaves the blueprint on the Ray untouched.
+code. In the construction menu, click **Import** and type the code or paste it using
+**Ctrl + V** or **Paste**. Press **Enter** or click **Import** to review the model and
+materials before saving. Press **Esc** to cancel. An invalid code stays in the field for editing.
+The receiving world checks the blocks and referenced templates and recalculates the cost.
+Importing leaves the blueprint on the Ray untouched.
 
 <details>
 <summary>What gets copied, what can fail, and library limits</summary>
 
-- Include the whole catalog structure. A partial selection skips it. Ordinary blocks use
-  their item costs. Include both halves of a door or bed. Air, loose fluids, and entities
-  are skipped. Copying the entire Reflecting Pool keeps its built-in water sources.
+- A fully selected catalog structure keeps its recipe. When you select only part of one,
+  the blocks inside the selection count toward the ordinary block materials.
+  A clipped door, bed, double plant or double chest is skipped. The other blocks still count.
+  Air, loose fluids and entities are skipped. Copying the entire Reflecting Pool keeps its water sources.
 - In a mixed blueprint, each catalog structure can still be dismantled separately.
   Ordinary blocks captured together form one additional structure.
 - Personal designs and share codes omit block entity NBT, including container contents,
