@@ -19,6 +19,7 @@ import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.*;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.lighting.LevelLightEngine;
@@ -30,6 +31,7 @@ final class PreviewBlocks implements BlockAndTintGetter {
     private final Minecraft mc=Minecraft.getInstance();
     private final ModelBlockRenderer renderer=new ModelBlockRenderer(false,false,mc.getBlockColors());
     private final BlockModelRenderState blockModel=new BlockModelRenderState();
+    private FluidStateModelSet fluidModels;
     private FluidRenderer fluidRenderer;
     private final List<Cell> cells;
     private final boolean inWorld;
@@ -47,29 +49,38 @@ final class PreviewBlocks implements BlockAndTintGetter {
             for(var c:cells) states.put(c.pos(),c.state());
         }
         var pose=poses.last();
-        var model=mc.getModelManager().getBlockStateModelSet().get(state);
-        var vertices=buffers.getBuffer(RenderTypes.translucentMovingBlock());
-        renderer.tesselateBlock((x,y,z,quad,attributes)->{
-            attributes.setLightCoords(LightCoordsUtil.FULL_BRIGHT);
-            if(x==0&&y==0&&z==0) vertices.putBakedQuad(pose,quad,attributes);
-            else {
-                poses.pushPose();
-                poses.translate(x,y,z);
-                vertices.putBakedQuad(poses.last(),quad,attributes);
-                poses.popPose();
-            }
-        },0,0,0,this,cell.pos(),state,model,state.getSeed(cell.pos()));
+        if(state.getRenderShape()==RenderShape.MODEL) {
+            var model=mc.getModelManager().getBlockStateModelSet().get(state);
+            var vertices=buffers.getBuffer(RenderTypes.translucentMovingBlock());
+            renderer.tesselateBlock((x,y,z,quad,attributes)->{
+                attributes.setLightCoords(LightCoordsUtil.FULL_BRIGHT);
+                if(x==0&&y==0&&z==0) vertices.putBakedQuad(pose,quad,attributes);
+                else {
+                    poses.pushPose();
+                    poses.translate(x,y,z);
+                    vertices.putBakedQuad(poses.last(),quad,attributes);
+                    poses.popPose();
+                }
+            },0,0,0,this,cell.pos(),state,model,state.getSeed(cell.pos()));
+        }
         // A chest or bed has a separate model. Keep its own atlas and the preview tint.
         if(state.hasBlockEntity()) {
             mc.getBlockModelResolver().update(blockModel,state,DisplayRenderer.BLOCK_DISPLAY_CONTEXT);
             if(!blockModel.isEmpty()) blockModel.submit(poses,new SpecialModels(buffers),LightCoordsUtil.FULL_BRIGHT,OverlayTexture.NO_OVERLAY,0);
         }
-        if(state.getFluidState().isEmpty()) return;
+        var fluid=state.getFluidState();
+        if(fluid.isEmpty()) return;
+        // ScenePreview can survive resource reloads. Old fluid sprites may point at unrelated atlas tiles.
+        var currentModels=mc.getModelManager().getFluidStateModelSet();
+        if(fluidModels!=currentModels) {
+            fluidModels=currentModels;
+            fluidRenderer=new FluidRenderer(fluidModels);
+        }
         var fluidVertices=buffers.getBuffer(RenderTypes.translucentMovingBlock());
         var pos=cell.pos();
         var sink=new VertexConsumerWrapper(fluidVertices) {
             @Override public VertexConsumer addVertex(float x,float y,float z) {
-                // LiquidBlockRenderer emits coordinates relative to the chunk section, not the block.
+                // FluidRenderer emits section-local positions. The pose already includes the block position.
                 parent.addVertex(pose.pose(),x-(pos.getX()&15),y-(pos.getY()&15),z-(pos.getZ()&15));
                 return this;
             }
@@ -78,8 +89,11 @@ final class PreviewBlocks implements BlockAndTintGetter {
                 return this;
             }
         };
-        if(fluidRenderer==null) fluidRenderer=new FluidRenderer(mc.getModelManager().getFluidStateModelSet());
-        fluidRenderer.tesselate(this,pos,layer->sink,state,state.getFluidState());
+        FluidRenderer.Output output=layer->sink;
+        var custom=fluidModels.get(fluid).customRenderer();
+        if(custom==null||!custom.renderFluid(fluidRenderer,fluid,this,pos,output,state)) {
+            fluidRenderer.tesselate(this,pos,output,state,fluid);
+        }
     }
 
     // Standard quads were tessellated above. Only consume additional models and model parts here.

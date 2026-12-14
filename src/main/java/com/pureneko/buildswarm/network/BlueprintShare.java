@@ -11,6 +11,7 @@ public record BlueprintShare(String name, CompoundTag template) {
     public static final int MAX_NAME=48;
     private static final String PREFIX="BuildSwarm:1:";
     private static final int LIMIT=1024*1024, CHUNK=30*1024;
+    public static final int MAX_TEXT_LENGTH=PREFIX.length()+4*((LIMIT+2)/3)+128;
 
     public static String cleanName(String text) {
         String name=text.strip();
@@ -49,7 +50,7 @@ public record BlueprintShare(String name, CompoundTag template) {
     }
 
     public static List<CompoundTag> fragments(String clipboard,UUID request) {
-        if(clipboard.length()>PREFIX.length()+4*((LIMIT+2)/3)+128) throw new UserMessageException("error.blueprint_size");
+        if(clipboard.length()>MAX_TEXT_LENGTH) throw new UserMessageException("error.blueprint_size");
         String text=clipboard.strip();
         if(!text.startsWith(PREFIX)) throw invalid();
         byte[] data;
