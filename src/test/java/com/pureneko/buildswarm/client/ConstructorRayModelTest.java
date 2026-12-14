@@ -21,6 +21,15 @@ class ConstructorRayModelTest {
         }
     }
 
+    @Test void scanShaderBlendsItsTranslucentFanAndLens() throws IOException {
+        var shader = JsonParser.parseString(text("shaders/core/scan_beam.json")).getAsJsonObject();
+        var blend = shader.getAsJsonObject("blend");
+        assertNotNull(blend, "1.20.1 defaults to opaque rendering without an explicit blend state");
+        assertEquals("add", blend.get("func").getAsString());
+        assertEquals("srcalpha", blend.get("srcrgb").getAsString());
+        assertEquals("1-srcalpha", blend.get("dstrgb").getAsString());
+    }
+
     @Test void demolitionOverrideKeepsTheBuildPoseAndBody() throws IOException {
         var base = BlockModel.fromString(text("models/item/constructor_ray.json"));
         var override = base.getOverrides().stream()

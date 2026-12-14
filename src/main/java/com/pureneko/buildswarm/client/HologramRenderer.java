@@ -1,5 +1,6 @@
 package com.pureneko.buildswarm.client;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.*;
 import static com.pureneko.buildswarm.client.SwarmRenderTypes.*;
 import com.mojang.math.Axis;
@@ -89,7 +90,9 @@ public final class HologramRenderer {
         buffers.endBatch(RenderType.translucent()); buffers.endBatch(RenderType.lines());
     }
     private static void demolitionHighlights(RenderLevelStageEvent event) {
-        var pose=event.getPoseStack();
+        // Forge 1.20.1 passes the projection stack at AFTER_LEVEL. Restore only the
+        // camera rotation here. The overlay shader applies projection during the draw.
+        var pose=RenderTransforms.worldPose(RenderSystem.getInverseViewRotationMatrix());
         var camera=event.getCamera().getPosition();
         var buffers=Minecraft.getInstance().renderBuffers().bufferSource();
         var hovered=ClientState.hoveredStructure();

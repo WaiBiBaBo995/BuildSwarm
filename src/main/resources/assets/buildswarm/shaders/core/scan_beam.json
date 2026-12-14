@@ -1,4 +1,5 @@
 {
+  "blend": {"func": "add", "srcrgb": "srcalpha", "dstrgb": "1-srcalpha"},
   "vertex": "buildswarm:scan_beam",
   "fragment": "buildswarm:scan_beam",
   "attributes": ["Position", "UV0", "Color"],

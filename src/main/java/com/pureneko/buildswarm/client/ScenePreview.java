@@ -39,7 +39,8 @@ public final class ScenePreview {
         double cp=Math.abs(Math.cos(Math.toRadians(pitch))),sp=Math.abs(Math.sin(Math.toRadians(pitch)));
         double projectedWidth=sx*cy+sz*syaw,projectedHeight=sy*cp+(sx*syaw+sz*cy)*sp;
         float scale=(float)(Math.min(width/projectedWidth,height/projectedHeight)*0.87)*zoom;
-        pose.scale(scale,-scale,scale); pose.mulPose(Axis.XP.rotationDegrees(pitch)); pose.mulPose(Axis.YP.rotationDegrees(yaw));
+        RenderTransforms.previewScale(pose,scale);
+        pose.mulPose(Axis.XP.rotationDegrees(pitch)); pose.mulPose(Axis.YP.rotationDegrees(yaw));
         pose.translate(-anchor.getX()-min.getX()-sx/2,-anchor.getY()-min.getY()-sy/2,-anchor.getZ()-min.getZ()-sz/2);
         int n=0;
         parts: for(int i=0;i<cached.size();i++) {

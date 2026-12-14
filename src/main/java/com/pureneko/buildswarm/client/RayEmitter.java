@@ -12,15 +12,14 @@ import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
-import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 /** Project the center of the emitter panel into the same space as the construction targets. */
 final class RayEmitter {
-    private static final Map<UUID,Vec3> world=new HashMap<>();
+    private static final Map<UUID,Vector3f> view=new HashMap<>();
     private static Vector3f hand;
 
-    static void clear() { world.clear(); hand=null; }
+    static void clear() { view.clear(); hand=null; }
 
     static void capture(Player player,ItemStack stack,ItemDisplayContext context,boolean left,PoseStack pose) {
         var mc=Minecraft.getInstance();
@@ -36,7 +35,8 @@ final class RayEmitter {
             RenderSystem.getModelViewMatrix().transformPosition(point);
             if(point.z<-0.05f) hand=RenderSystem.getProjectionMatrix().transformProject(point);
         } else {
-            world.put(player.getUUID(),mc.gameRenderer.getMainCamera().getPosition().add(point.x,point.y,point.z));
+            // Entity poses in 1.20.1 already contain the camera rotation.
+            view.put(player.getUUID(),point);
         }
     }
 
@@ -46,12 +46,11 @@ final class RayEmitter {
         if(camera.getEntity()==player&&!camera.isDetached()) {
             // The first scan frame can precede the first hand render.
             var p=hand==null?new Vector3f(0.46f*side,-0.296f,-1.127f):new Vector3f(hand);
-            if(hand!=null) new Matrix4f(event.getProjectionMatrix()).invert().transformProject(p);
-            p.rotate(camera.rotation());
-            return camera.getPosition().add(p.x,p.y,p.z);
+            if(hand!=null) RenderTransforms.unprojectHand(p,event.getProjectionMatrix());
+            return RenderTransforms.worldPoint(p,camera.getPosition(),RenderSystem.getInverseViewRotationMatrix());
         }
-        var captured=world.get(player.getUUID());
-        if(captured!=null) return captured;
+        var captured=view.get(player.getUUID());
+        if(captured!=null) return RenderTransforms.worldPoint(captured,camera.getPosition(),RenderSystem.getInverseViewRotationMatrix());
         // A culled player may still be projecting onto a visible target.
         float partial=event.getPartialTick();
         var forward=player.getViewVector(partial);

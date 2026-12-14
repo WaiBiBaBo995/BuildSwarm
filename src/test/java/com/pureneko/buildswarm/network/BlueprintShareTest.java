@@ -39,6 +39,14 @@ class BlueprintShareTest {
         assertThrows(UserMessageException.class,()->upload.accept(parts.get(0),205));
     }
 
+    @Test void importFieldFitsTheLargestShareAndRejectsOverflow() {
+        String code=BlueprintShare.text(new byte[1_048_576]);
+        assertTrue(code.length()<=BlueprintShare.MAX_TEXT_LENGTH);
+        assertEquals(35,BlueprintShare.fragments(code,UUID.randomUUID()).size());
+        String oversized=code+" ".repeat(BlueprintShare.MAX_TEXT_LENGTH-code.length()+1);
+        assertThrows(UserMessageException.class,()->BlueprintShare.fragments(oversized,UUID.randomUUID()));
+    }
+
     @Test void badClipboardAndNamesFail() {
         for(String text:List.of("","abc","BuildSwarm:2:eA==","BuildSwarm:1:%%%","BuildSwarm:1:"))
             assertThrows(UserMessageException.class,()->BlueprintShare.fragments(text,UUID.randomUUID()));

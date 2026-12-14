@@ -88,24 +88,20 @@ public final class BlueprintService {
         var min=new BlockPos(Math.min(first.getX(),second.getX()),Math.min(first.getY(),second.getY()),Math.min(first.getZ(),second.getZ()));
         var max=new BlockPos(Math.max(first.getX(),second.getX()),Math.max(first.getY(),second.getY()),Math.max(first.getZ(),second.getZ()));
         if(max.getX()-min.getX()+1>Config.MAX_AXIS.get() || max.getY()-min.getY()+1>Config.MAX_AXIS.get() || max.getZ()-min.getZ()+1>Config.MAX_AXIS.get()) throw new UserMessageException("error.selection_size");
-        var level=p.serverLevel(); var data=SwarmSavedData.get(level); var parts=new ListTag(); Set<UUID> included=new HashSet<>();
-        List<Cell> ordinary=new ArrayList<>(); Set<UUID> checkedHidden=new HashSet<>(); int total=0;
+        var level=p.serverLevel(); var data=SwarmSavedData.get(level); var parts=new ListTag();
+        List<Cell> ordinary=new ArrayList<>(); Set<UUID> checked=new HashSet<>(); int total=0;
         for(var cursor:BlockPos.betweenClosed(min,max)) {
             var pos=cursor.immutable(); if(!level.hasChunkAt(pos)) throw new UserMessageException("error.copy_unloaded");
             if(!WorldSafety.breakAllowed(p,level,pos)) throw new UserMessageException("error.copy_denied", pos.toShortString());
             var record=data.at(pos);
-            boolean hidden=record!=null&&StructureCatalog.hidden(record.source);
-            if(hidden&&checkedHidden.add(record.id)) {
+            boolean firstCell=record!=null&&checked.add(record.id);
+            if(firstCell) {
                 if(!record.complete) throw new UserMessageException("error.copy_unfinished");
                 if(!WorldSafety.intact(level,record,false)) throw new UserMessageException("error.copy_modified");
             }
-            if(record!=null&&!hidden) {
-                if(included.contains(record.id)) continue;
-                if(!record.complete) throw new UserMessageException("error.copy_unfinished");
-                boolean contains=record.cells.stream().allMatch(c->inside(c.pos(),min,max));
-                if(!contains) continue;
-                if(!WorldSafety.intact(level,record,false)) throw new UserMessageException("error.copy_modified");
-                included.add(record.id);
+            // Only a whole, visible record carries its own recipe and refund boundary.
+            if(copyWhole(record,min,max)) {
+                if(!firstCell) continue;
                 List<Cell> cells=new ArrayList<>(); for(var c:record.cells) { var be=level.getBlockEntity(c.pos()); cells.add(new Cell(c.pos().subtract(min),dry(c.state()),be==null?null:WorldSafety.sanitize(be.saveWithFullMetadata(),false))); }
                 List<Material> materials;
                 if(record.source.equals(ORDINARY)) materials=ordinaryMaterials(cells);
@@ -113,13 +109,10 @@ public final class BlueprintService {
                 parts.add(new Definition(record.source,"blueprint",cells,materials,true,false).save(level.registryAccess())); total+=cells.size();
             } else {
                 var state=level.getBlockState(pos); if(state.isAir() || state.getBlock() instanceof LiquidBlock) continue;
-                if(hidden&&!ordinarySupported(state)) continue;
+                if(record!=null&&StructureCatalog.hidden(record.source)&&!ordinarySupported(state)) continue;
                 if(WorldSafety.special(state)) throw new UserMessageException("error.copy_special", pos.toShortString());
                 var item=state.getBlock().asItem(); if(item==Items.AIR&&!(state.getBlock() instanceof FlowerPotBlock)) throw new UserMessageException("error.block_no_item", pos.toShortString());
-                BlockPos partner=null;
-                if(state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)) partner=state.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF)==DoubleBlockHalf.UPPER?pos.below():pos.above();
-                if(state.hasProperty(BedBlock.PART)) partner=pos.relative(state.getValue(BedBlock.PART)==BedPart.FOOT?state.getValue(BedBlock.FACING):state.getValue(BedBlock.FACING).getOpposite());
-                if(partner!=null&&(!inside(partner,min,max)||level.getBlockState(partner).getBlock()!=state.getBlock())) throw new UserMessageException("error.incomplete_fixture", pos.toShortString());
+                if(!completeFixture(level,data,pos,state,min,max)) continue;
                 var be=level.getBlockEntity(pos); ordinary.add(new Cell(pos.subtract(min),dry(state),be==null?null:WorldSafety.sanitize(be.saveWithFullMetadata(),false))); total++;
             }
             if(total>Config.MAX_BLOCKS.get()) throw new UserMessageException("error.copy_block_count");
@@ -128,6 +121,35 @@ public final class BlueprintService {
         if(parts.isEmpty()) throw new UserMessageException("error.copy_empty");
         var result=new CompoundTag(); result.put("Parts",parts); result.putInt("Blocks",total); return result;
     }
+    // Record bounds are the union of unit block boxes, so their upper edges are exclusive.
+    private static boolean copyWhole(StructureRecord record,BlockPos min,BlockPos max) {
+        if(record==null||StructureCatalog.hidden(record.source)) return false;
+        var box=record.bounds;
+        return box.minX>=min.getX()&&box.minY>=min.getY()&&box.minZ>=min.getZ()
+            &&box.maxX<=max.getX()+1&&box.maxY<=max.getY()+1&&box.maxZ<=max.getZ()+1;
+    }
+
+    private static boolean completeFixture(ServerLevel level,SwarmSavedData data,BlockPos pos,BlockState state,BlockPos min,BlockPos max) {
+        BlockPos partner;
+        BlockState expected;
+        if(state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)) {
+            boolean upper=state.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF)==DoubleBlockHalf.UPPER;
+            partner=upper?pos.below():pos.above();
+            expected=state.setValue(BlockStateProperties.DOUBLE_BLOCK_HALF,upper?DoubleBlockHalf.LOWER:DoubleBlockHalf.UPPER);
+        } else if(state.hasProperty(BedBlock.PART)) {
+            boolean head=state.getValue(BedBlock.PART)==BedPart.HEAD;
+            var facing=state.getValue(BedBlock.FACING);
+            partner=pos.relative(head?facing.getOpposite():facing);
+            expected=state.setValue(BedBlock.PART,head?BedPart.FOOT:BedPart.HEAD);
+        } else if(state.getBlock() instanceof ChestBlock&&state.getValue(ChestBlock.TYPE)!=ChestType.SINGLE) {
+            partner=pos.relative(ChestBlock.getConnectedDirection(state));
+            expected=state.setValue(ChestBlock.TYPE,state.getValue(ChestBlock.TYPE).getOpposite());
+        } else return true;
+        // Both halves must land in the same ordinary part, including after a library round trip.
+        return inside(partner,min,max)&&level.hasChunkAt(partner)&&!copyWhole(data.at(partner),min,max)
+            &&dry(level.getBlockState(partner)).equals(dry(expected));
+    }
+
     private static List<Material> ordinaryMaterials(List<Cell> cells) {
         try {
             return StructureMaterials.fromBlocks(cells);
