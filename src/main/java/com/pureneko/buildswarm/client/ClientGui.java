@@ -1,5 +1,6 @@
 package com.pureneko.buildswarm.client;
 
+import com.pureneko.buildswarm.util.TagIO;
 import com.pureneko.buildswarm.*;
 import com.pureneko.buildswarm.client.ControlHints.Hint;
 import com.pureneko.buildswarm.item.GunData;
@@ -9,11 +10,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.client.*;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.*;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.api.distmarker.Dist;
@@ -27,8 +28,8 @@ import static com.pureneko.buildswarm.client.SwarmUi.*;
 
 @EventBusSubscriber(modid=BuildSwarm.ID,value=Dist.CLIENT)
 public final class ClientGui {
-    private static final ResourceLocation SLOT_TEXTURE=ResourceLocation.withDefaultNamespace("textures/gui/container/generic_54.png");
-    private static final ResourceLocation SLOT_BACKGROUND=ResourceLocation.withDefaultNamespace("popup/background");
+    private static final Identifier SLOT_TEXTURE=Identifier.withDefaultNamespace("textures/gui/container/generic_54.png");
+    private static final Identifier SLOT_BACKGROUND=Identifier.withDefaultNamespace("popup/background");
     private static final int SLOT_PITCH=20,SLOT_SIZE=18,PADDING=2;
     private static final Map<Integer,Screen> capturedClicks=new HashMap<>();
     private static Slot expanded;
@@ -122,7 +123,7 @@ public final class ClientGui {
         return ClientInput.holding()&&!mc.options.hideGui&&mc.screen==null&&!mc.gui.getDebugOverlay().showDebugScreen();
     }
 
-    private static void demolitionProgress(GuiGraphics g) {
+    private static void demolitionProgress(GuiGraphicsExtractor g) {
         var mc=Minecraft.getInstance();
         double betweenPackets=Math.min(2,(System.nanoTime()-ClientState.progressReceived)/50_000_000.0);
         float fraction=Math.max(ClientState.displayedProgress,(float)Math.min(0.99,(ClientState.progress+betweenPackets)/ClientState.total));
@@ -135,14 +136,14 @@ public final class ClientGui {
         int w=Math.min(g.guiWidth()-16,Math.max(144,mc.font.width(text)+8)),x=center-w/2;
         statusWidth=w+6;
         g.fill(x-3,y-3,x+w+3,y+17,0xB010151B);
-        g.drawCenteredString(mc.font,text,center,y,TEXT);
+        g.centeredText(mc.font,text,center,y,TEXT);
         g.fill(x,y+11,x+w,y+15,LINE);
         g.fill(x,y+11,x+Math.round(w*fraction),y+15,RED);
         // Reserve space for the item name and action bar. Creative moves the name 14px down.
         mc.gui.leftHeight=mc.gui.rightHeight=base+26+(mc.gameMode.canHurtPlayer()?0:14);
     }
 
-    static void status(GuiGraphics g,DeltaTracker delta) {
+    static void status(GuiGraphicsExtractor g,DeltaTracker delta) {
         var mc=Minecraft.getInstance();
         if(!visible(mc)) return;
         if(ClientState.mode==ClientState.Mode.DEMOLISH&&ClientState.demolitionCount>0&&ClientState.total>0) {
@@ -169,22 +170,22 @@ public final class ClientGui {
         float scale=Math.min(1,(g.guiWidth()-16f)/width);
         statusWidth=Math.round(width*scale);
         var pose=g.pose();
-        pose.pushPose();
-        pose.translate(Math.round((g.guiWidth()-width*scale)/2),g.guiHeight()-base,0);
-        pose.scale(scale,scale,1);
-        g.drawString(mc.font,title,0,0,ClientState.mode==ClientState.Mode.DEMOLISH?RED:CYAN);
-        if(!detail.isEmpty()) g.drawString(mc.font,detail,mc.font.width(title)+8,0,0xFFFFFFFF);
-        pose.popPose();
+        pose.pushMatrix();
+        pose.translate(Math.round((g.guiWidth()-width*scale)/2),g.guiHeight()-base);
+        pose.scale(scale,scale);
+        g.text(mc.font,title,0,0,ClientState.mode==ClientState.Mode.DEMOLISH?RED:CYAN);
+        if(!detail.isEmpty()) g.text(mc.font,detail,mc.font.width(title)+8,0,0xFFFFFFFF);
+        pose.popMatrix();
         // Reserve a row before vanilla draws the selected item name and action-bar message.
         mc.gui.leftHeight=mc.gui.rightHeight=base+12+(mc.gameMode.canHurtPlayer()?0:14);
     }
 
-    public static void render(GuiGraphics g,DeltaTracker delta) {
+    public static void render(GuiGraphicsExtractor g,DeltaTracker delta) {
         var mc=Minecraft.getInstance();
         if(!visible(mc)) return;
         boolean projecting=ClientState.mode==ClientState.Mode.BUILD&&!ClientState.parts().isEmpty();
         var context=new Context(ClientState.mode,projecting,ClientState.locked!=null,ClientState.batch,
-            ClientState.batchStart!=null,mc.player.getInventory().selected);
+            ClientState.batchStart!=null,mc.player.getInventory().getSelectedSlot());
         long now=System.nanoTime();
         if(!context.equals(lastContext)) {
             lastContext=context;
@@ -196,33 +197,33 @@ public final class ClientGui {
     @SubscribeEvent public static void inventory(ScreenEvent.Render.Post event) {
         if(!(event.getScreen() instanceof AbstractContainerScreen<?> screen)) return;
         if(!overPopup(screen,event.getMouseX(),event.getMouseY())) {
-            var hovered=screen.getSlotUnderMouse();
+            var hovered=screen.getHoveredSlot();
             if(hovered==null||!hovered.getItem().is(BuildSwarm.RAY)) { expanded=null; return; }
             expanded=hovered; expandedScreen=screen; int slots=visibleSlots(hovered);
             slotWidth=(Math.min(8,slots)-1)*SLOT_PITCH+SLOT_SIZE;
             slotHeight=((slots-1)/8)*SLOT_PITCH+SLOT_SIZE;
-            slotX=Math.max(PADDING,Math.min(screen.width-slotWidth-PADDING,screen.getGuiLeft()+hovered.x-1));
-            slotY=Math.max(PADDING,screen.getGuiTop()+hovered.y-1-slotHeight-2);
+            slotX=Math.max(PADDING,Math.min(screen.width-slotWidth-PADDING,screen.getLeftPos()+hovered.x-1));
+            slotY=Math.max(PADDING,screen.getTopPos()+hovered.y-1-slotHeight-2);
         }
-        var g=event.getGuiGraphics(); g.pose().pushPose(); g.pose().translate(0,0,450);
-        g.blitSprite(SLOT_BACKGROUND,slotX-PADDING,slotY-PADDING,slotWidth+2*PADDING,slotHeight+2*PADDING);
+        var g=event.getGuiGraphics(); g.pose().pushMatrix(); g.nextStratum();
+        g.blitSprite(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED,SLOT_BACKGROUND,slotX-PADDING,slotY-PADDING,slotWidth+2*PADDING,slotHeight+2*PADDING);
         int[] drones=GunData.droneSlots(expanded.getItem());
         for(int i=0;i<visibleSlots(expanded);i++) {
             int x=slotX+i%8*SLOT_PITCH,y=slotY+i/8*SLOT_PITCH;
-            g.blit(SLOT_TEXTURE,x,y,7,17,SLOT_SIZE,SLOT_SIZE);
+            g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED,SLOT_TEXTURE,x,y,7,17,SLOT_SIZE,SLOT_SIZE,256,256);
             if(event.getMouseX()>=x&&event.getMouseX()<x+18&&event.getMouseY()>=y&&event.getMouseY()<y+18) g.fill(x+1,y+1,x+17,y+17,0x60FFFFFF);
-            int amount=drones[i]; if(amount>0) { var stack=new ItemStack(BuildSwarm.DRONE.get(),amount); g.renderItem(stack,x+1,y+1); g.renderItemDecorations(Minecraft.getInstance().font,stack,x+1,y+1); }
+            int amount=drones[i]; if(amount>0) { var stack=new ItemStack(BuildSwarm.DRONE.get(),amount); g.item(stack,x+1,y+1); g.itemDecorations(Minecraft.getInstance().font,stack,x+1,y+1); }
         }
         var carried=screen.getMenu().getCarried();
         int mouseX=event.getMouseX(),mouseY=event.getMouseY();
         if(!carried.isEmpty()&&mouseX+8>slotX-PADDING&&mouseX-8<slotX+slotWidth+PADDING
                 &&mouseY+8>slotY-PADDING&&mouseY-8<slotY+slotHeight+PADDING) {
             // The panel renders above the container, so raise a carried item above the panel too.
-            g.pose().translate(0,0,200);
-            g.renderItem(carried,mouseX-8,mouseY-8);
-            g.renderItemDecorations(Minecraft.getInstance().font,carried,mouseX-8,mouseY-8);
+            g.nextStratum();
+            g.item(carried,mouseX-8,mouseY-8);
+            g.itemDecorations(Minecraft.getInstance().font,carried,mouseX-8,mouseY-8);
         }
-        g.pose().popPose();
+        g.pose().popMatrix();
     }
     private static int visibleSlots(Slot slot) {
         int[] amounts=GunData.droneSlots(slot.getItem());
@@ -249,7 +250,7 @@ public final class ClientGui {
         if(!(event.getScreen() instanceof AbstractContainerScreen<?> screen)||p==null) return;
         var cursor=screen.getMenu().getCarried();
         boolean popup=overPopup(screen,event.getMouseX(),event.getMouseY());
-        var slot=popup?expanded:screen.getSlotUnderMouse();
+        var slot=popup?expanded:screen.getHoveredSlot();
         if(!popup&&(button!=GLFW.GLFW_MOUSE_BUTTON_LEFT||!cursor.is(BuildSwarm.DRONE)||slot==null||!slot.getItem().is(BuildSwarm.RAY))) return;
 
         // Vanilla handles release and dragging separately, even when the press was canceled.
@@ -259,11 +260,11 @@ public final class ClientGui {
         if(popup&&(droneSlot<0||(button!=GLFW.GLFW_MOUSE_BUTTON_LEFT&&button!=GLFW.GLFW_MOUSE_BUTTON_RIGHT)
             ||(!cursor.isEmpty()&&!cursor.is(BuildSwarm.DRONE)))) return;
 
-        var out=Network.message("drone_click"); out.putInt("menu",p.containerMenu.containerId); out.putInt("slot",slot.index); out.putInt("button",button); out.putBoolean("shift",Screen.hasShiftDown());
+        var out=Network.message("drone_click"); out.putInt("menu",p.containerMenu.containerId); out.putInt("slot",slot.index); out.putInt("button",button); out.putBoolean("shift",Minecraft.getInstance().hasShiftDown());
         out.putInt("droneSlot",droneSlot);
         if(screen instanceof CreativeModeInventoryScreen) {
             int index=-1; for(int i=0;i<p.getInventory().getContainerSize();i++) if(p.getInventory().getItem(i)==slot.getItem()) { index=i; break; }
-            if(index<0) return; out.putInt("inventorySlot",index); if(!cursor.isEmpty()) out.put("creativeCursor",cursor.save(p.registryAccess()));
+            if(index<0) return; out.putInt("inventorySlot",index); if(!cursor.isEmpty()) out.put("creativeCursor",TagIO.save(cursor,p.registryAccess()));
         }
         Network.request(out);
     }

@@ -23,7 +23,7 @@ public final class ServerEvents {
         if(data.structures.values().stream().anyMatch(r->r.bounds.distanceToSqr(event.getEntity().position())<=16)) event.setCanGrief(false);
     }
     @SubscribeEvent public static void copyPreferences(PlayerEvent.Clone event) {
-        if(event.getOriginal().getPersistentData().getBoolean(ServerActions.AE_MATERIALS)) {
+        if(event.getOriginal().getPersistentData().getBooleanOr(ServerActions.AE_MATERIALS, false)) {
             event.getEntity().getPersistentData().putBoolean(ServerActions.AE_MATERIALS,true);
         }
     }
@@ -37,12 +37,13 @@ public final class ServerEvents {
         if(e.getPlayer()!=null) ServerActions.syncCatalog(e.getPlayer());
         else for(var p:e.getPlayerList().getPlayers()) ServerActions.syncCatalog(p);
     }
-    @SubscribeEvent(priority=EventPriority.LOWEST) public static void broken(BlockEvent.BreakEvent event) {
+    @SubscribeEvent(priority=EventPriority.LOWEST) public static void broken(net.neoforged.neoforge.event.level.block.BreakBlockEvent event) {
         if(WorldSafety.internal||event.isCanceled()||!(event.getLevel() instanceof ServerLevel level)) return;
         var data=SwarmSavedData.get(level); var r=data.at(event.getPos()); if(r==null) return;
-        if(!r.complete||Config.BREAK_POLICY.get()==Config.BreakPolicy.PROTECTED) { event.setCanceled(true); return; }
+        if(!r.complete||Config.BREAK_POLICY.get()==Config.BreakPolicy.PROTECTED) { event.setNotifyClient(true); event.setCanceled(true); return; }
         if(Config.BREAK_POLICY.get()==Config.BreakPolicy.WHOLE_REFUND) {
-            if(Config.OWNER_ONLY.get()&&!r.owner.equals(event.getPlayer().getUUID())&&!event.getPlayer().hasPermissions(2)) { event.setCanceled(true); return; }
+            event.setNotifyClient(true);
+            if(Config.OWNER_ONLY.get()&&!r.owner.equals(event.getPlayer().getUUID())&&!event.getPlayer().permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) { event.setCanceled(true); return; }
             event.setCanceled(true); ServerActions.dismantle(level,r,event.getPlayer() instanceof ServerPlayer p?p:null);
         } else { data.remove(r); }
     }

@@ -1,6 +1,6 @@
 package com.pureneko.buildswarm.client;
 
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 
@@ -21,7 +21,7 @@ final class EditorIcon extends Button {
         setTooltip(Tooltip.create(getMessage()));
     }
 
-    @Override protected void renderWidget(GuiGraphics g,int mx,int my,float partial) {
+    @Override protected void extractContents(GuiGraphicsExtractor g,int mx,int my,float partial) {
         int x=getX(),y=getY();
         boolean highlight=active&&isHoveredOrFocused();
         SwarmUi.face(g,x,y,20,20,false,active,highlight);

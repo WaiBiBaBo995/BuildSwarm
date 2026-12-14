@@ -4,18 +4,18 @@ plugins {
 }
 version = mod_version
 group = 'com.pureneko.buildswarm'
-base { archivesName = 'buildswarm' }
-java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+base { archivesName = 'buildswarm-26.1.2-neoforge' }
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 repositories {
-    maven { url = 'https://maven.blamejared.com' }
-    maven {
-        url = 'https://api.modrinth.com/maven'
-        content { includeGroup 'maven.modrinth' }
+    mavenCentral()
+    exclusiveContent {
+        forRepository { maven { url = 'https://api.modrinth.com/maven' } }
+        filter { includeGroup 'maven.modrinth' }
     }
 }
-def neoVersion = providers.gradleProperty('neoVersion').getOrElse('21.1.169')
-def jeiVersion = providers.gradleProperty('jeiVersion').getOrElse('19.19.3.224')
-def ae2Version = '19.2.20'
+def neoVersion = providers.gradleProperty('neoVersion').getOrElse('26.1.2.130')
+def jeiVersion = providers.gradleProperty('jeiVersion').getOrElse('dptdI3yM')
+def ae2Version = 'mpyl4AMr'
 configurations { runtimeClasspath.extendsFrom localRuntime }
 neoForge {
     version = neoVersion
@@ -26,20 +26,23 @@ neoForge {
             if (project.hasProperty('smokeWorld')) programArguments.addAll('--quickPlaySingleplayer', project.property('smokeWorld').toString())
         }
         server { server(); gameDirectory = project.file('run-server'); programArgument '--nogui' }
-        gameTestServer { type = 'gameTestServer'; gameDirectory = project.file('run-gametest'); systemProperty 'neoforge.enabledGameTestNamespaces', 'buildswarm' }
+        gameTestServer { type = 'gameTestServer'; programArguments.addAll('--tests', 'buildswarm:*'); gameDirectory = project.file('run-gametest'); systemProperty 'neoforge.enabledGameTestNamespaces', 'buildswarm' }
     }
     mods { buildswarm { sourceSet(sourceSets.main) } }
 }
 dependencies {
-    compileOnly "mezz.jei:jei-1.21.1-common-api:$jeiVersion"
-    compileOnly "mezz.jei:jei-1.21.1-neoforge-api:$jeiVersion"
-    if (!project.hasProperty('withoutJei')) localRuntime "mezz.jei:jei-1.21.1-neoforge:$jeiVersion"
+    compileOnly "maven.modrinth:jei:$jeiVersion"
+    if (!project.hasProperty('withoutJei')) {
+        localRuntime "maven.modrinth:jei:$jeiVersion"
+        localRuntime 'maven.modrinth:mezzconfig:DbkwO49N'
+    }
     compileOnly "maven.modrinth:ae2:$ae2Version"
     if (project.hasProperty('withAe2')) {
         localRuntime "maven.modrinth:ae2:$ae2Version"
-        localRuntime 'maven.modrinth:guideme:21.1.1'
+        localRuntime 'maven.modrinth:guideme:OTeLaTlN'
     }
-    if (project.hasProperty('withCurios')) localRuntime 'maven.modrinth:curios:yohfFbgD'
+    compileOnly 'maven.modrinth:curios:afbhPndf'
+    if (project.hasProperty('withCurios')) localRuntime 'maven.modrinth:curios:afbhPndf'
     testImplementation platform('org.junit:junit-bom:5.11.4')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
@@ -50,7 +53,7 @@ tasks.withType(Test).configureEach { useJUnitPlatform() }
 tasks.named('processResources', ProcessResources) {
     def metadata = [
         mod_version: mod_version,
-        source_url: providers.gradleProperty('sourceUrl').getOrElse('https://github.com/WaiBiBaBo995/BuildSwarm')
+        source_url: providers.gradleProperty('sourceUrl').getOrElse('https://github.com/WaiBiBaBo995/BuildSwarm/tree/26.1.2neoforge')
     ]
     inputs.properties(metadata)
     filesMatching('META-INF/neoforge.mods.toml') { expand(metadata) }
@@ -59,4 +62,8 @@ tasks.named('processResources', ProcessResources) {
 tasks.named('jar', Jar) {
     from(['LICENSE', 'NOTICE']) { into 'META-INF' }
     from('LICENSES') { into 'META-INF/LICENSES' }
+}
+
+tasks.named('downloadAssets').configure {
+    javaExecutable = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }.map { it.executablePath.asFile.absolutePath }
 }

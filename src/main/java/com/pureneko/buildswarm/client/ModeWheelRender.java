@@ -1,65 +1,48 @@
 package com.pureneko.buildswarm.client;
 
-import com.mojang.blaze3d.pipeline.TextureTarget;
-import com.mojang.blaze3d.platform.GlStateManager;
-import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.BlendFunction;
+import com.mojang.blaze3d.pipeline.ColorTargetState;
 import com.mojang.blaze3d.vertex.*;
-import com.pureneko.buildswarm.ClientConfig;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.ShaderInstance;
-import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL30;
+import com.pureneko.buildswarm.BuildSwarm;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
+import net.minecraft.client.gui.render.TextureSetup;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.state.gui.GuiElementRenderState;
+import org.joml.Matrix3x2f;
 
-final class ModeWheelRender implements AutoCloseable {
-    static ShaderInstance shader;
-    private TextureTarget capture;
+// GUI extraction batches the disc as one quad. Encode the per-wheel parameters in the vertex colors.
+final class ModeWheelRender {
+    static final RenderPipeline PIPELINE=RenderPipeline.builder(RenderPipelines.MATRICES_PROJECTION_SNIPPET)
+        .withLocation(BuildSwarm.id("pipeline/mode_wheel"))
+        .withVertexShader(BuildSwarm.id("core/mode_wheel"))
+        .withFragmentShader(BuildSwarm.id("core/mode_wheel"))
+        .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
+        .withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR,VertexFormat.Mode.QUADS).build();
 
-    boolean draw(GuiGraphics g, int radius, int inner, float angle, float upper, float lower, float arrow) {
-        if (shader == null) return false;
-        g.flush();
-        var main = Minecraft.getInstance().getMainRenderTarget();
-        boolean blur = ClientConfig.UI_BLUR.get();
-        int previousTexture = RenderSystem.getShaderTexture(0);
-        var previousShader = RenderSystem.getShader();
-        if (blur) {
-            int width = Math.max(1, main.width / 4), height = Math.max(1, main.height / 4);
-            if (capture == null) capture = new TextureTarget(width, height, false, Minecraft.ON_OSX);
-            else if (capture.width != width || capture.height != height) capture.resize(width, height, Minecraft.ON_OSX);
-            GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, main.frameBufferId);
-            GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, capture.frameBufferId);
-            GlStateManager._glBlitFrameBuffer(0, 0, main.width, main.height, 0, 0, width, height, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_LINEAR);
-            main.bindWrite(true);
-            RenderSystem.setShaderTexture(0, capture.getColorTextureId());
-        }
-        shader.safeGetUniform("Wheel").set((float)radius, (float)inner, angle, arrow);
-        shader.safeGetUniform("Backdrop").set((float)main.width, (float)main.height, blur ? 1f : 0f, 0f);
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.disableDepthTest();
-        RenderSystem.depthMask(false);
-        RenderSystem.setShader(() -> shader);
-        shader.safeGetUniform("Sectors").set(upper, lower);
-        int edge = radius + 5;
-        var matrix = g.pose().last().pose();
-        var buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
-        buffer.addVertex(matrix, -edge, -edge, 0).setUv(-edge, -edge);
-        buffer.addVertex(matrix, -edge, edge, 0).setUv(-edge, edge);
-        buffer.addVertex(matrix, edge, edge, 0).setUv(edge, edge);
-        buffer.addVertex(matrix, edge, -edge, 0).setUv(edge, -edge);
-        BufferUploader.drawWithShader(buffer.buildOrThrow());
-        RenderSystem.depthMask(true);
-        RenderSystem.enableDepthTest();
-        RenderSystem.disableBlend();
-        RenderSystem.setShaderTexture(0, previousTexture);
-        RenderSystem.setShader(() -> previousShader);
-        return true;
+    static void draw(GuiGraphicsExtractor g,int radius,int inner,float angle,float upper,float lower,float arrow) {
+        var pose=new Matrix3x2f(g.pose());
+        int edge=radius+5;
+        var bounds=new ScreenRectangle(-edge,-edge,edge*2,edge*2).transformMaxBounds(pose);
+        g.submitGuiElementRenderState(new Wheel(pose,edge,inner,angle,upper,lower,arrow,bounds));
     }
 
-    @Override public void close() {
-        if (capture != null) {
-            capture.destroyBuffers();
-            capture = null;
+    private record Wheel(Matrix3x2f pose,int edge,int inner,float angle,float upper,float lower,float arrow,
+                         ScreenRectangle bounds) implements GuiElementRenderState {
+        @Override public RenderPipeline pipeline() { return PIPELINE; }
+        @Override public TextureSetup textureSetup() { return TextureSetup.noTexture(); }
+        @Override public ScreenRectangle scissorArea() { return null; }
+        @Override public void buildVertices(VertexConsumer v) {
+            point(v,-edge,-edge);
+            point(v,-edge,edge);
+            point(v,edge,edge);
+            point(v,edge,-edge);
+        }
+        private void point(VertexConsumer v,int x,int y) {
+            float turn=(float)(angle/(2*Math.PI));
+            // The square uses the same extent on both axes, so the second UV can carry the inner radius.
+            v.addVertexWith2DPose(pose,x,y).setUv(x,y<0?-inner:inner).setColor(upper,lower,turn-(float)Math.floor(turn),arrow);
         }
     }
 }

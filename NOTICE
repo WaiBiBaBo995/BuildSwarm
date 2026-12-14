@@ -25,6 +25,10 @@ relative to src/main/resources/ in the repository or the root of the JAR.
     assets/buildswarm/models/
     assets/buildswarm/textures/
 
+In this port, the Constructor Ray demolition selector moved from the model
+overrides to the Minecraft 26.1.2 item definition. Geometry and textures
+are unchanged.
+
 When sharing this artwork, credit PureNeko, retain the attribution and
 license information, link to the source and indicate any changes.
 https://creativecommons.org/licenses/by/4.0/

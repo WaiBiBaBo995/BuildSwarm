@@ -7,12 +7,12 @@ import com.pureneko.buildswarm.data.Placement;
 import com.pureneko.buildswarm.item.GunData;
 import com.pureneko.buildswarm.network.Network;
 import java.util.List;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.*;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.fml.ModList;
 
@@ -20,11 +20,11 @@ import static com.pureneko.buildswarm.client.SwarmUi.*;
 
 public final class BuildScreen extends Screen implements ClientLibrary.Host {
     private final ClientLibrary library;
-    private ResourceLocation reveal;
+    private Identifier reveal;
     private Button rename,export,remove,capture;
     private final ItemStack drone=BuildSwarm.DRONE.toStack();
     private EditBox search;
-    private ResourceLocation focusedId;
+    private Identifier focusedId;
     private Definition displayed;
     private Component dimensions;
     private BuildStructureList structureList;
@@ -35,7 +35,7 @@ public final class BuildScreen extends Screen implements ClientLibrary.Host {
     public BuildScreen() { this(new ClientLibrary()); }
     BuildScreen(ClientLibrary library) { super(Component.translatable("buildswarm.menu")); this.library=library; }
     @Override public ClientLibrary library() { return library; }
-    void reveal(ResourceLocation id) { reveal=id; }
+    void reveal(Identifier id) { reveal=id; }
 
     @Override protected void init() {
         w=Math.min(680,width-2*Math.clamp(width/36,6,22));
@@ -70,12 +70,12 @@ public final class BuildScreen extends Screen implements ClientLibrary.Host {
             false,b->minecraft.setScreen(new TaskScreen(this))));
         networkToggle=null;
         if(hasAe) {
-            var icon=new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("ae2","wireless_terminal")));
+            var icon=new ItemStack(BuiltInRegistries.ITEM.getValue(Identifier.fromNamespaceAndPath("ae2","wireless_terminal")));
             networkToggle=addRenderableWidget(new Button(left+leftWidth-21,footer,21,20,
                 Component.translatable("buildswarm.ae.toggle"),b->toggleNetwork(),t->t.get()) {
-                @Override protected void renderWidget(GuiGraphics g,int mouseX,int mouseY,float partial) {
+                @Override protected void extractContents(GuiGraphicsExtractor g,int mouseX,int mouseY,float partial) {
                     face(g,getX(),getY(),21,20,false,active,isHoveredOrFocused());
-                    g.renderItem(icon,getX()+2,getY()+2);
+                    g.item(icon,getX()+2,getY()+2);
                     if(ClientState.aeEnabled) g.fill(getX()+14,getY()+3,getX()+18,getY()+7,ClientState.aeConnected?CYAN:AMBER);
                 }
             });
@@ -146,8 +146,10 @@ public final class BuildScreen extends Screen implements ClientLibrary.Host {
         if(networkToggle!=null&&++openTicks%20==0) requestNetworkStatus();
     }
 
-    @Override public void render(GuiGraphics g,int mx,int my,float partial) {
-        if(ClientConfig.UI_BLUR.get()) renderBlurredBackground(partial);
+    @Override public void extractBackground(GuiGraphicsExtractor g,int mx,int my,float partial) {
+        if(com.pureneko.buildswarm.ClientConfig.UI_BLUR.get()) extractBlurredBackground(g);
+    }
+    @Override public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float partial) {
         updateSelection();
         g.fill(0,0,width,height,0x5A070D13);
         window(g,font,x,y,w,h,title);
@@ -155,7 +157,7 @@ public final class BuildScreen extends Screen implements ClientLibrary.Host {
         Component count=Component.literal(String.valueOf(GunData.drones(minecraft.player.getMainHandItem())));
         right(g,font,count,end,y+8,CYAN);
         int droneX=end-font.width(count)-19;
-        g.renderItem(drone,droneX,y+4);
+        g.item(drone,droneX,y+4);
         var dev=Component.translatable("key.buildswarm.developer");
         if(ClientState.developer&&droneX-font.width(dev)>x+font.width(title)+48)
             right(g,font,dev,droneX-10,y+8,AMBER);
@@ -171,19 +173,19 @@ public final class BuildScreen extends Screen implements ClientLibrary.Host {
                 right(g,font,dimensions,previewX+available,y+36,MUTED);
                 available-=font.width(dimensions)+10;
             }
-            g.drawString(font,font.plainSubstrByWidth(name,available),previewX,y+36,TEXT,false);
+            g.text(font,font.plainSubstrByWidth(name,available),previewX,y+36,TEXT,false);
             if(font.width(name)>available&&mx>=previewX&&mx<previewX+available&&my>=y+31&&my<y+49)
-                setTooltipForNextRenderPass(Component.literal(name));
+                g.setTooltipForNextFrame(Component.literal(name),mx,my);
             if(rename.visible&&!displayed.buildable()) {
                 viewport(g,previewX,y+53,previewW,footer-y-61);
-                g.drawWordWrap(font,library.viewStatus(),previewX+10,y+63,previewW-20,MUTED);
+                g.textWithWordWrap(font,library.viewStatus(),previewX+10,y+63,previewW-20,MUTED);
             } else {
                 pane.renderScene(g,List.of(displayed));
                 pane.renderTray(g,mx,my,edit.visible,displayed.buildable());
             }
         } else {
             viewport(g,previewX,y+53,previewW,footer-y-61);
-            g.drawCenteredString(font,Component.translatable(search.getValue().isBlank()?
+            g.centeredText(font,Component.translatable(search.getValue().isBlank()?
                 "buildswarm.select_structure":"buildswarm.ui.no_match"),previewX+previewW/2,(y+53+footer)/2-8,MUTED);
         }
         if(networkToggle!=null) {
@@ -191,11 +193,12 @@ public final class BuildScreen extends Screen implements ClientLibrary.Host {
             networkToggle.setTooltip(Tooltip.create(Component.translatable(status)
                 .append("\n").append(Component.translatable("buildswarm.ae.requires_terminal"))));
         }
-        for(var widget:renderables) widget.render(g,mx,my,partial);
+        for(var widget:renderables) widget.extractRenderState(g,mx,my,partial);
         library.renderNotice(g,previewX,y+78,previewW);
     }
 
-    @Override public boolean mouseClicked(double mx,double my,int button) {
+    @Override public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event,boolean doubleClick) {
+        double mx=event.x(),my=event.y(); int button=event.button();
         if(button==0) {
             updateSelection();
             if(displayed!=null&&displayed.buildable()&&pane.clickMaterial(mx,my)) return true;
@@ -205,14 +208,16 @@ public final class BuildScreen extends Screen implements ClientLibrary.Host {
                 return true;
             }
         }
-        return super.mouseClicked(mx,my,button);
+        return super.mouseClicked(event,doubleClick);
     }
-    @Override public boolean mouseDragged(double mx,double my,int button,double dx,double dy) {
+    @Override public boolean mouseDragged(net.minecraft.client.input.MouseButtonEvent event,double dx,double dy) {
+        double mx=event.x(),my=event.y(); int button=event.button();
         return button==0&&structureList.drag(my)||displayed!=null&&pane.drag(mx,my,dx,dy,button)
-            ||super.mouseDragged(mx,my,button,dx,dy);
+            ||super.mouseDragged(event,dx,dy);
     }
-    @Override public boolean mouseReleased(double mx,double my,int button) {
-        return button==0&&structureList.release()||super.mouseReleased(mx,my,button);
+    @Override public boolean mouseReleased(net.minecraft.client.input.MouseButtonEvent event) {
+        double mx=event.x(),my=event.y(); int button=event.button();
+        return button==0&&structureList.release()||super.mouseReleased(event);
     }
     @Override public boolean mouseScrolled(double mx,double my,double horizontal,double vertical) {
         return structureList.scroll(mx,my,vertical)||displayed!=null&&pane.scroll(mx,my,vertical)

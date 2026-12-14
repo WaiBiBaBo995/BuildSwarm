@@ -1,5 +1,6 @@
 package com.pureneko.buildswarm.item;
 
+import com.pureneko.buildswarm.util.TagIO;
 import com.pureneko.buildswarm.util.UserMessageException;
 import java.util.UUID;
 import java.util.Arrays;
@@ -14,13 +15,13 @@ public final class GunData {
     public static CompoundTag read(ItemStack stack) { return stack.getOrDefault(DataComponents.CUSTOM_DATA,CustomData.EMPTY).copyTag(); }
     public static void write(ItemStack stack, CompoundTag tag) { stack.set(DataComponents.CUSTOM_DATA,CustomData.of(tag)); }
     public static UUID id(ItemStack stack) {
-        var tag = read(stack); if(!tag.hasUUID("GunId")) { tag.putUUID("GunId",UUID.randomUUID()); write(stack,tag); } return tag.getUUID("GunId");
+        var tag = read(stack); if(!TagIO.hasUUID(tag,"GunId")) { TagIO.putUUID(tag,"GunId",UUID.randomUUID()); write(stack,tag); } return TagIO.getUUID(tag,"GunId");
     }
     public static int[] droneSlots(ItemStack stack) {
         var tag=read(stack);
-        if(tag.contains("DroneSlots")) return Arrays.copyOf(tag.getIntArray("DroneSlots"),16);
+        if(tag.contains("DroneSlots")) return Arrays.copyOf(tag.getIntArray("DroneSlots").orElseGet(() -> new int[0]),16);
         int[] slots=new int[16];
-        int remaining=Math.clamp(tag.getInt("Drones"),0,16*64);
+        int remaining=Math.clamp(tag.getIntOr("Drones", 0),0,16*64);
         for(int i=0;i<slots.length&&remaining>0;i++) { slots[i]=Math.min(64,remaining); remaining-=slots[i]; }
         return slots;
     }
@@ -46,8 +47,8 @@ public final class GunData {
     }
     public static boolean hasBlueprint(ItemStack stack) { var t=read(stack); return t.contains("BlueprintCompressed")||t.contains("Blueprint"); }
     public static CompoundTag blueprint(ItemStack stack) {
-        var t=read(stack); if(!t.contains("BlueprintCompressed")) return t.getCompound("Blueprint");
-        try { return NbtIo.readCompressed(new java.io.ByteArrayInputStream(t.getByteArray("BlueprintCompressed")),NbtAccounter.create(64L*1024*1024)); }
+        var t=read(stack); if(!t.contains("BlueprintCompressed")) return t.getCompoundOrEmpty("Blueprint");
+        try { return NbtIo.readCompressed(new java.io.ByteArrayInputStream(t.getByteArray("BlueprintCompressed").orElseGet(() -> new byte[0])),NbtAccounter.create(64L*1024*1024)); }
         catch(java.io.IOException e) { var error=new UserMessageException("error.blueprint_invalid"); error.initCause(e); throw error; }
     }
     public static void blueprint(ItemStack stack,CompoundTag blueprint) {

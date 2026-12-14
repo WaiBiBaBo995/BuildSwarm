@@ -4,17 +4,11 @@ import com.mojang.authlib.GameProfile;
 import com.pureneko.buildswarm.BuildSwarm;
 import com.pureneko.buildswarm.network.Network;
 import java.util.UUID;
-import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
-@GameTestHolder(BuildSwarm.ID)
-@PrefixGameTestTemplate(false)
 public final class RayModeGameTests {
-    @GameTest(template="empty")
     public static void switchingFollowsOnlyTheEquippedTool(GameTestHelper helper) {
         var player=FakePlayerFactory.get(helper.getLevel(),new GameProfile(UUID.randomUUID(),"ray-test"));
         var inventory=player.getInventory();
@@ -24,19 +18,19 @@ public final class RayModeGameTests {
         try {
             ServerActions.handle(player,request);
             helper.assertTrue(!ServerActions.SESSIONS.containsKey(player.getUUID()),"No visual activation with an empty hand");
-            inventory.selected=0;
+            inventory.setSelectedSlot(0);
             inventory.setItem(0,BuildSwarm.RAY.toStack());
             inventory.setItem(1,BuildSwarm.RAY.toStack());
             ServerActions.handle(player,request);
             var session=ServerActions.SESSIONS.get(player.getUUID());
             helper.assertTrue(session.rayDemolition&&session.visibleRaySlot==0,"A held tool activates the demolition appearance");
-            inventory.selected=1;
+            inventory.setSelectedSlot(1);
             ServerActions.syncRay(player,session,false);
             helper.assertTrue(session.visibleRaySlot==1,"The previous slot must not retain the demolition appearance");
-            inventory.selected=2;
+            inventory.setSelectedSlot(2);
             ServerActions.syncRay(player,session,false);
             helper.assertTrue(session.visibleRaySlot==-1,"Putting the tool away clears the observed appearance");
-            inventory.selected=0;
+            inventory.setSelectedSlot(0);
             ServerActions.syncRay(player,session,false);
             helper.assertTrue(session.visibleRaySlot==0,"Re-equipping honours the current mode");
             request.putBoolean("demolish",false);

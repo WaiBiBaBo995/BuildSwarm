@@ -37,5 +37,5 @@ public final class Network {
     public static void sendToTracking(ServerPlayer player,CompoundTag tag) {
         PacketDistributor.sendToPlayersTrackingEntity(player,new Update(tag));
     }
-    public static void request(CompoundTag tag) { PacketDistributor.sendToServer(new Request(tag)); }
+    public static void request(CompoundTag tag) { net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(new Request(tag)); }
 }

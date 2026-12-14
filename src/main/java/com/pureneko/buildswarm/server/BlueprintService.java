@@ -8,7 +8,7 @@ import java.util.*;
 import net.minecraft.core.*;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.*;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.*;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.block.*;
@@ -16,7 +16,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.*;
 
 public final class BlueprintService {
-    public static final ResourceLocation ORDINARY=BuildSwarm.id("copied_blocks");
+    public static final Identifier ORDINARY=BuildSwarm.id("copied_blocks");
     public record Preview(List<Definition> parts,Map<String,Integer> skipped) {}
 
     static BlockPos minimum(List<Cell> cells,Rotation rotation) {
@@ -52,7 +52,7 @@ public final class BlueprintService {
     // Resolve the current price without rewriting the original blueprint on the tool.
     public static Preview resolve(ServerPlayer p) {
         var blueprint=GunData.blueprint(p.getMainHandItem());
-        var entries=blueprint.getList("Parts",Tag.TAG_COMPOUND);
+        var entries=blueprint.getListOrEmpty("Parts");
         if(entries.isEmpty()) throw new UserMessageException("error.no_blueprint");
         List<Definition> parts=new ArrayList<>();
         Map<String,Integer> skipped=new TreeMap<>();
@@ -88,7 +88,7 @@ public final class BlueprintService {
         var min=new BlockPos(Math.min(first.getX(),second.getX()),Math.min(first.getY(),second.getY()),Math.min(first.getZ(),second.getZ()));
         var max=new BlockPos(Math.max(first.getX(),second.getX()),Math.max(first.getY(),second.getY()),Math.max(first.getZ(),second.getZ()));
         if(max.getX()-min.getX()+1>Config.MAX_AXIS.get() || max.getY()-min.getY()+1>Config.MAX_AXIS.get() || max.getZ()-min.getZ()+1>Config.MAX_AXIS.get()) throw new UserMessageException("error.selection_size");
-        var level=p.serverLevel(); var data=SwarmSavedData.get(level); var parts=new ListTag(); Set<UUID> included=new HashSet<>();
+        var level=p.level(); var data=SwarmSavedData.get(level); var parts=new ListTag(); Set<UUID> included=new HashSet<>();
         List<Cell> ordinary=new ArrayList<>(); Set<UUID> checkedHidden=new HashSet<>(); int total=0;
         for(var cursor:BlockPos.betweenClosed(min,max)) {
             var pos=cursor.immutable(); if(!level.hasChunkAt(pos)) throw new UserMessageException("error.copy_unloaded");

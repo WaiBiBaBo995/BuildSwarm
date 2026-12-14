@@ -5,7 +5,7 @@ import com.pureneko.buildswarm.data.Definition;
 import com.pureneko.buildswarm.network.Network;
 import java.util.Optional;
 import mezz.jei.api.gui.ingredient.IRecipeSlotsView;
-import mezz.jei.api.recipe.RecipeType;
+import mezz.jei.api.recipe.types.IRecipeType;
 import mezz.jei.api.recipe.transfer.*;
 import mezz.jei.api.registration.IRecipeTransferRegistration;
 import net.minecraft.world.entity.player.Player;
@@ -18,7 +18,7 @@ final class Ae2JeiTransfer implements IRecipeTransferHandler<PatternEncodingTerm
 
     @Override public Class<PatternEncodingTermMenu> getContainerClass() { return PatternEncodingTermMenu.class; }
     @Override public Optional<MenuType<PatternEncodingTermMenu>> getMenuType() { return Optional.of(PatternEncodingTermMenu.TYPE); }
-    @Override public RecipeType<Definition> getRecipeType() { return JeiIntegration.TYPE; }
+    @Override public IRecipeType<Definition> getRecipeType() { return JeiIntegration.TYPE; }
 
     @Override public IRecipeTransferError transferRecipe(PatternEncodingTermMenu menu,Definition definition,IRecipeSlotsView slots,
             Player player,boolean maxTransfer,boolean doTransfer) {

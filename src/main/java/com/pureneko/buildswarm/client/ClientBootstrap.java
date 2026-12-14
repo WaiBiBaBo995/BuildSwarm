@@ -5,7 +5,6 @@ import com.pureneko.buildswarm.*;
 import com.pureneko.buildswarm.item.ConstructorRayItem;
 import com.pureneko.buildswarm.network.Network;
 import net.minecraft.client.*;
-import net.minecraft.client.renderer.item.ItemProperties;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -16,33 +15,42 @@ import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsE
 import net.neoforged.neoforge.client.settings.*;
 import org.lwjgl.glfw.GLFW;
 
-@EventBusSubscriber(modid=BuildSwarm.ID,bus=EventBusSubscriber.Bus.MOD,value=Dist.CLIENT)
+@EventBusSubscriber(modid=BuildSwarm.ID,value=Dist.CLIENT)
 public final class ClientBootstrap {
+    private static final KeyMapping.Category CATEGORY=new KeyMapping.Category(BuildSwarm.id("controls"));
     public static final KeyMapping DEVELOPER=key("developer",GLFW.GLFW_KEY_UNKNOWN,false);
-    private static KeyMapping key(String name,int code,boolean control) { return new KeyMapping("key.buildswarm."+name,KeyConflictContext.IN_GAME,control?KeyModifier.CONTROL:KeyModifier.NONE,InputConstants.Type.KEYSYM,code,"key.categories.buildswarm"); }
+    private static KeyMapping key(String name,int code,boolean control) { return new KeyMapping("key.buildswarm."+name,KeyConflictContext.IN_GAME,control?KeyModifier.CONTROL:KeyModifier.NONE,InputConstants.Type.KEYSYM,code,CATEGORY); }
     public static final KeyMapping LOCK=key("lock",GLFW.GLFW_KEY_H,false),MODE=key("mode",GLFW.GLFW_KEY_R,false),DEMOLISH=key("demolish",GLFW.GLFW_KEY_X,true),UNDO=key("undo",GLFW.GLFW_KEY_Z,true),COPY=key("copy",GLFW.GLFW_KEY_C,true),PASTE=key("paste",GLFW.GLFW_KEY_V,true);
     public static final KeyMapping UP=key("up",GLFW.GLFW_KEY_PAGE_UP,false),DOWN=key("down",GLFW.GLFW_KEY_PAGE_DOWN,false),FORWARD=key("forward",GLFW.GLFW_KEY_UP,false),BACK=key("back",GLFW.GLFW_KEY_DOWN,false),LEFT=key("left",GLFW.GLFW_KEY_LEFT,false),RIGHT=key("right",GLFW.GLFW_KEY_RIGHT,false);
-    @SubscribeEvent public static void shaders(RegisterShadersEvent event) throws java.io.IOException {
-        var shader = new net.minecraft.client.renderer.ShaderInstance(event.getResourceProvider(), BuildSwarm.id("mode_wheel"),
-            com.mojang.blaze3d.vertex.DefaultVertexFormat.POSITION_TEX);
-        event.registerShader(shader, loaded -> ModeWheelRender.shader = loaded);
-        var scan=new net.minecraft.client.renderer.ShaderInstance(event.getResourceProvider(), BuildSwarm.id("scan_beam"),
-            com.mojang.blaze3d.vertex.DefaultVertexFormat.POSITION_TEX_COLOR);
-        event.registerShader(scan, loaded -> ScanBeam.shader=loaded);
+    private record Demolishing() implements net.minecraft.client.renderer.item.properties.conditional.ConditionalItemModelProperty {
+        private static final com.mojang.serialization.MapCodec<Demolishing> CODEC=com.mojang.serialization.MapCodec.unit(new Demolishing());
+        @Override public com.mojang.serialization.MapCodec<Demolishing> type() { return CODEC; }
+        @Override public boolean get(net.minecraft.world.item.ItemStack stack,net.minecraft.client.multiplayer.ClientLevel level,
+                                     net.minecraft.world.entity.LivingEntity owner,int seed,net.minecraft.world.item.ItemDisplayContext context) {
+            return RaySwitch.redModel(owner,stack);
+        }
+    }
+    @SubscribeEvent public static void properties(RegisterConditionalItemModelPropertyEvent event) {
+        event.register(BuildSwarm.id("demolish"),Demolishing.CODEC);
+    }
+    @SubscribeEvent public static void pipelines(RegisterRenderPipelinesEvent event) {
+        event.registerPipeline(ModeWheelRender.PIPELINE);
+        event.registerPipeline(ScanBeam.PIPELINE);
+        HologramRenderer.registerPipelines(event);
+    }
+    @SubscribeEvent public static void previews(RegisterPictureInPictureRenderersEvent event) {
+        event.register(ScenePreview.Frame.class,ScenePreview.Renderer::new);
     }
     @SubscribeEvent public static void setup(FMLClientSetupEvent event) {
         event.enqueueWork(()->{
             Network.clientReceiver=ClientState::receive;
             ConstructorRayItem.openMenu=()->Minecraft.getInstance().setScreen(new BuildScreen());
-            // The hotbar and hand render the same stack. Identical spare tools must keep the build model.
-            ItemProperties.register(BuildSwarm.RAY.get(),BuildSwarm.id("demolish"),(stack,level,entity,seed)->
-                RaySwitch.redModel(entity,stack)?1.0F:0.0F);
         });
     }
     @SubscribeEvent public static void extensions(RegisterClientExtensionsEvent event) {
         event.registerItem(new RaySwitch(),BuildSwarm.RAY.get());
     }
-    @SubscribeEvent public static void keys(RegisterKeyMappingsEvent event) { for(var k:new KeyMapping[]{LOCK,MODE,DEMOLISH,UNDO,COPY,PASTE,UP,DOWN,FORWARD,BACK,LEFT,RIGHT,DEVELOPER}) event.register(k); }
+    @SubscribeEvent public static void keys(RegisterKeyMappingsEvent event) { event.registerCategory(CATEGORY); for(var k:new KeyMapping[]{LOCK,MODE,DEMOLISH,UNDO,COPY,PASTE,UP,DOWN,FORWARD,BACK,LEFT,RIGHT,DEVELOPER}) event.register(k); }
     @SubscribeEvent public static void hud(RegisterGuiLayersEvent event) {
         event.registerAbove(VanillaGuiLayers.AIR_LEVEL,BuildSwarm.id("tool_status"),ClientGui::status);
         event.registerAboveAll(BuildSwarm.id("controls"),ClientGui::render);

@@ -2,312 +2,60 @@
   "mod": "buildswarm",
   "version": "1.0.0",
   "networkProtocol": "10",
-  "minecraft": "1.21.1",
-  "minimumNeoForge": "21.1.169",
-  "minimumJei": "19.19.3.224",
-  "jarSha256": "e72ddce7b15c83d2ccfa16f294af7f467b44adb11c0ecc289ff082266a451f24",
-  "legacyPackSha256": "9d6976117b4f328dbe70825224f369c408d5658a756e63204f54e27c6d96c080",
+  "minecraft": "26.1.2",
+  "minimumNeoForge": "26.1.2.130",
+  "minimumJei": "29.54.0.123",
+  "java": 25,
+  "gradle": "9.2.1",
+  "jar": "buildswarm-26.1.2-neoforge-1.0.0.jar",
+  "jarSha256": "2af026496f48e8d60c37685422c41fd9f8863718b7440355d37dd6eaf24a4a6c",
   "checks": [
     {
-      "neoForge": "21.1.169",
+      "neoForge": "26.1.2.130",
       "jei": null,
       "ae2": null,
-      "passed": 41,
-      "note": "All required GameTests passed in an isolated world. Optional integrations were absent. Checks include creative flight, saved state, pause and resume, mode changes, cancellation, undo and material sampling."
+      "curios": null,
+      "passed": 42,
+      "note": "GameTest server without optional mods. The integration test skips its AE2 checks in this configuration."
+    },
+    {
+      "neoForge": "26.1.2.130",
+      "jei": "29.54.0.123",
+      "ae2": "26.1.14-beta",
+      "guideMe": "26.1.17-beta",
+      "curios": "15.0.1+26.1.2",
+      "passed": 42,
+      "note": "GameTest server with all integrations. Tested ME inventory withdrawals, terminal energy use and processing pattern inputs. A configured Curios slot was also tested."
     }
   ],
   "unitTests": [
     {
-      "neoForge": "21.1.169",
-      "jeiApi": "19.19.3.224",
-      "passed": 35
-    },
-    {
-      "neoForge": "21.1.262",
-      "jeiApi": "19.70.0.464",
-      "passed": 35
+      "neoForge": "26.1.2.130",
+      "jeiApi": "29.54.0.123",
+      "passed": 35,
+      "skipped": 0,
+      "failed": 0
     }
   ],
-  "desktopChecks": [
-    "Ran Minecraft 1.21.1 with NeoForge 21.1.169 in temporary worlds without JEI or AE2. Capture and observer harnesses are excluded from the JAR.",
-    "Inspected first-person creative construction of a 25-block platform. Two cobblestone samples overlapped in flight while the tool scanned without drones.",
-    "A 646-block creative test building dispatched three drones and reserved zero. Observed the task leave the list while the return animation continued. The largest simultaneous material count observed was four.",
-    "A survival batch of three platforms reserved one drone for 75 blocks. Checked launch, building, return and removal.",
-    "The integrated client observed another server-side test player moving while building five platforms. Checked visibility, material arrivals, individual launch and return phases. No second human client was connected."
-  ],
-  "preview": {
-    "file": "buildswarm-flight.mp4",
-    "sha256": "7a91b01ef6b3d0bb6d542efe1e4e3a082005d0aaa6caa5b08b4f29befc845b1c",
-    "note": "Silent 1280 x 720 in-game capture at 30 fps. Creative tool, creative swarm, survival batch and observer view in sequence."
+  "blueprintExchange": {
+    "format": "BuildSwarm:1:",
+    "reference": "Minecraft 1.21.1, NeoForge 21.1.169, BuildSwarm 90d6505c07177cd743a4a03097b61273d6c2a3f4",
+    "examples": [
+      "Stone and oak stairs",
+      "Rotated catalog bridge",
+      "Reflecting pool, rotated bridge and ordinary blocks"
+    ],
+    "result": "The three reference exports were imported and re-exported on both ports. The codes matched for each example. All six exports from the ports were imported on the reference build.",
+    "scope": "Share codes only. Missing blocks, incompatible states and changed templates invalidate a design. The destination applies its recipes."
   },
-  "previousValidation": {
-    "mod": "buildswarm",
-    "version": "1.0.0",
-    "networkProtocol": "10",
-    "minecraft": "1.21.1",
-    "minimumNeoForge": "21.1.169",
-    "minimumJei": "19.19.3.224",
-    "jarSha256": "0d1ca03dcc3fbce76d62ebdda9df8b07c585589101a9b59462b8b7dc86146047",
-    "legacyPackSha256": "9d6976117b4f328dbe70825224f369c408d5658a756e63204f54e27c6d96c080",
-    "checks": [
-      {
-        "neoForge": "21.1.169",
-        "jei": null,
-        "ae2": null,
-        "passed": 39,
-        "note": "GameTest server in a separate test world. All required tests passed. Optional AE2 integration was not loaded."
-      }
-    ],
-    "unitTests": [
-      {
-        "neoForge": "21.1.169",
-        "jeiApi": "19.19.3.224",
-        "passed": 30
-      },
-      {
-        "neoForge": "21.1.262",
-        "jeiApi": "19.70.0.464",
-        "passed": 30
-      }
-    ],
-    "desktopChecks": [
-      "Ran a Minecraft 1.21.1 integrated client on NeoForge 21.1.169 without JEI or AE2. The temporary capture harness is excluded from the release.",
-      "Verified the hotbar trigger and inspected 25 ms samples of the 450 ms pitch animation with each main hand and in third person. Used a RemotePlayer with a simulated equip packet for the observer view. No second client was connected.",
-      "Inspected fixed wall, slab and platform previews with hand projection, one, four and eight drones, paused work and return. Checked camera alignment, the moving contact line and its trail.",
-      "Ran the normal BuildService in a temporary survival world for 63 blocks with no drones and 858 blocks with four drones. Observed launch, active construction, return and removal of the completed jobs.",
-      "Compared the JAR to the controls release. Only client rendering classes, a client mixin, mixin configuration and the scan shader resources differ."
-    ],
-    "preview": {
-      "file": "buildswarm-scan.mp4",
-      "sha256": "8df769566f177efaf70424c448442289fb709598f54267dd3231c54f86edf5cb",
-      "note": "Silent in-game captures at 1280 x 720. Fixed-step animation samples and staged scan scenes precede live integrated-server construction."
-    },
-    "previousValidation": {
-      "mod": "buildswarm",
-      "version": "1.0.0",
-      "networkProtocol": "10",
-      "minecraft": "1.21.1",
-      "minimumNeoForge": "21.1.169",
-      "minimumJei": "19.19.3.224",
-      "jarSha256": "20bae7a996b8e29ac6813bb8fc5320030880280bd08a40f6b0bf9a59201d5acb",
-      "legacyPackSha256": "9d6976117b4f328dbe70825224f369c408d5658a756e63204f54e27c6d96c080",
-      "checks": [
-        {
-          "neoForge": "21.1.169",
-          "jei": null,
-          "ae2": null,
-          "passed": 39,
-          "note": "GameTest server. Includes same-tick confirmation and repeated writes, preservation of catalog and library selections during preview, changed blueprints, exact lookups of completed structures and all four orientations. No AE2 runtime in this run."
-        }
-      ],
-      "unitTests": [
-        {
-          "neoForge": "21.1.169",
-          "jeiApi": "19.19.3.224",
-          "passed": 28
-        },
-        {
-          "neoForge": "21.1.262",
-          "jeiApi": "19.70.0.464",
-          "passed": 28
-        }
-      ],
-      "desktopChecks": [
-        "Minecraft 1.21.1 integrated client on NeoForge 21.1.169, in isolated survival worlds without JEI and with JEI 19.21.2.313. The verification harness was excluded from the release.",
-        "Programmatically invoked the paste mapping with the modifier temporarily unbound for the test keystroke, then restored it. Confirmed preview in build, copy and demolition mode. Closing kept the old projection, batch start, position lock, mode and personal entry. Confirming the preview activated the blueprint projection.",
-        "Ran the middle button handler with a completed platform built by a different owner outside vanilla pick range. Verified replacement, clearing lock and batch start, retaining batch mode and a miss preserving the held tool, blueprint and rotation.",
-        "Checked Chinese keycap rows, compact and idle states, toolbar status and active demolition progress. Captured the 1920 by 1080 screen at a 640 by 360 GUI size and a separate 320 by 240 GUI layout.",
-        "Captured right and left main-hand equip motion and a local third-person wrist lift. No live second client or physical keyboard was used."
-      ],
-      "previousValidation": {
-        "mod": "buildswarm",
-        "version": "1.0.0",
-        "networkProtocol": "9",
-        "minecraft": "1.21.1",
-        "minimumNeoForge": "21.1.169",
-        "minimumJei": "19.19.3.224",
-        "jarSha256": "7b9f8b41e33388f3bd717a9156f9907d52439d16c9d8bfd1201c9e02b5b7f16a",
-        "legacyPackSha256": "9d6976117b4f328dbe70825224f369c408d5658a756e63204f54e27c6d96c080",
-        "checks": [
-          {
-            "neoForge": "21.1.169",
-            "jei": null,
-            "ae2": null,
-            "passed": 36,
-            "note": "GameTest server. Includes player isolation, persistence, source matching, blueprint sanitization, rotation and price recalculation. No AE2 runtime in this run."
-          }
-        ],
-        "unitTests": [
-          {
-            "neoForge": "21.1.169",
-            "jeiApi": "19.19.3.224",
-            "passed": 23
-          },
-          {
-            "neoForge": "21.1.262",
-            "jeiApi": "19.70.0.464",
-            "passed": 23
-          }
-        ],
-        "desktopChecks": [
-          "Isolated NeoForge 21.1.169 integrated client with JEI 19.21.2.313, plus a second run without JEI at a 320 by 240 GUI resolution.",
-          "Actual right-click and Escape handlers each emitted one mode-off sound on an OpenAL null output channel. Verified completion and unpaused gameplay. No physical listening test.",
-          "Screenshots cover expanded and collapsed HUD, centered demolition progress in survival, neutral and pointed R wheel, blueprint preview, group dropdown, personal library and clipboard flow.",
-          "Instrumented JEI recipe navigation and return with scroll, group, search and camera retention. Checked iron, custom-name paper, eleven plank alternatives and blueprint ingredients.",
-          "Verified both clients can save a captured blueprint, export, preview an import, auto-number, rename, delete, search after changing tools, and place via the normal client left-click handler. Used an in-memory clipboard adapter to preserve desktop clipboard contents. Confirmed Ctrl+V quick projection after clearing a personal projection."
-        ],
-        "previousValidation": {
-          "mod": "buildswarm",
-          "version": "1.0.0",
-          "networkProtocol": "8",
-          "minecraft": "1.21.1",
-          "minimumNeoForge": "21.1.169",
-          "minimumJei": "19.19.3.224",
-          "jarSha256": "a782fb4d6f52cade8e0d7bb16cd67625fb5b9c9f672dfa26d498b0423c4935ed",
-          "legacyPackSha256": "9d6976117b4f328dbe70825224f369c408d5658a756e63204f54e27c6d96c080",
-          "checks": [
-            {
-              "neoForge": "21.1.169",
-              "jei": null,
-              "ae2": null,
-              "passed": 32,
-              "note": "Default catalog of 3. Tests included tool appearance and re-equipping, four rotations, contained water, complete copy, dismantle, bucket denial and inventory resync. The optional AE2 case does not exercise AE2 without the mod."
-            },
-            {
-              "neoForge": "21.1.169",
-              "jei": null,
-              "ae2": null,
-              "passed": 32,
-              "note": "Optional legacy datapack enabled in a separate world. 5 buildable structures loaded."
-            }
-          ],
-          "unitTests": [
-            {
-              "neoForge": "21.1.169",
-              "jeiApi": "19.19.3.224",
-              "passed": 18
-            },
-            {
-              "neoForge": "21.1.262",
-              "jeiApi": "19.70.0.464",
-              "passed": 18
-            }
-          ],
-          "desktopChecks": [
-            "Instrumented Minecraft integrated client on NeoForge 21.1.169 with JEI 19.21.2.313. Verified three templates in two groups and exact name matching for Calibration Card.",
-            "First- and third-person views, reversal, selection highlight, unselected tools, remote main arm and cleanup. The remote observer was simulated with a RemotePlayer and packets, without a second client. The silent MP4 uses fixed 25 ms animation samples with holds between gestures.",
-            "Checked the construction screen, projection HUD, mode wheel, active job, blueprint gear, pencil, materials editor, JEI category, and 320 x 240 GUI search, empty state, group collapse, selection, rotation and zoom.",
-            "Programmatic inventory mouse and registered JEI ghost item drops, new structure save and automatic pack reload, rejection of automatic material calculation on the water template, auto and hidden settings on the calibration station, manual component persistence, and both paths of empty recipe confirmation."
-          ],
-          "previousValidation": {
-            "mod": "buildswarm",
-            "version": "1.0.0",
-            "networkProtocol": "7",
-            "minecraft": "1.21.1",
-            "minimumNeoForge": "21.1.169",
-            "minimumJei": "19.19.3.224",
-            "jarSha256": "dc14b28f10842a797dbde6bdb6723f8ed60698a4de1775c61eca9f909b448d0c",
-            "featureReference": {
-              "file": "buildswarm-1.3.2.jar",
-              "sha256": "c97d32503bbd93d31f696ff2f104790d2722ce16bab12d29265d5ad5eabfbfe0",
-              "note": "The separately supplied 1.3.2 source archive did not include the editor or filled demolition overlay."
-            },
-            "checks": [
-              {
-                "neoForge": "21.1.169",
-                "jei": null,
-                "ae2": null,
-                "passed": 28,
-                "note": "All required GameTests passed. The conditional AE2 case did not exercise AE2. Editor checks cover server permission revocation, stale and duplicate writes, rollback, free recipes, automatic costs, hidden structures and old blueprints."
-              }
-            ],
-            "unitTests": [
-              {
-                "neoForge": "21.1.169",
-                "jeiApi": "19.19.3.224",
-                "passed": 16
-              },
-              {
-                "neoForge": "21.1.262",
-                "jeiApi": "19.70.0.464",
-                "passed": 16
-              }
-            ],
-            "desktopChecks": [
-              "An isolated, instrumented integrated client ran on NeoForge 21.1.169 with JEI 19.21.2.313. Tested the unbound developer key, mode toggle, crosshair and selected demolition overlays and the blueprint gear and build menu pencil.",
-              "Invoked the inventory mouse handlers and the registered JEI ghost-ingredient target programmatically. Both items appeared with a quantity of one in the reloaded recipe. The source stack of 27 diamonds did not change.",
-              "Saved a new template and category, reloaded the world pack, enabled auto materials and hidden, disabled and re-enabled developer mode, removed all manual items, cancelled via Escape, then confirmed a free structure and checked the reloaded costs."
-            ],
-            "previousValidation": {
-              "mod": "buildswarm",
-              "version": "1.0.0",
-              "minecraft": "1.21.1",
-              "minimumNeoForge": "21.1.169",
-              "minimumJei": "19.19.3.224",
-              "jarSha256": "96ba29b66b96c698d7c628c61aaec5bfcf0323e2a977344730dc12b08c49be8c",
-              "checks": [
-                {
-                  "neoForge": "21.1.169",
-                  "jei": null,
-                  "ae2": null,
-                  "passed": 25,
-                  "note": "All required server GameTests passed without JEI or AE2. The AE2-specific case is skipped when AE2 is absent."
-                }
-              ],
-              "unitTests": [
-                {
-                  "neoForge": "21.1.169",
-                  "jeiApi": "19.19.3.224",
-                  "passed": 15
-                },
-                {
-                  "neoForge": "21.1.262",
-                  "jeiApi": "19.70.0.464",
-                  "passed": 15
-                }
-              ],
-              "desktopChecks": [
-                "An isolated Minecraft 1.21.1 client on NeoForge 21.1.169 loaded the current source without JEI. The test invoked the demolition binding programmatically with the modifier temporarily disabled in the test client.",
-                "Checked the held and selected hotbar tool across two slots. The spare and the model without a rendering entity retained the base appearance. Right-click restored the base model. Copy mode also used the base model."
-              ],
-              "previousValidation": {
-                "mod": "buildswarm",
-                "version": "1.3.2",
-                "minecraft": "1.21.1",
-                "minimumNeoForge": "21.1.169",
-                "minimumJei": "19.19.3.224",
-                "testedAe2": "19.2.20",
-                "jarSha256": "c26c50a454dc3c1d828d938ca330cbb257305ca8f12a0ae42ab19b4925ee53a7",
-                "checks": [
-                  {
-                    "neoForge": "21.1.169",
-                    "jei": null,
-                    "ae2": null,
-                    "passed": 25,
-                    "note": "The AE2-specific case is skipped when AE2 is absent."
-                  },
-                  {
-                    "neoForge": "21.1.169",
-                    "jei": "19.19.3.224",
-                    "ae2": "19.2.20",
-                    "passed": 25
-                  },
-                  {
-                    "neoForge": "21.1.262",
-                    "jei": "19.70.0.464",
-                    "ae2": "19.2.20",
-                    "passed": 25
-                  }
-                ],
-                "desktopChecks": [
-                  "The integrated client loaded the test data pack with three buildable structures. The pack disabled the Hut and supplied an automatic recipe for the Platform.",
-                  "The user stopped desktop computer use before the mode wheel and drone slot interactions were verified."
-                ]
-              }
-            }
-          }
-        }
-      }
-    }
-  }
+  "desktopChecks": [
+    "Ran development clients in isolated instances, both without optional mods and with JEI, AE2 and Curios. Temporary instrumentation is excluded from the distributed JAR.",
+    "Opened the construction menu, previewed the Reflecting Pool, a chest and a bed, projected builds, observed three platform builds with drones and checked demolition highlighting and the JEI category.",
+    "Sent the reference clipboard code through the client import path, saved the entry and verified its projection. The test supplied the code directly and did not change the system clipboard.",
+    "Triggered real hotbar key bindings in first and third person with each main hand. Inspected the grip rotation, arm lift, return to rest and switching away. EquipMotionTest checks the 380 ms turn and 70 ms settle."
+  ],
+  "limitations": [
+    "No live multiplayer session with two independent clients.",
+    "No world, player library or in-progress job migration between game versions."
+  ]
 }

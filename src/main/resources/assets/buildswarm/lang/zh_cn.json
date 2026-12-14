@@ -1,7 +1,7 @@
 {
   "item.buildswarm.constructor_ray": "构造射线枪",
   "item.buildswarm.swarm_drone": "蜂群无人机",
-  "key.categories.buildswarm": "BuildSwarm 建造蜂群",
+  "key.category.buildswarm.controls": "BuildSwarm 建造蜂群",
   "buildswarm.menu": "BUILDSWARM // 建造终端",
   "buildswarm.search": "搜索结构 / 命名空间",
   "buildswarm.build": "投影所选结构",

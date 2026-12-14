@@ -1,7 +1,7 @@
 package com.pureneko.buildswarm.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
@@ -11,7 +11,6 @@ import org.lwjgl.glfw.GLFW;
 public final class ModeScreen extends Screen {
     private static final long OPEN_MS=300,CLOSE_MS=150;
     private final long opened=now();
-    private final ModeWheelRender wheel=new ModeWheelRender();
     private long closing,lastFrame;
     private int hovered=-1;
     private float upper,lower,arrow,angle;
@@ -19,11 +18,11 @@ public final class ModeScreen extends Screen {
     public ModeScreen() { super(Component.translatable("buildswarm.mode")); }
     @Override protected void init() {
         var window=minecraft.getWindow();
-        GLFW.glfwSetCursorPos(window.getWindow(),window.getScreenWidth()/2.0,window.getScreenHeight()/2.0);
+        GLFW.glfwSetCursorPos(window.handle(),window.getScreenWidth()/2.0,window.getScreenHeight()/2.0);
     }
     @Override public void tick() {
-        var window=minecraft.getWindow().getWindow(); var key=ClientBootstrap.MODE.getKey();
-        boolean pressed=key.getType()==InputConstants.Type.MOUSE?GLFW.glfwGetMouseButton(window,key.getValue())==GLFW.GLFW_PRESS:InputConstants.isKeyDown(window,key.getValue());
+        var window=minecraft.getWindow(); var key=ClientBootstrap.MODE.getKey();
+        boolean pressed=key.getType()==InputConstants.Type.MOUSE?GLFW.glfwGetMouseButton(window.handle(),key.getValue())==GLFW.GLFW_PRESS:InputConstants.isKeyDown(window,key.getValue());
         if(!pressed&&closing==0) {
             double x=minecraft.mouseHandler.xpos()*width/minecraft.getWindow().getScreenWidth();
             double y=minecraft.mouseHandler.ypos()*height/minecraft.getWindow().getScreenHeight();
@@ -34,7 +33,10 @@ public final class ModeScreen extends Screen {
         }
         if(closing!=0&&now()-closing>=CLOSE_MS) minecraft.setScreen(null);
     }
-    @Override public void render(GuiGraphics g,int mx,int my,float partial) {
+    @Override public void extractBackground(GuiGraphicsExtractor g,int mx,int my,float partial) {
+        if(com.pureneko.buildswarm.ClientConfig.UI_BLUR.get()) extractBlurredBackground(g);
+    }
+    @Override public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float partial) {
         int cx=width/2,cy=height/2,shortSide=Math.min(width,height);
         int radius=Math.max(18,Math.round(shortSide*0.385f));
         int inner=Math.max(9,Math.round(shortSide*0.135f));
@@ -57,10 +59,10 @@ public final class ModeScreen extends Screen {
             }
         }
         lastFrame=now;
-        g.pose().pushPose();
-        g.pose().translate(cx,cy,0);
-        g.pose().scale(scale,scale,1);
-        if(!wheel.draw(g,radius,inner,angle,upper,lower,arrow)) drawFallback(g,radius,inner);
+        g.pose().pushMatrix();
+        g.pose().translate(cx,cy);
+        g.pose().scale(scale,scale);
+        ModeWheelRender.draw(g,radius,inner,angle,upper,lower,arrow);
         int middle=(radius+inner)/2;
         // Idle icons retain the original 16px size. Only the pointed segment grows.
         float hoverScale=Math.clamp((radius-inner)/20f,1f,2.4f);
@@ -69,45 +71,20 @@ public final class ModeScreen extends Screen {
         if(hovered>=0) {
             var name=Component.translatable(hovered==0?"buildswarm.single":"buildswarm.batch");
             var label=(hovered==1)==ClientState.batch?Component.translatable("buildswarm.mode_active",name):name;
-            g.drawCenteredString(font,label,0,-4,0xFFFFFFFF);
+            g.centeredText(font,label,0,-4,0xFFFFFFFF);
         }
-        g.pose().popPose();
+        g.pose().popMatrix();
     }
 
-    private static void drawModeIcon(GuiGraphics g,ItemStack icon,int centerY,float highlight,float hoverScale) {
-        g.pose().pushPose();
-        g.pose().translate(0,centerY,0);
+    private static void drawModeIcon(GuiGraphicsExtractor g,ItemStack icon,int centerY,float highlight,float hoverScale) {
+        g.pose().pushMatrix();
+        g.pose().translate(0,centerY);
         float scale=1f+highlight*(hoverScale-1f);
-        g.pose().scale(scale,scale,1);
-        g.renderItem(icon,-8,-8);
-        g.pose().popPose();
+        g.pose().scale(scale,scale);
+        g.item(icon,-8,-8);
+        g.pose().popMatrix();
     }
 
-    private void drawFallback(GuiGraphics g,int radius,int inner) {
-        double dx=Math.sin(angle),dy=-Math.cos(angle);
-        for(int y=-radius;y<=radius;y++) {
-            int spanStart=-radius,previous=0;
-            float highlight=y<0?upper:lower;
-            for(int x=-radius;x<=radius;x++) {
-                double r=Math.hypot(x,y);
-                int color=0;
-                if(r<=radius) {
-                    color=0xE322232B;
-                    if(r>inner+4&&Math.abs(y)>1&&highlight>0.02f) {
-                        color=0xFF000000 | ((int)(34+105*highlight)<<16) | ((int)(35+38*highlight)<<8) | 40;
-                    }
-                    if(radius-r<1||Math.abs(r-inner)<0.7) color=0xC4ECF0F6;
-                    double along=x*dx+y*dy-inner,side=Math.abs(x*dy-y*dx);
-                    if(arrow>0.12f&&along>=-9&&along<=0&&side<=7&&Math.abs(along+side-(-2))<1.25) color=0xFFFFFFFF;
-                }
-                if(color==previous) continue;
-                if(previous!=0) g.fill(spanStart,y,x,y+1,previous);
-                spanStart=x; previous=color;
-            }
-            if(previous!=0) g.fill(spanStart,y,radius+1,y+1,previous);
-        }
-    }
-    @Override public void removed() { wheel.close(); }
     private int selection(double x,double y) { return Math.hypot(x-width/2.0,y-height/2.0)<15?-1:y<height/2.0?0:1; }
     private static float ease(float t) { return 1-(1-t)*(1-t)*(1-t); }
     private static long now() { return System.nanoTime()/1_000_000; }

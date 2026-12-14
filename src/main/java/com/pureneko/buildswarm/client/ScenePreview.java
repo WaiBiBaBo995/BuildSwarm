@@ -3,7 +3,13 @@ package com.pureneko.buildswarm.client;
 import com.mojang.math.Axis;
 import com.pureneko.buildswarm.data.*;
 import java.util.*;
-import net.minecraft.client.gui.GuiGraphics;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
+import net.minecraft.client.gui.render.pip.PictureInPictureRenderer;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.state.gui.pip.PictureInPictureRenderState;
+import org.joml.Matrix3x2f;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /** The same block-model preview is embedded in the building menu and JEI. */
 public final class ScenePreview {
@@ -19,27 +25,54 @@ public final class ScenePreview {
         bounds=Placement.footprint(parts,0);
         models=parts.stream().map(d->new PreviewBlocks(d.cells(),false)).toList();
     }
-    public void draw(GuiGraphics g,List<Definition> parts,int x,int y,int width,int height) {
+    public void draw(GuiGraphicsExtractor g,List<Definition> parts,int x,int y,int width,int height) {
         draw(g,parts,x,y,width,height,true);
     }
-    public void draw(GuiGraphics g,List<Definition> parts,int x,int y,int width,int height,boolean background) {
+    public void draw(GuiGraphicsExtractor g,List<Definition> parts,int x,int y,int width,int height,boolean background) {
         if(parts.isEmpty()||width<=0||height<=0) return;
         prepare(parts);
-        var box=bounds;
-        var min=box.min(); var max=box.max(); var anchor=box.anchor();
-        var pose=g.pose();
         if(background) g.fill(x,y,x+width,y+height,0xFF121218);
-        // JEI translates the pose to the recipe/widget origin; scissor bounds remain in screen coordinates.
-        var matrix=pose.last().pose(); var first=matrix.transformPosition(new org.joml.Vector3f(x,y,0)); var last=matrix.transformPosition(new org.joml.Vector3f(x+width,y+height,0));
-        g.enableScissor((int)Math.floor(Math.min(first.x,last.x)),(int)Math.floor(Math.min(first.y,last.y)),(int)Math.ceil(Math.max(first.x,last.x)),(int)Math.ceil(Math.max(first.y,last.y))); g.flush();
-        pose.pushPose(); pose.translate(x+width/2f+panX,y+height/2f+panY,150);
+        var matrix=new Matrix3x2f(g.pose());
+        var clip=g.peekScissorStack();
+        var area=new ScreenRectangle(x,y,width,height).transformMaxBounds(matrix);
+        var visible=clip==null?area:area.intersection(clip);
+        if(visible!=null) g.submitPictureInPictureRenderState(new Frame(x,y,x+width,y+height,matrix,clip,visible,
+            cached,models,bounds,yaw,pitch,zoom,panX,panY));
+    }
+
+    // Snapshot camera controls as each thumbnail is extracted, including JEI's local translation.
+    record Frame(int x0,int y0,int x1,int y1,Matrix3x2f pose,ScreenRectangle scissorArea,ScreenRectangle bounds,
+                 List<Definition> parts,List<PreviewBlocks> models,Placement.Footprint footprint,
+                 float yaw,float pitch,float zoom,float panX,float panY) implements PictureInPictureRenderState {
+        @Override public float scale() { return 1; }
+    }
+
+    static final class Renderer extends PictureInPictureRenderer<Frame> {
+        Renderer(MultiBufferSource.BufferSource source) { super(source); }
+        @Override public Class<Frame> getRenderStateClass() { return Frame.class; }
+        @Override protected String getTextureLabel() { return "BuildSwarm structure"; }
+        @Override protected float getTranslateY(int height,int guiScale) { return height/2f; }
+        @Override protected void renderToTexture(Frame frame,PoseStack pose) {
+            renderModel(frame,pose,bufferSource);
+        }
+    }
+
+    private static void renderModel(Frame frame,PoseStack pose,MultiBufferSource buffers) {
+        var box=frame.footprint();
+        var min=box.min(); var max=box.max(); var anchor=box.anchor();
+        int width=frame.x1()-frame.x0(),height=frame.y1()-frame.y0();
+        float pitch=frame.pitch(),yaw=frame.yaw(),zoom=frame.zoom();
+        var cached=frame.parts();
+        var models=frame.models();
+        pose.pushPose();
+        pose.translate(frame.panX(),frame.panY(),0);
         // Fit the rotated bounds to the available width and height, including flat platforms.
         double sx=max.getX()-min.getX()+1,sy=max.getY()-min.getY()+1,sz=max.getZ()-min.getZ()+1;
         double cy=Math.abs(Math.cos(Math.toRadians(yaw))),syaw=Math.abs(Math.sin(Math.toRadians(yaw)));
         double cp=Math.abs(Math.cos(Math.toRadians(pitch))),sp=Math.abs(Math.sin(Math.toRadians(pitch)));
         double projectedWidth=sx*cy+sz*syaw,projectedHeight=sy*cp+(sx*syaw+sz*cy)*sp;
         float scale=(float)(Math.min(width/projectedWidth,height/projectedHeight)*0.87)*zoom;
-        pose.scale(scale,-scale,scale); pose.mulPose(Axis.XP.rotationDegrees(pitch)); pose.mulPose(Axis.YP.rotationDegrees(yaw));
+        pose.scale(scale,-scale,-scale); pose.mulPose(Axis.XP.rotationDegrees(pitch)); pose.mulPose(Axis.YP.rotationDegrees(yaw));
         pose.translate(-anchor.getX()-min.getX()-sx/2,-anchor.getY()-min.getY()-sy/2,-anchor.getZ()-min.getZ()-sz/2);
         int n=0;
         parts: for(int i=0;i<cached.size();i++) {
@@ -48,11 +81,11 @@ public final class ScenePreview {
                 if(n++>=32768) break parts;
                 pose.pushPose();
                 pose.translate(c.pos().getX(),c.pos().getY(),c.pos().getZ());
-                model.draw(c,pose,g.bufferSource());
+                model.draw(c,pose,buffers);
                 pose.popPose();
             }
         }
-        g.flush(); pose.popPose(); g.disableScissor();
+        pose.popPose();
     }
     static Definition compact(Definition definition) {
         var parts=List.of(definition);

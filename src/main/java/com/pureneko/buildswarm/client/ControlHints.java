@@ -2,7 +2,7 @@ package com.pureneko.buildswarm.client;
 
 import java.util.List;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /** Timing and layout of the key list are independent of the status above the hotbar. */
 final class ControlHints {
@@ -34,8 +34,7 @@ final class ControlHints {
         return new Layout(step,scale,(float)Math.floor((height-total*scale)/2));
     }
 
-    @SuppressWarnings("deprecation") // Batch the pixel bevels with GuiGraphics on 1.21.1.
-    static void draw(GuiGraphics g,Font font,List<Hint> hints,int bottom,int statusWidth) {
+    static void draw(GuiGraphicsExtractor g,Font font,List<Hint> hints,int bottom,int statusWidth) {
         if(hints.isEmpty()) return;
         int[] widths=new int[hints.size()];
         for(int i=0;i<hints.size();i++) {
@@ -44,28 +43,28 @@ final class ControlHints {
         }
         var layout=layout(g.guiWidth(),g.guiHeight(),widths,bottom,statusWidth);
         var pose=g.pose();
-        pose.pushPose();
-        pose.translate(5,layout.top(),0);
-        pose.scale(layout.scale(),layout.scale(),1);
-        g.drawManaged(()->{
+        pose.pushMatrix();
+        pose.translate(5,layout.top());
+        pose.scale(layout.scale(),layout.scale());
+        {
             int height=layout.step()-1;
             for(int i=0;i<hints.size();i++) {
                 var hint=hints.get(i);
                 int y=i*layout.step(),width=hint.capWidth(font);
                 float fit=Math.min(1f,(g.guiWidth()/2f-17)/(widths[i]*layout.scale()));
-                pose.pushPose();
-                pose.scale(fit,1,1);
+                pose.pushMatrix();
+                pose.scale(fit,1);
                 keycap(g,y,width,height);
                 int textY=y+Math.max(1,(height-font.lineHeight-1)/2);
-                g.drawString(font,hint.key(),(width-font.width(hint.key()))/2,textY,0xFFFFFFFF,true);
-                g.drawString(font,hint.action(),width+2,textY,0xFFFFFFFF,true);
-                pose.popPose();
+                g.text(font,hint.key(),(width-font.width(hint.key()))/2,textY,0xFFFFFFFF,true);
+                g.text(font,hint.action(),width+2,textY,0xFFFFFFFF,true);
+                pose.popMatrix();
             }
-        });
-        pose.popPose();
+        }
+        pose.popMatrix();
     }
 
-    private static void keycap(GuiGraphics g,int y,int w,int h) {
+    private static void keycap(GuiGraphicsExtractor g,int y,int w,int h) {
         int bottom=y+h;
         // Stepped corners, dark skirt, raised face and a single-pixel highlight.
         g.fill(1,y,w-1,bottom,0xFF090B10);

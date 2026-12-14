@@ -1,7 +1,7 @@
 {
   "item.buildswarm.constructor_ray": "Constructor Ray",
   "item.buildswarm.swarm_drone": "Swarm Drone",
-  "key.categories.buildswarm": "BuildSwarm",
+  "key.category.buildswarm.controls": "BuildSwarm",
   "buildswarm.menu": "BUILDSWARM // CONSTRUCTION",
   "buildswarm.search": "Search structures / namespace",
   "buildswarm.build": "Project structure",

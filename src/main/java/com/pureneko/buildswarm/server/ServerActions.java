@@ -1,5 +1,6 @@
 package com.pureneko.buildswarm.server;
 
+import com.pureneko.buildswarm.util.TagIO;
 import com.pureneko.buildswarm.util.UserMessageException;
 import com.pureneko.buildswarm.*;
 import com.pureneko.buildswarm.data.*;
@@ -11,7 +12,7 @@ import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.*;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.*;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.*;
@@ -22,7 +23,7 @@ public final class ServerActions {
     public static final Map<UUID,Session> SESSIONS=new HashMap<>();
     public static final class Session {
         public BlockPos cornerA,cornerB;
-        public ResourceLocation selected;
+        public Identifier selected;
         public Definition selectedPreview;
         public boolean developer;
         boolean rayDemolition;
@@ -39,17 +40,17 @@ public final class ServerActions {
         boolean requireRelease,confirmedContents,trackingJobs;
     }
     public static void handle(ServerPlayer p,CompoundTag t) {
-        String op=t.getString("op");
+        String op=t.getStringOr("op", "");
         if(op.equals("drone_click")) { droneClick(p,t); return; }
         // The tool can leave the hand while an open menu or a paste response exits demolition.
-        boolean clearRay=op.equals("ray_mode")&&!t.getBoolean("demolish");
+        boolean clearRay=op.equals("ray_mode")&&!t.getBooleanOr("demolish", false);
         if(!clearRay&&(p.isSpectator()||(!p.getMainHandItem().is(BuildSwarm.RAY)&&!op.equals("ae_transfer")&&!op.equals("developer")))) {
             if(op.equals("build")) buildResult(p,t,false);
             if(op.equals("editor_save")) WorldStructurePack.failure(p,new UserMessageException("editor.gun"));
             if(op.equals("library")) LibraryActions.failed(p,t,new UserMessageException("editor.gun"));
             return;
         }
-        var s=SESSIONS.computeIfAbsent(p.getUUID(),id->new Session()); long now=p.serverLevel().getGameTime();
+        var s=SESSIONS.computeIfAbsent(p.getUUID(),id->new Session()); long now=p.level().getGameTime();
         if(s.packetTick!=now) { s.packetTick=now; s.packets=0; }
         if(++s.packets>40) {
             if(op.equals("build")) buildResult(p,t,false);
@@ -60,14 +61,14 @@ public final class ServerActions {
         try {
             switch(op) {
                 case "ray_mode" -> {
-                    boolean next=t.getBoolean("demolish");
+                    boolean next=t.getBooleanOr("demolish", false);
                     if(next!=s.rayDemolition) {
                         s.rayDemolition=next;
-                        syncRay(p,s,t.getBoolean("animate"));
+                        syncRay(p,s,t.getBooleanOr("animate", false));
                     }
                 }
                 case "developer" -> {
-                    if(!p.hasPermissions(2)) {
+                    if(!p.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) {
                         if(s.developer) { s.developer=false; syncCatalog(p); }
                         notice(p,"editor.denied");
                         return;
@@ -77,7 +78,7 @@ public final class ServerActions {
                     notice(p,s.developer?"editor.on":"editor.off");
                 }
                 case "editor_save" -> {
-                    if(!s.developer||!p.hasPermissions(2)) throw new UserMessageException("editor.denied");
+                    if(!s.developer||!p.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) throw new UserMessageException("editor.denied");
                     WorldStructurePack.save(p,s,t);
                 }
                 case "demo_hover" -> Network.send(p,demolitionHover(p));
@@ -87,7 +88,7 @@ public final class ServerActions {
                 case "ae_toggle" -> {
                     if(ModList.get().isLoaded("ae2")&&now-s.lastAeToggle>=3) {
                         s.lastAeToggle=now;
-                        p.getPersistentData().putBoolean(AE_MATERIALS,t.getBoolean("enabled"));
+                        p.getPersistentData().putBoolean(AE_MATERIALS,t.getBooleanOr("enabled", false));
                         sendAeStatus(p);
                     } else sendAeStatus(p);
                 }
@@ -100,19 +101,19 @@ public final class ServerActions {
                 case "pick_structure" -> {
                     if(s.lastPick==now||s.rayDemolition) return;
                     s.lastPick=now;
-                    var result=pickStructure(p,t.getInt("request"));
+                    var result=pickStructure(p,t.getIntOr("request", 0));
                     if(result!=null) Network.send(p,result);
                 }
                 case "select" -> {
                     s.library.clearProjection();
-                    s.selected=ResourceLocation.parse(t.getString("id")); s.projectedBlueprint=null;
-                    s.selectedPreview=t.contains("revision")&&t.getLong("revision")!=StructureCatalog.revision
+                    s.selected=Identifier.parse(t.getStringOr("id", "")); s.projectedBlueprint=null;
+                    s.selectedPreview=t.contains("revision")&&t.getLongOr("revision", 0)!=StructureCatalog.revision
                         ? null : StructureCatalog.ALL.get(s.selected);
                 }
                 case "clear_projection" -> { s.selected=null; s.selectedPreview=null; s.projectedBlueprint=null; s.library.clearProjection(); }
                 case "paste" -> {
                     var preview=BlueprintService.resolve(p);
-                    boolean confirmed=t.getBoolean("confirm")&&preview.equals(s.preview);
+                    boolean confirmed=t.getBooleanOr("confirm", false)&&preview.equals(s.preview);
                     sendBlueprint(p,s,preview,confirmed&&!preview.parts().isEmpty());
                 }
                 case "build" -> {
@@ -124,7 +125,7 @@ public final class ServerActions {
                             throw new UserMessageException("editor.preview_changed");
                         }
                         parts=s.library.resolveProjection(p);
-                        PersonalTemplate.checkBatch(parts.size(),t.getInt("count"));
+                        PersonalTemplate.checkBatch(parts.size(),t.getIntOr("count", 0));
                     } else if(s.projectedBlueprint!=null) {
                         var preview=BlueprintService.resolve(p);
                         if(!preview.equals(s.projectedBlueprint)||preview.parts().isEmpty()) {
@@ -146,8 +147,8 @@ public final class ServerActions {
                         }
                         parts=List.of(def);
                     }
-                    BuildService.start(p,parts,pos(t,"origin"),Math.floorMod(t.getInt("rotation"),4),t.getInt("dx"),t.getInt("dz"),t.getInt("count"));
-                    if(!t.getBoolean("continueProjection")) {
+                    BuildService.start(p,parts,pos(t,"origin"),Math.floorMod(t.getIntOr("rotation", 0),4),t.getIntOr("dx", 0),t.getIntOr("dz", 0),t.getIntOr("count", 0));
+                    if(!t.getBooleanOr("continueProjection", false)) {
                         s.selected=null;
                         s.selectedPreview=null;
                         s.projectedBlueprint=null;
@@ -158,13 +159,13 @@ public final class ServerActions {
                 }
                 case "corner" -> {
                     var target=aim(p); if(target.getType()!=HitResult.Type.BLOCK) throw new UserMessageException("error.aim_block");
-                    if(t.getBoolean("second")) s.cornerB=target.getBlockPos(); else s.cornerA=target.getBlockPos();
+                    if(t.getBooleanOr("second", false)) s.cornerB=target.getBlockPos(); else s.cornerA=target.getBlockPos();
                     var out=Network.message("corners"); if(s.cornerA!=null) out.putLong("a",s.cornerA.asLong()); if(s.cornerB!=null) out.putLong("b",s.cornerB.asLong()); Network.send(p,out);
                 }
                 case "copy_begin" -> { s.cornerA=s.cornerB=null; s.selection.clear(); s.demolishing=List.of(); s.warned=List.of(); s.requireRelease=false; sendSelection(p,s); }
                 case "copy" -> {
                     if(s.cornerA==null||s.cornerB==null) throw new UserMessageException("error.corners");
-                    if(GunData.hasBlueprint(p.getMainHandItem())&&!t.getBoolean("overwrite")) { Network.send(p,Network.message("confirm_overwrite")); return; }
+                    if(GunData.hasBlueprint(p.getMainHandItem())&&!t.getBooleanOr("overwrite", false)) { Network.send(p,Network.message("confirm_overwrite")); return; }
                     expensive(s,now);
                     var blueprint=BlueprintService.capture(p,s.cornerA,s.cornerB); GunData.blueprint(p.getMainHandItem(),blueprint); p.containerMenu.broadcastChanges();
                     sendBlueprint(p,s,BlueprintService.resolve(p),false); notice(p,"notice.blueprint_saved");
@@ -183,7 +184,7 @@ public final class ServerActions {
                 case "demo_clear" -> { s.selection.clear(); s.stroke.clear(); s.demolishing=List.of(); s.warned=List.of(); s.requireRelease=false; sendSelection(p,s); progress(p,s); }
                 case "demo_start" -> { s.lastHeartbeat=now; if(!s.requireRelease) beginDemolition(p,s); }
                 case "demo_stop" -> { s.stroke.clear(); s.demolishing=List.of(); s.progress=0; s.requireRelease=false; progress(p,s); }
-                case "cancel_job" -> { expensive(s,now); BuildService.cancel(p,t.getUUID("id")); }
+                case "cancel_job" -> { expensive(s,now); BuildService.cancel(p,TagIO.getUUID(t,"id")); }
                 case "claim" -> { expensive(s,now); BuildService.claim(p); }
                 default -> { }
             }
@@ -195,35 +196,35 @@ public final class ServerActions {
         }
     }
     static InventoryTransaction.ExternalMaterials meMaterials(ServerPlayer player) {
-        return ModList.get().isLoaded("ae2")&&player.getPersistentData().getBoolean(AE_MATERIALS)
+        return ModList.get().isLoaded("ae2")&&player.getPersistentData().getBooleanOr(AE_MATERIALS, false)
             ? Ae2Integration.materials(player) : null;
     }
     private static void sendAeStatus(ServerPlayer player) {
         var status=Network.message("ae_status");
-        boolean enabled=ModList.get().isLoaded("ae2")&&player.getPersistentData().getBoolean(AE_MATERIALS);
+        boolean enabled=ModList.get().isLoaded("ae2")&&player.getPersistentData().getBooleanOr(AE_MATERIALS, false);
         status.putBoolean("enabled",enabled);
         status.putBoolean("connected",enabled&&meMaterials(player)!=null);
         Network.send(player,status);
     }
     private static void buildResult(ServerPlayer p,CompoundTag request,boolean accepted) {
-        var result=Network.message("build_result"); result.putInt("request",request.getInt("request"));
+        var result=Network.message("build_result"); result.putInt("request",request.getIntOr("request", 0));
         result.putBoolean("accepted",accepted); Network.send(p,result);
     }
     private static void droneClick(ServerPlayer p,CompoundTag t) {
-        if(p.isSpectator()||t.getInt("menu")!=p.containerMenu.containerId) return;
+        if(p.isSpectator()||t.getIntOr("menu", 0)!=p.containerMenu.containerId) return;
         net.minecraft.world.item.ItemStack gun;
         if(t.contains("inventorySlot")&&p.isCreative()) {
-            int index=t.getInt("inventorySlot"); if(index<0||index>=p.getInventory().getContainerSize()) return; gun=p.getInventory().getItem(index);
+            int index=t.getIntOr("inventorySlot", 0); if(index<0||index>=p.getInventory().getContainerSize()) return; gun=p.getInventory().getItem(index);
         } else {
-            int index=t.getInt("slot"); if(index<0||index>=p.containerMenu.slots.size()) return;
+            int index=t.getIntOr("slot", 0); if(index<0||index>=p.containerMenu.slots.size()) return;
             var slot=p.containerMenu.getSlot(index); if(!slot.allowModification(p)) return; gun=slot.getItem();
         }
         if(!gun.is(BuildSwarm.RAY)) return;
-        int index=t.getInt("droneSlot"),button=t.getInt("button");
+        int index=t.getIntOr("droneSlot", 0),button=t.getIntOr("button", 0);
         if(index < -1 || index >= 16 || button < 0 || button > 1) return;
         boolean creativeInventory=t.contains("inventorySlot")&&p.isCreative();
         if(creativeInventory) {
-            var supplied=net.minecraft.world.item.ItemStack.parseOptional(p.registryAccess(),t.getCompound("creativeCursor"));
+            var supplied=TagIO.parseOptional(p.registryAccess(),t.getCompoundOrEmpty("creativeCursor"));
             if((!supplied.isEmpty()&&!supplied.is(BuildSwarm.DRONE))||supplied.getCount()>64) return;
             p.containerMenu.setCarried(supplied);
         }
@@ -236,7 +237,7 @@ public final class ServerActions {
             }
         } else if(index<Config.DRONE_SLOTS.get()||amounts[index]>0) {
             int stored=amounts[index];
-            if(button==0&&t.getBoolean("shift")&&cursor.isEmpty()) {
+            if(button==0&&t.getBooleanOr("shift", false)&&cursor.isEmpty()) {
                 amounts[index]-=insertDrones(p,stored);
             } else if(cursor.isEmpty()&&stored>0) {
                 int n=button==0?stored:(stored+1)/2;
@@ -249,7 +250,7 @@ public final class ServerActions {
         }
         p.containerMenu.broadcastFullState();
         if(creativeInventory) {
-            var out=Network.message("drone_inventory"); out.putInt("slot",t.getInt("inventorySlot")); out.putIntArray("slots",GunData.droneSlots(gun)); if(!p.containerMenu.getCarried().isEmpty()) out.put("cursor",p.containerMenu.getCarried().save(p.registryAccess())); Network.send(p,out);
+            var out=Network.message("drone_inventory"); out.putInt("slot",t.getIntOr("inventorySlot", 0)); out.putIntArray("slots",GunData.droneSlots(gun)); if(!p.containerMenu.getCarried().isEmpty()) out.put("cursor",TagIO.save(p.containerMenu.getCarried(),p.registryAccess())); Network.send(p,out);
         }
         if(current!=GunData.drones(gun)) BuildEffects.sound(p,net.minecraft.sounds.SoundEvents.BUNDLE_INSERT,0.45f,1.2f);
     }
@@ -268,14 +269,14 @@ public final class ServerActions {
     }
     private static void expensive(Session s,long now) { if(now-s.lastExpensive<5) throw new UserMessageException("error.wait"); s.lastExpensive=now; }
     private static void beginDemolition(ServerPlayer p,Session s) {
-        var data=SwarmSavedData.get(p.serverLevel());
+        var data=SwarmSavedData.get(p.level());
         var aimed=s.selection.isEmpty()?target(p):null;
         List<UUID> ids=aimed==null?List.copyOf(s.selection):List.of(aimed.id);
         if(ids.isEmpty()) return;
         if(ids.equals(s.demolishing)) return;
         double seconds=0; boolean contents=false;
-        for(var id:ids) { var r=data.structures.get(id); if(r==null) throw new UserMessageException("error.structure_missing"); validateDemolition(p,r); seconds+=Rules.demolitionSeconds(r.cells.size(),Config.DEMOLISH_BASE.get()); contents|=r.cells.stream().anyMatch(c->WorldSafety.hasContents(p.serverLevel(),c.pos())); }
-        long now=p.serverLevel().getGameTime();
+        for(var id:ids) { var r=data.structures.get(id); if(r==null) throw new UserMessageException("error.structure_missing"); validateDemolition(p,r); seconds+=Rules.demolitionSeconds(r.cells.size(),Config.DEMOLISH_BASE.get()); contents|=r.cells.stream().anyMatch(c->WorldSafety.hasContents(p.level(),c.pos())); }
+        long now=p.level().getGameTime();
         if(contents&&(!ids.equals(s.warned)||now>s.warningUntil)) {
             s.warned=ids; s.warningUntil=now+200; s.requireRelease=true;
             notice(p,"notice.demolition_contents"); return;
@@ -286,8 +287,8 @@ public final class ServerActions {
         for(var p:level.players()) {
             var s=SESSIONS.get(p.getUUID()); if(s==null) continue;
             s.library.tick(level.getGameTime());
-            if(s.rayDemolition||s.visibleRaySlot>=0||s.lastHotbarSlot!=p.getInventory().selected) syncRay(p,s,false);
-            if(s.developer&&(!p.hasPermissions(2)||p.isSpectator())) { s.developer=false; syncCatalog(p); }
+            if(s.rayDemolition||s.visibleRaySlot>=0||s.lastHotbarSlot!=p.getInventory().getSelectedSlot()) syncRay(p,s,false);
+            if(s.developer&&(!p.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)||p.isSpectator())) { s.developer=false; syncCatalog(p); }
             if(!s.demolishing.isEmpty()) {
                 if(!p.getMainHandItem().is(BuildSwarm.RAY)||p.isSpectator()||level.getGameTime()-s.lastHeartbeat>8) { s.demolishing=List.of(); s.progress=0; progress(p,s); }
                 else try {
@@ -317,17 +318,17 @@ public final class ServerActions {
     // The equip gesture and the demolition colour travel together, without writing item data.
     private static int redSlot(ServerPlayer player,Session session) {
         return session.rayDemolition&&!player.isSpectator()&&player.getMainHandItem().is(BuildSwarm.RAY)
-            ?player.getInventory().selected:-1;
+            ?player.getInventory().getSelectedSlot():-1;
     }
     private static CompoundTag rayAppearance(ServerPlayer player,boolean red,boolean animate) {
         var out=Network.message("ray_mode");
-        out.putUUID("player",player.getUUID());
+        TagIO.putUUID(out,"player",player.getUUID());
         out.putBoolean("demolish",red);
         out.putBoolean("animate",animate);
         return out;
     }
     static void syncRay(ServerPlayer player,Session session,boolean animate) {
-        int selected=player.getInventory().selected;
+        int selected=player.getInventory().getSelectedSlot();
         boolean equip=session.lastHotbarSlot>=0&&session.lastHotbarSlot!=selected&&!animate
             &&player.getMainHandItem().is(BuildSwarm.RAY)&&!player.isSpectator();
         session.lastHotbarSlot=selected;
@@ -344,9 +345,9 @@ public final class ServerActions {
     }
     private static void validateDemolition(ServerPlayer p,StructureRecord r) {
         if(!r.complete) throw new UserMessageException("error.construction_unfinished");
-        if(Config.OWNER_ONLY.get()&&!r.owner.equals(p.getUUID())&&!p.hasPermissions(2)) throw new UserMessageException("error.owner");
+        if(Config.OWNER_ONLY.get()&&!r.owner.equals(p.getUUID())&&!p.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) throw new UserMessageException("error.owner");
         if(r.bounds.distanceToSqr(p.position())>64*64) throw new UserMessageException("error.demolition_range");
-        for(var c:r.cells) if(!p.serverLevel().hasChunkAt(c.pos())||!WorldSafety.breakAllowed(p,p.serverLevel(),c.pos())) throw new UserMessageException("error.demolition_denied");
+        for(var c:r.cells) if(!p.level().hasChunkAt(c.pos())||!WorldSafety.breakAllowed(p,p.level(),c.pos())) throw new UserMessageException("error.demolition_denied");
     }
     public static void dismantle(ServerLevel level,StructureRecord r,ServerPlayer executor) {
         var data=SwarmSavedData.get(level); if(!data.structures.containsKey(r.id)) return;
@@ -357,14 +358,14 @@ public final class ServerActions {
             else { var owner=level.getServer().getPlayerList().getPlayer(r.owner); if(owner!=null) InventoryTransaction.refund(owner,r.paid); else data.pending.computeIfAbsent(r.owner,id->new ArrayList<>()).addAll(r.paid); }
         } data.changed();
     }
-    public static boolean canView(ServerPlayer p,ResourceLocation id) {
+    public static boolean canView(ServerPlayer p,Identifier id) {
         if(!StructureCatalog.hidden(id)) return true;
         var session=SESSIONS.get(p.getUUID());
-        return session!=null&&session.developer&&!p.isSpectator()&&p.hasPermissions(2);
+        return session!=null&&session.developer&&!p.isSpectator()&&p.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER);
     }
     public static void syncCatalog(ServerPlayer p) {
         var session=SESSIONS.computeIfAbsent(p.getUUID(),id->new Session());
-        boolean editor=session.developer&&!p.isSpectator()&&p.hasPermissions(2);
+        boolean editor=session.developer&&!p.isSpectator()&&p.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER);
         var clear=Network.message("catalog_clear");
         clear.putBoolean("developer",editor);
         clear.putLong("revision",StructureCatalog.revision);
@@ -432,20 +433,20 @@ public final class ServerActions {
     static CompoundTag demolitionHover(ServerPlayer p) {
         var hit=aim(p);
         var out=Network.message("demo_hover");
-        out.putString("Dimension",p.serverLevel().dimension().location().toString());
+        out.putString("Dimension",p.level().dimension().identifier().toString());
         if(hit.getType()==HitResult.Type.BLOCK) {
             var pos=hit.getBlockPos();
             out.putLong("pos",pos.asLong());
-            var record=SwarmSavedData.get(p.serverLevel()).at(pos);
-            if(record!=null) out.putUUID("id",record.id);
+            var record=SwarmSavedData.get(p.level()).at(pos);
+            if(record!=null) TagIO.putUUID(out,"id",record.id);
         }
         return out;
     }
     public static void syncWorld(ServerPlayer p,Session s) {
-        var data=SwarmSavedData.get(p.serverLevel()); var out=Network.message("world"); var list=new ListTag();
-        out.putString("Dimension",p.serverLevel().dimension().location().toString());
+        var data=SwarmSavedData.get(p.level()); var out=Network.message("world"); var list=new ListTag();
+        out.putString("Dimension",p.level().dimension().identifier().toString());
         double range=Config.HIGHLIGHT_RANGE.get();
-        if(p.getMainHandItem().is(BuildSwarm.RAY)) for(var r:data.structures.values()) if(r.bounds.distanceToSqr(p.position())<=range*range&&p.serverLevel().hasChunkAt(r.cells.getFirst().pos())) list.add(r.summary()); out.put("Structures",list);
+        if(p.getMainHandItem().is(BuildSwarm.RAY)) for(var r:data.structures.values()) if(r.bounds.distanceToSqr(p.position())<=range*range&&p.level().hasChunkAt(r.cells.getFirst().pos())) list.add(r.summary()); out.put("Structures",list);
         var jobs=new ListTag();
         for(var j:data.jobs) {
             var row=j.summary(); int placed=0,total=0; AABB bounds=null;
@@ -469,19 +470,19 @@ public final class ServerActions {
         s.trackingJobs=!jobs.isEmpty();
         out.put("Jobs",jobs); out.putInt("PendingDrones",data.pendingDrones.getOrDefault(p.getUUID(),0)); Network.send(p,out);
     }
-    private static void sendSelection(ServerPlayer p,Session s) { var out=Network.message("selection"); var a=new ListTag(); for(var id:s.selection) a.add(NbtUtils.createUUID(id)); out.put("Ids",a); Network.send(p,out); }
+    private static void sendSelection(ServerPlayer p,Session s) { var out=Network.message("selection"); var a=new ListTag(); for(var id:s.selection) a.add(TagIO.createUUID(id)); out.put("Ids",a); Network.send(p,out); }
     private static void progress(ServerPlayer p,Session s) { var out=Network.message("progress"); out.putInt("value",s.progress); out.putInt("total",s.total); out.putInt("count",s.demolishing.size()); Network.send(p,out); }
     public static void notice(ServerPlayer player,String key,Object... arguments) {
-        if(player!=null) player.displayClientMessage(Component.translatable("buildswarm."+key,arguments),true);
+        if(player!=null) player.sendSystemMessage(Component.translatable("buildswarm."+key,arguments),true);
     }
     private static void report(ServerPlayer player, Exception error) {
-        if(error instanceof UserMessageException message) player.displayClientMessage(message.component(),true);
+        if(error instanceof UserMessageException message) player.sendSystemMessage(message.component(),true);
         else {
             BuildSwarm.LOG.debug("BuildSwarm server action failed",error);
             notice(player,"error.failed");
         }
     }
-    private static BlockPos pos(CompoundTag t,String key) { if(!t.contains(key,Tag.TAG_LONG)) throw new UserMessageException("error.position_missing"); return BlockPos.of(t.getLong(key)); }
-    public static BlockHitResult aim(ServerPlayer p) { var eye=p.getEyePosition(); return p.serverLevel().clip(new ClipContext(eye,eye.add(p.getLookAngle().scale(Config.RANGE.get())),ClipContext.Block.OUTLINE,ClipContext.Fluid.NONE,p)); }
-    private static StructureRecord target(ServerPlayer p) { var hit=aim(p); return hit.getType()==HitResult.Type.BLOCK?SwarmSavedData.get(p.serverLevel()).at(hit.getBlockPos()):null; }
+    private static BlockPos pos(CompoundTag t,String key) { if(!(t.get(key) instanceof net.minecraft.nbt.LongTag)) throw new UserMessageException("error.position_missing"); return BlockPos.of(t.getLongOr(key, 0)); }
+    public static BlockHitResult aim(ServerPlayer p) { var eye=p.getEyePosition(); return p.level().clip(new ClipContext(eye,eye.add(p.getLookAngle().scale(Config.RANGE.get())),ClipContext.Block.OUTLINE,ClipContext.Fluid.NONE,p)); }
+    private static StructureRecord target(ServerPlayer p) { var hit=aim(p); return hit.getType()==HitResult.Type.BLOCK?SwarmSavedData.get(p.level()).at(hit.getBlockPos()):null; }
 }

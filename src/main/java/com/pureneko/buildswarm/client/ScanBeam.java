@@ -1,6 +1,10 @@
 package com.pureneko.buildswarm.client;
 
 import com.mojang.blaze3d.vertex.*;
+import com.mojang.blaze3d.pipeline.*;
+import com.mojang.blaze3d.platform.CompareOp;
+import com.pureneko.buildswarm.BuildSwarm;
+import net.minecraft.client.renderer.rendertype.*;
 import com.pureneko.buildswarm.data.Cell;
 import java.util.List;
 import net.minecraft.client.Camera;
@@ -11,12 +15,14 @@ import org.joml.Matrix4f;
 
 /** One active projector. Rebuild the contact geometry only on a new server preview. */
 final class ScanBeam {
-    static ShaderInstance shader;
-    static final RenderType LAYER=RenderType.create("buildswarm_scan",DefaultVertexFormat.POSITION_TEX_COLOR,
-        VertexFormat.Mode.TRIANGLES,4096,RenderType.CompositeState.builder()
-            .setShaderState(new RenderStateShard.ShaderStateShard(()->shader))
-            .setCullState(RenderStateShard.NO_CULL).setWriteMaskState(RenderStateShard.COLOR_WRITE)
-            .setTransparencyState(RenderStateShard.TRANSLUCENT_TRANSPARENCY).createCompositeState(false));
+    static final RenderPipeline PIPELINE=RenderPipeline.builder(RenderPipelines.MATRICES_PROJECTION_SNIPPET)
+        .withLocation(BuildSwarm.id("pipeline/scan"))
+        .withVertexShader(BuildSwarm.id("core/scan_beam"))
+        .withFragmentShader(BuildSwarm.id("core/scan_beam"))
+        .withCull(false).withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR,VertexFormat.Mode.TRIANGLES)
+        .withDepthStencilState(new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL,false))
+        .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT)).build();
+    static final RenderType LAYER=RenderType.create("buildswarm_scan",RenderSetup.builder(PIPELINE).createRenderSetup());
     private static final int SHEET=0, CONTACT=128, LENS=255;
     private List<Cell> window;
     private ScanSurface surface,previous;
@@ -24,25 +30,24 @@ final class ScanBeam {
 
     void draw(BlockGetter level,PoseStack pose,MultiBufferSource buffers,Camera camera,Vec3 source,
               List<Cell> cells,int index,int count,boolean drone,long now,long appeared) {
-        if(shader==null) return;
         if(window!=cells) {
             window=cells;
-            var next=ScanSurface.select(level,cells,index,count,source,camera.getPosition(),drone);
+            var next=ScanSurface.select(level,cells,index,count,source,camera.position(),drone);
             previous=next.equals(surface)?null:surface;
             surface=next;
             changed=now;
         }
-        var origin=source.subtract(camera.getPosition());
+        var origin=source.subtract(camera.position());
         var out=buffers.getBuffer(LAYER);
         int phase=(int)Math.round(ScanSurface.phase(now-appeared,index)*255);
         var mesh=new Mesh(out,pose.last().pose(),phase,drone?178:255);
         // Fade between real faces instead of sliding a bright stripe through gaps.
         double mix=previous==null?1:Math.clamp((now-changed)/95.0,0,1);
-        if(mix<1) mesh.project(previous,origin,camera.getPosition(),1-mix);
+        if(mix<1) mesh.project(previous,origin,camera.position(),1-mix);
         else previous=null;
-        mesh.project(surface,origin,camera.getPosition(),mix);
+        mesh.project(surface,origin,camera.position(),mix);
         double radius=drone?0.17:0.105;
-        mesh.quad(origin,new Vec3(camera.getLeftVector()).scale(radius),new Vec3(camera.getUpVector()).scale(radius),LENS,255);
+        mesh.quad(origin,new Vec3(camera.leftVector()).scale(radius),new Vec3(camera.upVector()).scale(radius),LENS,255);
     }
 
     // UV describes the triangle or face. Color carries phase, beam weight, part and opacity.

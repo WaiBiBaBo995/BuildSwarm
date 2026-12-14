@@ -1,15 +1,16 @@
 package com.pureneko.buildswarm.client;
 
+import com.pureneko.buildswarm.util.TagIO;
 import com.pureneko.buildswarm.ClientConfig;
 import com.pureneko.buildswarm.network.Network;
 import java.util.List;
 import java.util.UUID;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import org.lwjgl.glfw.GLFW;
 
 import static com.pureneko.buildswarm.client.SwarmUi.*;
@@ -45,19 +46,21 @@ public final class TaskScreen extends Screen {
 
     private List<CompoundTag> ownJobs() {
         var owner=minecraft.player.getUUID();
-        return ClientState.jobs.stream().filter(job->owner.equals(job.getUUID("Owner"))).toList();
+        return ClientState.jobs.stream().filter(job->owner.equals(TagIO.getUUID(job,"Owner"))).toList();
     }
 
     // Resolve the actual row the player saw, even if a completed task just left the list.
     private void cancelJob(UUID id) {
-        if(id==null||ownJobs().stream().noneMatch(job->id.equals(job.getUUID("Id")))) return;
+        if(id==null||ownJobs().stream().noneMatch(job->id.equals(TagIO.getUUID(job,"Id")))) return;
         var out=Network.message("cancel_job");
-        out.putUUID("id",id);
+        TagIO.putUUID(out,"id",id);
         Network.request(out);
     }
 
-    @Override public void render(GuiGraphics g,int mx,int my,float partial) {
-        if(ClientConfig.UI_BLUR.get()) renderBlurredBackground(partial);
+    @Override public void extractBackground(GuiGraphicsExtractor g,int mx,int my,float partial) {
+        if(com.pureneko.buildswarm.ClientConfig.UI_BLUR.get()) extractBlurredBackground(g);
+    }
+    @Override public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float partial) {
         g.fill(0,0,width,height,0x5A070D13);
         window(g,font,left,top,panelWidth,panelHeight,title);
         var jobs=ownJobs();
@@ -65,45 +68,45 @@ public final class TaskScreen extends Screen {
         int right=left+panelWidth-8, listTop=top+31, listHeight=rows*ROW_HEIGHT;
         g.fill(left+8,listTop,right,listTop+listHeight,DEEP);
         if(jobs.isEmpty()) {
-            g.drawCenteredString(font,Component.translatable("buildswarm.tasks_empty"),width/2,listTop+listHeight/2-4,MUTED);
+            g.centeredText(font,Component.translatable("buildswarm.tasks_empty"),width/2,listTop+listHeight/2-4,MUTED);
         } else {
             String range=(offset+1)+"–"+Math.min(offset+rows,jobs.size())+" / "+jobs.size();
-            g.drawString(font,range,right-font.width(range),top+8,CYAN,false);
+            g.text(font,range,right-font.width(range),top+8,CYAN,false);
         }
         for(int i=0;i<rows;i++) {
             var job=offset+i<jobs.size()?jobs.get(offset+i):null;
-            var id=job==null?null:job.getUUID("Id");
+            var id=job==null?null:TagIO.getUUID(job,"Id");
             // A keyboard selection must not transfer to a different task after the list moves.
             if(getFocused()==cancel[i]&&!java.util.Objects.equals(displayed[i],id)) setFocused(null);
             cancel[i].visible=cancel[i].active=job!=null;
             displayed[i]=id;
             if(job==null) continue;
             int y=listTop+i*ROW_HEIGHT;
-            boolean paused=job.getBoolean("Paused");
-            int placed=job.getInt("Placed"),total=job.getInt("Total");
+            boolean paused=job.getBooleanOr("Paused",false);
+            int placed=job.getIntOr("Placed",0),total=job.getIntOr("Total",0);
             float fraction=Math.clamp(placed/(float)Math.max(1,total),0,1);
             int accent=paused?AMBER:CYAN;
             g.fill(left+8,y,right-8,y+42,ROW);
             g.fill(left+8,y,left+10,y+42,accent);
             int start=left+16,end=right-84;
             String percent=Math.round(fraction*100)+"%";
-            var source=ClientState.catalog.get(ResourceLocation.tryParse(job.getString("Source")));
+            var source=ClientState.catalog.get(Identifier.tryParse(job.getStringOr("Source","")));
             String label=(source==null?Component.translatable("buildswarm.ui.task"):source.title()).getString();
-            String coords=(int)Math.floor(job.getDouble("X"))+"  "+(int)Math.floor(job.getDouble("Y"))+"  "+(int)Math.floor(job.getDouble("Z"));
+            String coords=(int)Math.floor(job.getDoubleOr("X",0d))+"  "+(int)Math.floor(job.getDoubleOr("Y",0d))+"  "+(int)Math.floor(job.getDoubleOr("Z",0d));
             int nameWidth=end-start;
             if(nameWidth>font.width(coords)+60) {
-                g.drawString(font,coords,end-font.width(coords),y+5,MUTED,false);
+                g.text(font,coords,end-font.width(coords),y+5,MUTED,false);
                 nameWidth-=font.width(coords)+8;
             }
-            g.drawString(font,font.plainSubstrByWidth(label,nameWidth),start,y+5,TEXT,false);
-            var text=Component.translatable(paused?"buildswarm.task_paused":"buildswarm.task_progress",placed,total,job.getInt("Drones"));
+            g.text(font,font.plainSubstrByWidth(label,nameWidth),start,y+5,TEXT,false);
+            var text=Component.translatable(paused?"buildswarm.task_paused":"buildswarm.task_progress",placed,total,job.getIntOr("Drones",0));
             int available=end-start-font.width(percent)-6;
-            g.drawString(font,font.plainSubstrByWidth(text.getString(),available),start,y+18,paused?AMBER:MUTED,false);
-            g.drawString(font,percent,end-font.width(percent),y+18,accent,false);
+            g.text(font,font.plainSubstrByWidth(text.getString(),available),start,y+18,paused?AMBER:MUTED,false);
+            g.text(font,percent,end-font.width(percent),y+18,accent,false);
             g.fill(start,y+32,end,y+36,DEEP);
             g.fill(start,y+32,start+Math.round((end-start)*fraction),y+36,accent);
             if(mx>=start&&mx<end&&my>=y&&my<y+42&&(font.width(text)>available||font.width(label)>nameWidth))
-                setTooltipForNextRenderPass(Component.literal(label+"\n").append(text));
+                g.setTooltipForNextFrame(Component.literal(label+"\n").append(text),mx,my);
         }
         if(jobs.size()>rows) {
             int thumb=Math.max(10,listHeight*rows/jobs.size());
@@ -111,9 +114,9 @@ public final class TaskScreen extends Screen {
             g.fill(right-5,listTop,right,listTop+listHeight,LINE);
             g.fill(right-5,y,right,y+thumb,AMBER);
         }
-        g.drawString(font,Component.translatable("buildswarm.pending",ClientState.pendingDrones),
+        g.text(font,Component.translatable("buildswarm.pending",ClientState.pendingDrones),
             left+8,top+panelHeight-43,ClientState.pendingDrones>0?CYAN:MUTED,false);
-        for(var widget:renderables) widget.render(g,mx,my,partial);
+        for(var widget:renderables) widget.extractRenderState(g,mx,my,partial);
     }
 
     private void scroll(int delta) {
@@ -127,12 +130,13 @@ public final class TaskScreen extends Screen {
         }
         return super.mouseScrolled(mx,my,dx,dy);
     }
-    @Override public boolean keyPressed(int key,int scan,int modifiers) {
+    @Override public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
+        int key=event.key();
         if(key==GLFW.GLFW_KEY_PAGE_UP||key==GLFW.GLFW_KEY_PAGE_DOWN) {
             scroll(key==GLFW.GLFW_KEY_PAGE_UP?-rows:rows);
             return true;
         }
-        return super.keyPressed(key,scan,modifiers);
+        return super.keyPressed(event);
     }
     @Override public void onClose() { minecraft.setScreen(parent); }
     @Override public boolean isPauseScreen() { return false; }

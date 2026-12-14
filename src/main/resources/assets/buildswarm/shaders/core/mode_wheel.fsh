@@ -1,11 +1,6 @@
-#version 150
-
-uniform sampler2D Sampler0;
-// Outer radius, inner radius, pointer angle, pointer opacity.
-uniform vec4 Wheel;
-// Framebuffer size and blur enabled.
-uniform vec4 Backdrop;
-uniform vec2 Sectors;
+#version 330
+flat in vec4 Wheel;
+flat in vec2 Sectors;
 in vec2 wheelPoint;
 out vec4 fragColor;
 
@@ -13,19 +8,6 @@ float stroke(vec2 p, vec2 a, vec2 b, float aa) {
     vec2 d = b - a;
     float along = clamp(dot(p - a, d) / dot(d, d), 0.0, 1.0);
     return 1.0 - smoothstep(0.4, 0.9 + aa, length(p - a - d * along));
-}
-
-vec3 frost(vec2 uv) {
-    vec2 stepUV = 1.4 / vec2(textureSize(Sampler0, 0));
-    vec3 color = texture(Sampler0, uv).rgb * 4.0;
-    for (int x = -1; x <= 1; x++) {
-        for (int y = -1; y <= 1; y++) {
-            if (x != 0 || y != 0) {
-                color += texture(Sampler0, uv + vec2(x, y) * stepUV).rgb * ((x == 0 || y == 0) ? 2.0 : 1.0);
-            }
-        }
-    }
-    return color / 16.0;
 }
 
 void main() {
@@ -39,10 +21,6 @@ void main() {
 
     vec3 color = vec3(0.075, 0.08, 0.105);
     float alpha = 0.85;
-    if (Backdrop.z > 0.5) {
-        color = mix(frost(gl_FragCoord.xy / Backdrop.xy), color, 0.69);
-        alpha = 1.0;
-    }
     float radial = clamp((r-Wheel.y) / max(Wheel.x-Wheel.y,1.0),0.0,1.0);
     vec3 orange = mix(vec3(0.69,0.29,0.11), vec3(1.0,0.62,0.33), radial);
     color = mix(color, orange, sector * 0.53);

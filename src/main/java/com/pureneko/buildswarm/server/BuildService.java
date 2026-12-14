@@ -16,7 +16,7 @@ import net.minecraft.world.phys.AABB;
 
 public final class BuildService {
     public static void start(ServerPlayer p,List<Definition> parts,BlockPos origin,int turns,int dx,int dz,int count) {
-        var level=p.serverLevel(); var data=SwarmSavedData.get(level); var gun=GunData.id(p.getMainHandItem());
+        var level=p.level(); var data=SwarmSavedData.get(level); var gun=GunData.id(p.getMainHandItem());
         if(data.jobs.stream().anyMatch(j->j.gun.equals(gun))) throw new UserMessageException("error.ray_busy");
         if(count<1 || count>Config.MAX_BATCH.get() || (count>1 && Math.abs(dx)+Math.abs(dz)!=1)) throw new UserMessageException("error.batch");
         if(p.distanceToSqr(origin.getX()+0.5,origin.getY()+0.5,origin.getZ()+0.5)>64*64) throw new UserMessageException("error.anchor_range");
@@ -68,7 +68,7 @@ public final class BuildService {
                 continue;
             }
             boolean wasPaused=job.paused;
-            job.paused=player==null || player.serverLevel()!=level;
+            job.paused=player==null || player.level()!=level;
             if(!job.paused) for(var r:records) { for(var c:r.cells) if(!level.hasChunkAt(c.pos())) { job.paused=true; break; } if(job.paused) break; }
             if(job.paused) continue;
             int speed=speed(job);
@@ -134,14 +134,14 @@ public final class BuildService {
         return cursor;
     }
     private static void finish(ServerLevel level,SwarmSavedData data,BuildJob job,List<StructureRecord> records) {
-        for(var r:records) { r.complete=true; for(var c:r.cells) level.blockUpdated(c.pos(),c.state().getBlock()); }
+        for(var r:records) { r.complete=true; for(var c:r.cells) level.updateNeighborsAt(c.pos(),c.state().getBlock(),null); }
         for(var other:level.getServer().getAllLevels()) if(other!=level) { var history=SwarmSavedData.get(other); if(history.undo.remove(job.owner)!=null) history.changed(); }
         data.undo.put(job.owner,List.copyOf(job.parts)); returnDrones(level,data,job);
         BuildEffects.sound(level,records.getFirst().bounds.getCenter(),SoundEvents.BEACON_DEACTIVATE,0.5f,1.5f);
         ServerActions.notice(level.getServer().getPlayerList().getPlayer(job.owner),"notice.build_done");
     }
     public static void cancel(ServerPlayer p,UUID id) {
-        var level=p.serverLevel(); var data=SwarmSavedData.get(level);
+        var level=p.level(); var data=SwarmSavedData.get(level);
         var job=data.jobs.stream().filter(j->j.id.equals(id)&&j.owner.equals(p.getUUID())).findFirst().orElseThrow(()->new UserMessageException("error.job_missing"));
         var records=job.parts.stream().map(data.structures::get).filter(Objects::nonNull).toList();
         for(var r:records) if(!WorldSafety.intact(level,r,true)) throw new UserMessageException("error.rollback");
@@ -149,7 +149,7 @@ public final class BuildService {
         returnDrones(level,data,job); data.jobs.remove(job); data.changed();
     }
     public static void undo(ServerPlayer p) {
-        var level=p.serverLevel(); var data=SwarmSavedData.get(level); var ids=data.undo.get(p.getUUID());
+        var level=p.level(); var data=SwarmSavedData.get(level); var ids=data.undo.get(p.getUUID());
         if(ids==null||ids.isEmpty()) throw new UserMessageException("error.nothing_to_undo");
         List<StructureRecord> records=new ArrayList<>();
         for(var id:ids) {
@@ -173,7 +173,7 @@ public final class BuildService {
     }
     public static void claim(ServerPlayer p) {
         int capacity=GunData.freeDroneSlots(p.getMainHandItem(),Config.DRONE_SLOTS.get());
-        for(var level:p.server.getAllLevels()) {
+        for(var level:p.level().getServer().getAllLevels()) {
             var data=SwarmSavedData.get(level); var items=data.pending.remove(p.getUUID()); if(items!=null) InventoryTransaction.refund(p,items);
             int owed=data.pendingDrones.getOrDefault(p.getUUID(),0),n=Math.min(capacity,owed); GunData.drones(p.getMainHandItem(),GunData.drones(p.getMainHandItem())+n); capacity-=n;
             if(owed==n) data.pendingDrones.remove(p.getUUID()); else data.pendingDrones.put(p.getUUID(),owed-n); data.changed();

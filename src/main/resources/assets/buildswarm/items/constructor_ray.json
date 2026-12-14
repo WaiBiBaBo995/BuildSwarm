@@ -1,0 +1,14 @@
+{
+  "model": {
+    "type": "minecraft:condition",
+    "property": "buildswarm:demolish",
+    "on_true": {
+      "type": "minecraft:model",
+      "model": "buildswarm:item/constructor_ray_demolish"
+    },
+    "on_false": {
+      "type": "minecraft:model",
+      "model": "buildswarm:item/constructor_ray"
+    }
+  }
+}

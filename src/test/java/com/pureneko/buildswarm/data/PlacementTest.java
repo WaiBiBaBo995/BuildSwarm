@@ -3,7 +3,7 @@ package com.pureneko.buildswarm.data;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -13,7 +13,7 @@ class PlacementTest {
 
     private static Definition part(BlockPos pos) {
         // Geometry only needs positions, so these fixtures require no block registry.
-        return new Definition(ResourceLocation.fromNamespaceAndPath("buildswarm","fixture"),
+        return new Definition(Identifier.fromNamespaceAndPath("buildswarm","fixture"),
             "blueprint",List.of(new Cell(pos,null,null)),List.of(),true,false);
     }
 

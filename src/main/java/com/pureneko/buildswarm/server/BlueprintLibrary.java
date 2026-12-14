@@ -1,5 +1,6 @@
 package com.pureneko.buildswarm.server;
 
+import com.pureneko.buildswarm.util.TagIO;
 import com.pureneko.buildswarm.network.BlueprintShare;
 import com.pureneko.buildswarm.data.*;
 import com.pureneko.buildswarm.util.UserMessageException;
@@ -9,13 +10,14 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.*;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
 
 /** Each player's library lives in the overworld, independently of tools, dimensions and death. */
 final class BlueprintLibrary extends SavedData {
     record Entry(UUID id,String name,int blocks,byte[] data,CompoundTag icon) {
         CompoundTag summary() {
             var tag=new CompoundTag();
-            tag.putUUID("id",id);
+            TagIO.putUUID(tag,"id",id);
             tag.putString("name",name);
             tag.putInt("blocks",blocks);
             tag.put("icon",icon);
@@ -27,21 +29,23 @@ final class BlueprintLibrary extends SavedData {
     private final Map<UUID,Entry> entries=new LinkedHashMap<>();
 
     static BlueprintLibrary get(ServerPlayer p) {
-        return p.serverLevel().getServer().overworld().getDataStorage().computeIfAbsent(
-            new Factory<>(BlueprintLibrary::new,BlueprintLibrary::load),"buildswarm_blueprints_"+p.getUUID());
+        return p.level().getServer().overworld().getDataStorage().computeIfAbsent(
+            new SavedDataType<>(com.pureneko.buildswarm.BuildSwarm.id("blueprints/" + p.getUUID()),
+                level -> new BlueprintLibrary(), level -> CompoundTag.CODEC.xmap(
+                    tag -> load(tag, level.registryAccess()), library -> library.save(new CompoundTag(), level.registryAccess()))));
     }
 
     static BlueprintLibrary load(CompoundTag root,HolderLookup.Provider lookup) {
         var library=new BlueprintLibrary();
-        for(var item:root.getList("entries",Tag.TAG_COMPOUND)) {
+        for(var item:root.getListOrEmpty("entries")) {
             var tag=(CompoundTag)item;
-            UUID id=tag.getUUID("id");
-            library.entries.put(id,new Entry(id,tag.getString("name"),tag.getInt("blocks"),tag.getByteArray("code"),tag.getCompound("icon")));
+            UUID id=TagIO.getUUID(tag,"id");
+            library.entries.put(id,new Entry(id,tag.getStringOr("name", ""),tag.getIntOr("blocks", 0),tag.getByteArray("code").orElseGet(() -> new byte[0]),tag.getCompoundOrEmpty("icon")));
         }
         return library;
     }
 
-    @Override public CompoundTag save(CompoundTag root,HolderLookup.Provider lookup) {
+    public CompoundTag save(CompoundTag root,HolderLookup.Provider lookup) {
         var list=new ListTag();
         for(var entry:entries.values()) {
             var tag=entry.summary();

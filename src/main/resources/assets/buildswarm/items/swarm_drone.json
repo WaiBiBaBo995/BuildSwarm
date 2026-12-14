@@ -1,0 +1,6 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "buildswarm:item/swarm_drone"
+  }
+}

@@ -1,9 +1,6 @@
 {
 	"format_version": "1.9.0",
 	"credit": "Made with Blockbench",
-	"overrides": [
-		{"predicate": {"buildswarm:demolish": 1}, "model": "buildswarm:item/constructor_ray_demolish"}
-	],
 	"textures": {
 		"0": "buildswarm:item/constructor_ray_pulse",
 		"1": "buildswarm:item/constructor_ray",

@@ -18,7 +18,7 @@ class ScanSurfaceTest {
             assertEquals(0,strip.across().dot(strip.along()),EPS);
             assertEquals(strip.line(0),strip.line(1));
             assertTrue(strip.line(0).distanceTo(strip.line(0.5))>0.4);
-            var normal=Vec3.atLowerCornerOf(face.getNormal());
+            var normal=Vec3.atLowerCornerOf(face.getUnitVec3i());
             for(int step=0;step<=32;step++) {
                 var center=strip.line(step/32.0);
                 for(var tip:new Vec3[]{center.add(strip.across()),center.subtract(strip.across())}) {

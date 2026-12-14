@@ -18,10 +18,10 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.*;
 
 public record Material(String id, int count, DataComponentPatch components) {
-    private record Fields(Optional<ResourceLocation> item, Optional<ResourceLocation> tag, int count, DataComponentPatch components) {}
+    private record Fields(Optional<Identifier> item, Optional<Identifier> tag, int count, DataComponentPatch components) {}
     private static final Codec<Fields> FIELDS = RecordCodecBuilder.create(instance -> instance.group(
-        ResourceLocation.CODEC.optionalFieldOf("item").forGetter(Fields::item),
-        ResourceLocation.CODEC.optionalFieldOf("tag").forGetter(Fields::tag),
+        Identifier.CODEC.optionalFieldOf("item").forGetter(Fields::item),
+        Identifier.CODEC.optionalFieldOf("tag").forGetter(Fields::tag),
         Codec.intRange(1, 1_000_000).fieldOf("count").forGetter(Fields::count),
         DataComponentPatch.CODEC.optionalFieldOf("components", DataComponentPatch.EMPTY).forGetter(Fields::components)
     ).apply(instance, Fields::new));
@@ -30,11 +30,11 @@ public record Material(String id, int count, DataComponentPatch components) {
         if (fields.item().isPresent() && !BuiltInRegistries.ITEM.containsKey(fields.item().get())) {
             return DataResult.error(() -> "Unknown material: " + fields.item().get());
         }
-        String id = fields.item().map(ResourceLocation::toString).orElseGet(() -> "#" + fields.tag().orElseThrow());
+        String id = fields.item().map(Identifier::toString).orElseGet(() -> "#" + fields.tag().orElseThrow());
         return DataResult.success(new Material(id, fields.count(), fields.components()));
     }, material -> {
         boolean tag = material.id.startsWith("#");
-        var id = ResourceLocation.parse(tag ? material.id.substring(1) : material.id);
+        var id = Identifier.parse(tag ? material.id.substring(1) : material.id);
         return new Fields(tag ? Optional.empty() : Optional.of(id), tag ? Optional.of(id) : Optional.empty(), material.count, material.components);
     });
     private static final Codec<List<Material>> LIST_CODEC = CODEC.listOf();
@@ -46,17 +46,17 @@ public record Material(String id, int count, DataComponentPatch components) {
 
     public static List<Material> readList(CompoundTag tag, String key, HolderLookup.Provider lookup) {
         // Previously saved blueprints stored one JSON string rather than an NBT list.
-        if (tag.contains(key, Tag.TAG_STRING)) {
+        if ((tag.get(key) instanceof net.minecraft.nbt.StringTag)) {
             var ops = lookup.createSerializationContext(JsonOps.INSTANCE);
-            return LIST_CODEC.parse(ops, JsonParser.parseString(tag.getString(key))).getOrThrow();
+            return LIST_CODEC.parse(ops, JsonParser.parseString(tag.getStringOr(key, ""))).getOrThrow();
         }
-        if (!tag.contains(key, Tag.TAG_LIST)) throw new IllegalArgumentException("Missing material list: " + key);
+        if (!(tag.get(key) instanceof net.minecraft.nbt.ListTag)) throw new IllegalArgumentException("Missing material list: " + key);
         return LIST_CODEC.parse(lookup.createSerializationContext(NbtOps.INSTANCE), tag.get(key)).getOrThrow();
     }
 
     public Component displayName() {
         if (!id.startsWith("#")) return icon().getHoverName();
-        var tag = ResourceLocation.parse(id.substring(1));
+        var tag = Identifier.parse(id.substring(1));
         return Component.translatableWithFallback("tag.item." + tag.getNamespace() + "." + tag.getPath().replace('/', '.'),
             Definition.readablePath(tag.getPath()));
     }
@@ -65,7 +65,7 @@ public record Material(String id, int count, DataComponentPatch components) {
     }
     public boolean matches(ItemStack stack) {
         if (stack.isEmpty()) return false;
-        boolean item = id.startsWith("#") ? stack.is(TagKey.create(Registries.ITEM, ResourceLocation.parse(id.substring(1)))) : BuiltInRegistries.ITEM.getKey(stack.getItem()).toString().equals(id);
+        boolean item = id.startsWith("#") ? stack.is(TagKey.create(Registries.ITEM, Identifier.parse(id.substring(1)))) : BuiltInRegistries.ITEM.getKey(stack.getItem()).toString().equals(id);
         if (!item) return false;
         for (var e : components.entrySet()) {
             var actual = stack.get(e.getKey());
@@ -76,14 +76,14 @@ public record Material(String id, int count, DataComponentPatch components) {
     public ItemStack icon() {
         Item item;
         if (id.startsWith("#")) {
-            var values = BuiltInRegistries.ITEM.getTag(TagKey.create(Registries.ITEM, ResourceLocation.parse(id.substring(1))));
+            var values = BuiltInRegistries.ITEM.get(TagKey.create(Registries.ITEM, Identifier.parse(id.substring(1))));
             item = values.flatMap(v -> v.stream().findFirst()).map(Holder::value).orElse(Items.BARRIER);
-        } else item = BuiltInRegistries.ITEM.get(ResourceLocation.parse(id));
+        } else item = BuiltInRegistries.ITEM.getValue(Identifier.parse(id));
         var stack = new ItemStack(item, Math.min(count, 64)); stack.applyComponents(components); return stack;
     }
     public List<ItemStack> alternatives() {
         if(!id.startsWith("#")) return List.of(icon().copyWithCount(count));
-        var tag=BuiltInRegistries.ITEM.getTag(TagKey.create(Registries.ITEM,ResourceLocation.parse(id.substring(1))));
+        var tag=BuiltInRegistries.ITEM.get(TagKey.create(Registries.ITEM,Identifier.parse(id.substring(1))));
         if(tag.isEmpty()) return List.of(icon());
         return tag.get().stream().map(holder->{ var stack=new ItemStack(holder.value(),count); stack.applyComponents(components); return stack; }).toList();
     }

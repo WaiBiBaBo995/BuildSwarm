@@ -1,4 +1,4 @@
-// node tools/export-drone-item.mjs — 导出 Java 1.21.1 静态物品模型和飞行、物品共用的贴图。
+// node tools/export-drone-item.mjs — 导出 Java 26.1.2 静态物品模型和飞行、物品共用的贴图。
 import fs from 'node:fs';
 import path from 'node:path';
 

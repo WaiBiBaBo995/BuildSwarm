@@ -16,10 +16,7 @@ import net.minecraft.world.item.*;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
-import net.neoforged.neoforge.gametest.*;
 
-@GameTestHolder(BuildSwarm.ID)
-@PrefixGameTestTemplate(false)
 public final class PersonalTemplateGameTests {
     private static ServerPlayer player(GameTestHelper h) {
         var player=FakePlayerFactory.get(h.getLevel(),new GameProfile(UUID.randomUUID(),"blueprint-test"));
@@ -47,7 +44,6 @@ public final class PersonalTemplateGameTests {
         h.fail(message);
     }
 
-    @GameTest(template="empty")
     public static void mixedPersonalTemplateKeepsBoundariesAndReprices(GameTestHelper h) {
         var p=player(h);
         try {
@@ -72,7 +68,6 @@ public final class PersonalTemplateGameTests {
         h.succeed();
     }
 
-    @GameTest(template="empty")
     public static void personalReferencesCheckShapeAndUseLocalPrices(GameTestHelper h) {
         var p=player(h);
         var original=StructureCatalog.ALL;
@@ -103,7 +98,6 @@ public final class PersonalTemplateGameTests {
         h.succeed();
     }
 
-    @GameTest(template="empty")
     public static void personalImportsRejectUntrustedFieldsAndGeometry(GameTestHelper h) {
         var p=player(h);
         try {
@@ -112,8 +106,11 @@ public final class PersonalTemplateGameTests {
             reject(h,()->PersonalTemplate.checkBatch(513,1),"Too many parts in one template");
             store(p,ordinary(List.of(new Cell(BlockPos.ZERO,Blocks.STONE.defaultBlockState(),null))));
             var template=PersonalTemplate.capture(p);
-            var entries=template.getList("Parts",Tag.TAG_COMPOUND);
-            var tag=entries.getCompound(0);
+            var entries=template.getListOrEmpty("Parts");
+            var tag=entries.getCompoundOrEmpty(0);
+            entries.add(IntTag.valueOf(1));
+            reject(h,()->PersonalTemplate.normalize(p,template),"Mixed lists cannot inject non-compound entries");
+            entries.remove(1);
             entries.add(tag.copy());
             reject(h,()->PersonalTemplate.normalize(p,template),"Parts must not overlap");
             entries.remove(1);
@@ -123,18 +120,21 @@ public final class PersonalTemplateGameTests {
             tag.putBoolean("allowSpecial",true);
             reject(h,()->PersonalTemplate.normalize(p,template),"Clients cannot grant permissions");
             tag.remove("allowSpecial");
-            var palette=tag.getList("palette",Tag.TAG_COMPOUND);
-            palette.getCompound(0).put("nbt",new CompoundTag());
+            var palette=tag.getListOrEmpty("palette");
+            var state = palette.set(0,IntTag.valueOf(1));
+            reject(h,()->PersonalTemplate.normalize(p,template),"Each palette member must be a block state");
+            palette.set(0,state);
+            palette.getCompoundOrEmpty(0).put("nbt",new CompoundTag());
             reject(h,()->PersonalTemplate.normalize(p,template),"Arbitrary NBT must not be accepted");
-            palette.getCompound(0).remove("nbt");
-            palette.getCompound(0).putString("Name","missing:unknown");
+            palette.getCompoundOrEmpty(0).remove("nbt");
+            palette.getCompoundOrEmpty(0).putString("Name","missing:unknown");
             reject(h,()->PersonalTemplate.normalize(p,template),"Unknown blocks must not silently become air");
             for(var block:List.of(Blocks.COMMAND_BLOCK,Blocks.WATER,Blocks.OAK_DOOR,Blocks.WHITE_BED)) {
                 palette.set(0,NbtUtils.writeBlockState(block.defaultBlockState()));
                 reject(h,()->PersonalTemplate.normalize(p,template),"Reject restricted blocks and incomplete pairs: "+block);
             }
             palette.set(0,NbtUtils.writeBlockState(Blocks.OAK_STAIRS.defaultBlockState()));
-            palette.getCompound(0).getCompound("Properties").putString("facing","invalid");
+            palette.getCompoundOrEmpty(0).getCompoundOrEmpty("Properties").putString("facing","invalid");
             reject(h,()->PersonalTemplate.normalize(p,template),"Invalid states must not default to a different state");
         } finally { p.discard(); }
         h.succeed();

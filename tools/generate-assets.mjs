@@ -9,16 +9,16 @@ function crc(data){let c=0xffffffff;for(const byte of data){c^=byte;for(let i=0;
 function png(name,color){const chunk=(type,data)=>{const t=Buffer.from(type),b=Buffer.alloc(4);b.writeUInt32BE(data.length);const check=Buffer.alloc(4);check.writeUInt32BE(crc(Buffer.concat([t,data])));return Buffer.concat([b,t,data,check]);};const ihdr=Buffer.alloc(13);ihdr.writeUInt32BE(16,0);ihdr.writeUInt32BE(16,4);ihdr[8]=8;ihdr[9]=6;const pixels=Buffer.alloc(16*(16*4+1));for(let y=0;y<16;y++)for(let x=0;x<16;x++){const n=y*65+1+x*4,shade=(x===0||y===0)?12:((x+y*3)%11===0?-7:0);for(let c=0;c<3;c++)pixels[n+c]=Math.max(0,Math.min(255,color[c]+shade));pixels[n+3]=255;}write(`assets/buildswarm/textures/item/${name}.png`,Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',ihdr),chunk('IDAT',zlib.deflateSync(pixels)),chunk('IEND',Buffer.alloc(0))]));}
 if (!process.argv.includes('--examples-only')) {
   png('carbon',[28,29,35]);png('ceramic',[230,230,222]);png('orange',[246,144,42]);png('emitter',[255,211,132]);
-  // 两种模式由根目录的 constructor_ray*.bbmodel 维护，保留共享外壳、呼吸灯贴图及原模型中的拆除模式 overrides。
+  // 两种模式由根目录的 constructor_ray*.bbmodel 维护，保留共享外壳、呼吸灯贴图及独立拆除模式模型。
   exportDroneItem();
-  json('data/buildswarm/recipe/constructor_ray.json',{type:'minecraft:crafting_shaped',category:'equipment',pattern:['ICI','RGR','ICI'],key:{I:{item:'minecraft:iron_ingot'},C:{item:'minecraft:copper_ingot'},R:{item:'minecraft:redstone'},G:{item:'minecraft:glass'}},result:{id:'buildswarm:constructor_ray',count:1}});
-  json('data/buildswarm/recipe/swarm_drone.json',{type:'minecraft:crafting_shapeless',category:'misc',ingredients:[{item:'minecraft:iron_ingot'},{item:'minecraft:iron_ingot'},{item:'minecraft:copper_ingot'},{item:'minecraft:redstone'}],result:{id:'buildswarm:swarm_drone',count:4}});
+  json('data/buildswarm/recipe/constructor_ray.json',{type:'minecraft:crafting_shaped',category:'equipment',pattern:['ICI','RGR','ICI'],key:{I:'minecraft:iron_ingot',C:'minecraft:copper_ingot',R:'minecraft:redstone',G:'minecraft:glass'},result:{id:'buildswarm:constructor_ray',count:1}});
+  json('data/buildswarm/recipe/swarm_drone.json',{type:'minecraft:crafting_shapeless',category:'misc',ingredients:['minecraft:iron_ingot','minecraft:iron_ingot','minecraft:copper_ingot','minecraft:redstone'],result:{id:'buildswarm:swarm_drone',count:4}});
 }
 const u16=n=>{const b=Buffer.alloc(2);b.writeUInt16BE(n);return b;},i32=n=>{const b=Buffer.alloc(4);b.writeInt32BE(n);return b;},str=s=>{const b=Buffer.from(s);return Buffer.concat([u16(b.length),b]);};
 const nbt=(type,name,payload)=>Buffer.concat([Buffer.from([type]),str(name),payload]);
 const compound=tags=>Buffer.concat([...tags,Buffer.from([0])]);
 const list=(type,values)=>Buffer.concat([Buffer.from([type]),i32(values.length),...values]);
-write('data/buildswarm/structure/empty.nbt',zlib.gzipSync(nbt(10,'',compound([nbt(3,'DataVersion',i32(3955)),nbt(9,'size',list(3,[i32(16),i32(16),i32(16)])),nbt(9,'palette',list(10,[compound([nbt(8,'Name',str('minecraft:air'))])])),nbt(9,'blocks',list(10,[])),nbt(9,'entities',list(10,[]))]))));
+write('data/buildswarm/structure/empty.nbt',zlib.gzipSync(nbt(10,'',compound([nbt(3,'DataVersion',i32(4790)),nbt(9,'size',list(3,[i32(16),i32(16),i32(16)])),nbt(9,'palette',list(10,[compound([nbt(8,'Name',str('minecraft:air'))])])),nbt(9,'blocks',list(10,[])),nbt(9,'entities',list(10,[]))]))));
 function structure(name, cells, costs, category) {
   const palette = [...new Set(cells.map(c => c[3]))];
   const blocks = cells.map(([x, y, z, state]) => compound([
@@ -27,7 +27,7 @@ function structure(name, cells, costs, category) {
   ]));
   const size = [0, 1, 2].map(axis => Math.max(...cells.map(c => c[axis])) + 1);
   const data = nbt(10, '', compound([
-    nbt(3, 'DataVersion', i32(3955)),
+    nbt(3, 'DataVersion', i32(4790)),
     nbt(9, 'size', list(3, size.map(i32))),
     nbt(9, 'palette', list(10, palette.map(s => compound([nbt(8, 'Name', str(s))])))),
     nbt(9, 'blocks', list(10, blocks)),
@@ -53,7 +53,7 @@ const calibration = [
 ];
 structure('calibration_station', calibration, [
   ['minecraft:iron_ingot',4],
-  ['minecraft:paper',1,{'minecraft:custom_name':JSON.stringify('Calibration Card')}],
+  ['minecraft:paper',1,{'minecraft:custom_name':'Calibration Card'}],
 ], 'workstations');
 
 // Each source is enclosed at its own elevation. The lower ledges are outside the retaining wall.

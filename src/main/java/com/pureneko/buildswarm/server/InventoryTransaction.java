@@ -59,7 +59,7 @@ public final class InventoryTransaction {
         for(int slot=0;slot<player.getInventory().getContainerSize();slot++) {
             if(slot>=36&&slot!=40) continue;
             var stack=player.getInventory().getItem(slot);
-            if(stack.isEmpty()||slot==player.getInventory().selected&&stack.is(com.pureneko.buildswarm.BuildSwarm.RAY)) continue;
+            if(stack.isEmpty()||slot==player.getInventory().getSelectedSlot()&&stack.is(com.pureneko.buildswarm.BuildSwarm.RAY)) continue;
             backpackSlots.add(slot);
             sources.add(new Stock(stack,stack.getCount()));
         }

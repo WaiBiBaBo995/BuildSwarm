@@ -2,9 +2,9 @@
 
 [English](README.md) · **简体中文**
 
-![Minecraft Java 版 1.21.1](https://img.shields.io/badge/Minecraft-1.21.1-56852B)
-![NeoForge 21.1.169+](https://img.shields.io/badge/NeoForge-21.1.169%2B-D86729)
-![Java 21](https://img.shields.io/badge/Java-21-376F9B)
+![Minecraft Java 版 26.1.2](https://img.shields.io/badge/Minecraft-26.1.2-56852B)
+![NeoForge 26.1.2.130+](https://img.shields.io/badge/NeoForge-26.1.2.130%2B-D86729)
+![Java 25](https://img.shields.io/badge/Java-25-376F9B)
 
 搭好一段桥，连同栏杆和灯笼一起存成蓝图。把投影对齐桥头，朝对岸拉出一整排桥段。
 确认位置后，**构造射线枪**会从下往上逐层施工。工程量大时，**蜂群无人机**会飞到各自的工位帮忙，完工后自动返航。
@@ -15,11 +15,11 @@
 
 ## 安装
 
-使用 **Minecraft Java 版 1.21.1** 和 **Java 21**，安装适配该游戏版本的 **NeoForge 21.1.169 或更高版本**。
+使用 **Minecraft Java 版 26.1.2** 和 **Java 25**，安装适配该游戏版本的 **NeoForge 26.1.2.130 或更高版本**。
 将模组 JAR 放进实例的 `mods/` 文件夹。联机时，服务端和所有客户端都要使用**同一个 JAR 文件**。
 本项目有多个构建沿用 `1.0.0` 版本号。请比对 SHA-256 校验值，确认文件一致。
 
-无需安装其他前置模组。[JEI 和应用能源 2](#可选联动) 均为可选联动。
+无需安装其他前置模组。[JEI、应用能源 2 和 Curios](#可选联动) 均为可选联动。
 
 ## 第一次建造
 
@@ -96,7 +96,13 @@
 
 **分享设计**时，在「我的蓝图」中选中条目，点击「导出」，将以 `BuildSwarm:1:` 开头的完整分享码发给对方。
 接收方复制分享码，在建造终端点击「导入」，查看模型和材料后再保存。
-目标世界会核对方块和引用的模板，并按当前配方重新计费。导入不会覆盖枪内蓝图。
+导入不会覆盖枪内蓝图。
+
+**跨版本分享**支持 Forge 1.20.1、NeoForge 1.21.1 和 NeoForge 26.1.2。三个版本使用同一套分享码。
+
+目标世界必须具备相同的方块和方块状态。引用目录结构时，结构 ID 与形状也必须一致。若缺少模组方块，或模板已变更、被隐藏或被禁用，接收端会拒绝导入。材料按接收端当前配方计算。
+
+两个移植版面向各自版本的新世界。分享码只传递设计，玩家物品、施工进度和整份蓝图库仍保存在原世界。请使用目标版本的数据包格式。
 
 <details>
 <summary>复制范围、导入限制与个人库容量</summary>
@@ -131,9 +137,10 @@
 
 ## 可选联动
 
-- **JEI 19.19.3.224+**（客户端）。在建造终端、蓝图预览或导入预览中，左键点击材料即可查看获取配方。按 Esc 返回原预览。
-- **应用能源 2（AE2）19.2.20+**（双端）。携带已绑定、有电且处于连接范围内的无线终端或无线合成终端，在建造终端开启「使用 ME 网络材料」。
-  模组依次检查副手、物品栏和 Curios 饰品栏。优先从 ME 库存取料，缺额由背包补足。返还物资交给玩家。
+- **JEI 29.54.0.123+**（客户端）。在建造终端、蓝图预览或导入预览中，左键点击材料即可查看获取配方。按 Esc 返回原预览。
+- **应用能源 2（AE2）26.1.14-beta+**（双端）。携带已绑定、有电且处于连接范围内的无线终端或无线合成终端，在建造终端开启「使用 ME 网络材料」。
+  模组依次检查副手和物品栏。优先从 ME 库存取料，缺额由背包补足。返还物资交给玩家。
+- **Curios 15.0.1+**（双端）。与 AE2 一起安装后，模组还会在饰品栏中查找无线终端。
 - **同时安装 JEI 和 AE2** 时，可在样板编码终端转移结构配方。终端会切换到处理样板模式，替换输入清单，保留输出和实体样板。
   标签材料优先选取网络中库存最多的匹配物品。
 
@@ -165,7 +172,7 @@
 将 `externalBreakPolicy` 设为 `WHOLE_REFUND`，允许的外部破坏会触发整座拆除并返还材料。
 设为 `VANILLA` 则按普通方块掉落，整座建筑失去配方返还资格。涉及领地保护或机器存储时，请在实际整合包中验证兼容性。
 
-备份时，请将各维度的 `data/buildswarm.dat`、主世界的 `data/buildswarm_blueprints_<UUID>.dat` 与区块、玩家数据和数据包一起保存。
+备份时，请将各维度的 `data/buildswarm/buildswarm.dat`、主世界的 `dimensions/minecraft/overworld/data/buildswarm/blueprints/<UUID>.dat` 与区块、玩家数据和数据包一起保存。
 客户端文件 `config/buildswarm-client.toml` 可调整菜单背景模糊（`uiShader`）、模组音效（`constructionSounds`）和音量（`soundVolume`）。
 
 </details>
@@ -193,7 +200,8 @@
 ```json
 {
   "pack": {
-    "pack_format": 48,
+    "min_format": [101, 1],
+    "max_format": [101, 1],
     "description": "BuildSwarm stone brick platform"
   }
 }
@@ -225,33 +233,34 @@ data/<namespace>/buildswarm/categories/<group>.json
 - 使用经 gzip 压缩、包含 `palette`、`blocks` 和 `size` 的原版结构 NBT。加载时忽略实体和空气。
   配方默认指向同 ID 的结构，也可用 `structure` 指定其他目标。缺少配方或多份配方指向同一结构时，结构可见但无法建造。
 - 将 `auto_materials` 设为 `true` 可根据模板统计用料。手动模式需提供 `materials`，每项填写 `count`，并从 `item` 和 `tag` 中任选一种。
-  [校准台配方](src/main/resources/data/buildswarm/recipe/calibration_station.json)展示了如何用 `components` 限定物品名称。匹配时只检查配方指定的组件。
+  [校准台配方](src/main/resources/data/buildswarm/recipe/calibration_station.json)展示了如何用 `components` 限定物品名称。匹配时只检查配方指定的组件。纯文本名称写成 `"minecraft:custom_name": "Calibration Card"`。
 - `hidden` 可向普通玩家和 JEI 隐藏结构。将 `enabled` 设为 `false` 并重载后，会禁止新建，已开始的施工和已建成结构的材料返还不受影响。
   仅在明确需要特殊方块和原始方块实体数据时开启 `allow_special_blocks`。
 - [分类文件](src/main/resources/data/buildswarm/buildswarm/categories/workstations.json)用 `structures` 列出结构 ID，按 `order` 升序排列。
   未列出的结构使用配方中的 `category`。结构 `example:town/workshop` 的翻译键为 `example.structure.town.workshop`，写在 `assets/example/lang/<locale>.json` 中。
-- 若旧蓝图引用了小屋或瞭望塔，将可选的 `buildswarm-legacy-examples.zip` 放入 `<world>/datapacks/`，启用后执行 `/reload`。
+- 若旧蓝图引用了小屋或瞭望塔，请安装适配当前版本且包含相同模板和配方的数据包，再执行 `/reload`。
 
 </details>
 
 ## 构建与测试
 
-使用 **JDK 21** 和项目自带的 Gradle Wrapper。macOS 或 Linux 下使用 `./gradlew`。
+使用 **JDK 25** 和项目自带的 Gradle Wrapper。macOS 或 Linux 下使用 `./gradlew`。
 
 ```powershell
 .\gradlew.bat build
 .\gradlew.bat runClient
 .\gradlew.bat runGameTestServer
 .\gradlew.bat runGameTestServer -PwithoutJei
+.\gradlew.bat runGameTestServer -PwithAe2 -PwithCurios
 ```
 
-成品位于 `build/libs/`。启动开发环境时可加 `-PwithAe2` 加载 AE2 和 GuideME，再加 `-PwithCurios` 检查饰品栏联动。
+成品位于 `build/libs/buildswarm-26.1.2-neoforge-1.0.0.jar`。启动开发环境时可加 `-PwithAe2` 加载 AE2 和 GuideME，再加 `-PwithCurios` 检查饰品栏联动。
 仅需重新生成内置示例和配方时，可运行 `node tools/generate-assets.mjs --examples-only`。普通构建无需 Node.js。
 
 分发构建时，可用 `-PsourceUrl=<URL>` 将游戏内模组列表中的链接指向本次构建对应的源码提交。
-默认链接指向 BuildSwarm 仓库。
+默认链接指向本分支。
 
-[构建配置](build.gradle) · [早期 1.0.0 构建的验证记录](VALIDATION.json) ·
+[构建配置](build.gradle) · [本分支验证记录](VALIDATION.json) ·
 [模组元数据](src/main/resources/META-INF/neoforge.mods.toml)
 
 ## 开源协议

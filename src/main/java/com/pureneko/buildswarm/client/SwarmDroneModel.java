@@ -4,7 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import net.minecraft.client.model.geom.ModelPart;
-import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -59,7 +59,7 @@ final class SwarmDroneModel {
         float scale=SCALE*proximity(center,camera);
         pose.scale(scale, -scale, -scale);
         pose.translate(0, -CENTER_Y, 0);
-        root.render(pose, vertices, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY);
+        root.render(pose, vertices, LightCoordsUtil.FULL_BRIGHT, OverlayTexture.NO_OVERLAY);
         pose.popPose();
     }
 }

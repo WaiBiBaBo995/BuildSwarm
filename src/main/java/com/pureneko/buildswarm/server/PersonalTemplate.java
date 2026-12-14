@@ -9,7 +9,7 @@ import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.*;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.*;
@@ -48,16 +48,16 @@ public final class PersonalTemplate {
     }
 
     public static List<Definition> resolve(ServerPlayer player,CompoundTag template) {
-        var entries=template.getList("Parts",Tag.TAG_COMPOUND);
+        var entries=template.getListOrEmpty("Parts");
         if(template.size()!=1||entries.isEmpty()) throw invalid();
         checkBatch(entries.size(),1);
         int limit=Config.MAX_BLOCKS.get(),axis=Config.MAX_AXIS.get();
         if(entries.size()>limit) throw tooLarge();
         var occupied=new HashSet<BlockPos>();
         var parts=new ArrayList<Definition>(entries.size());
-        var fingerprints=new HashMap<ResourceLocation,byte[]>();
+        var fingerprints=new HashMap<Identifier,byte[]>();
         for(var item:entries) {
-            var tag=(CompoundTag)item;
+            if (!(item instanceof CompoundTag tag)) throw invalid();
             int remaining=limit-occupied.size();
             var part=tag.contains("id") ? restore(tag,remaining,fingerprints) : ordinary(player,tag,remaining);
             for(var cell:part.cells()) {
@@ -93,15 +93,16 @@ public final class PersonalTemplate {
     }
 
     private static Definition ordinary(ServerPlayer player,CompoundTag tag,int remaining) {
-        int[] positions=tag.getIntArray("blocks");
-        var palette=tag.getList("palette",Tag.TAG_COMPOUND);
+        int[] positions=tag.getIntArray("blocks").orElseGet(() -> new int[0]);
+        var palette=tag.getListOrEmpty("palette");
         if(tag.size()!=2||positions.length==0||positions.length%4!=0||palette.isEmpty()||palette.size()>positions.length/4)
             throw invalid();
         if(positions.length/4>remaining) throw tooLarge();
         var states=new ArrayList<BlockState>(palette.size());
         var distinct=new HashSet<BlockState>();
         for(var item:palette) {
-            var state=readState(player,(CompoundTag)item);
+            if (!(item instanceof CompoundTag entry)) throw invalid();
+            var state=readState(player,entry);
             if(!distinct.add(state)) throw invalid();
             states.add(state);
         }
@@ -149,15 +150,15 @@ public final class PersonalTemplate {
     // Vanilla's NBT reader tolerates unknown properties, defaulting them silently.
     // Parse each value strictly so a missing mod or changed state cannot alter the bill.
     private static BlockState readState(ServerPlayer player,CompoundTag tag) {
-        String name=tag.getString("Name");
-        var id=ResourceLocation.tryParse(name);
+        String name=tag.getStringOr("Name", "");
+        var id=Identifier.tryParse(name);
         if(id==null||name.length()>256||!id.toString().equals(name)) throw invalid();
         var block=BuiltInRegistries.BLOCK.getOptional(id).orElseThrow(()->unsupported(id));
-        if(!block.isEnabled(player.serverLevel().enabledFeatures())) throw unsupported(id);
+        if(!block.isEnabled(player.level().enabledFeatures())) throw unsupported(id);
         var state=block.defaultBlockState();
-        var props=tag.getCompound("Properties");
+        var props=tag.getCompoundOrEmpty("Properties");
         for(var property:state.getProperties()) {
-            state=withProperty(state,property,props.getString(property.getName()));
+            state=withProperty(state,property,props.getStringOr(property.getName(), ""));
         }
         if(!tag.equals(NbtUtils.writeBlockState(state))) throw invalid();
         if(restricted(state)||!state.getFluidState().isEmpty()||state.getOptionalValue(BlockStateProperties.WATERLOGGED).orElse(false)
@@ -198,21 +199,21 @@ public final class PersonalTemplate {
         return tag;
     }
 
-    private static Definition restore(CompoundTag tag,int remaining,Map<ResourceLocation,byte[]> fingerprints) {
-        var id=ResourceLocation.tryParse(tag.getString("id"));
-        int[] pos=tag.getIntArray("min");
-        int turns=tag.getInt("turns");
-        if(tag.size()!=4||id==null||tag.getString("id").length()>256||!id.toString().equals(tag.getString("id"))||pos.length!=3
-            ||!tag.contains("turns",Tag.TAG_INT)||turns<0||turns>3||tag.getByteArray("shape").length!=32)
+    private static Definition restore(CompoundTag tag,int remaining,Map<Identifier,byte[]> fingerprints) {
+        var id=Identifier.tryParse(tag.getStringOr("id", ""));
+        int[] pos=tag.getIntArray("min").orElseGet(() -> new int[0]);
+        int turns=tag.getIntOr("turns", 0);
+        if(tag.size()!=4||id==null||tag.getStringOr("id", "").length()>256||!id.toString().equals(tag.getStringOr("id", ""))||pos.length!=3
+            ||!(tag.get("turns") instanceof net.minecraft.nbt.IntTag)||turns<0||turns>3||tag.getByteArray("shape").orElseGet(() -> new byte[0]).length!=32)
             throw invalid();
         var source=source(id);
         if(source.cells().size()>remaining) throw tooLarge();
-        if(!Arrays.equals(tag.getByteArray("shape"),fingerprints.computeIfAbsent(id,key->fingerprint(source)))) throw mismatch(id);
+        if(!Arrays.equals(tag.getByteArray("shape").orElseGet(() -> new byte[0]),fingerprints.computeIfAbsent(id,key->fingerprint(source)))) throw mismatch(id);
         var cells=placed(source,new BlockPos(pos[0],pos[1],pos[2]),turns);
         return new Definition(id,"blueprint",cells,source.materials(),true,false);
     }
 
-    private static Definition source(ResourceLocation id) {
+    private static Definition source(Identifier id) {
         var source=StructureCatalog.ALL.get(id);
         if(source==null||!source.buildable()||StructureCatalog.hidden(id)||id.equals(BlueprintService.ORDINARY))
             throw new UserMessageException("personal.source",id.toString());
@@ -246,6 +247,6 @@ public final class PersonalTemplate {
 
     private static UserMessageException invalid() { return new UserMessageException("personal.invalid"); }
     private static UserMessageException tooLarge() { return new UserMessageException("error.structure_size"); }
-    private static UserMessageException mismatch(ResourceLocation id) { return new UserMessageException("personal.shape",id.toString()); }
-    private static UserMessageException unsupported(ResourceLocation id) { return new UserMessageException("personal.block",id.toString()); }
+    private static UserMessageException mismatch(Identifier id) { return new UserMessageException("personal.shape",id.toString()); }
+    private static UserMessageException unsupported(Identifier id) { return new UserMessageException("personal.block",id.toString()); }
 }

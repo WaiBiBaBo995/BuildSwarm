@@ -56,7 +56,7 @@ public final class Ae2GameTest {
         var wireless=AEItems.WIRELESS_TERMINAL.stack();
         AEItems.WIRELESS_TERMINAL.asItem().injectAEPower(wireless,10000,Actionable.MODULATE);
         WirelessTerminalItem.LINKABLE_HANDLER.link(wireless,GlobalPos.of(level.dimension(),accessPosition));
-        player.getInventory().selected=0;
+        player.getInventory().setSelectedSlot(0);
         player.getInventory().setItem(0,BuildSwarm.RAY.toStack());
         player.getInventory().setItem(1,new ItemStack(Items.IRON_INGOT,3));
 
@@ -74,7 +74,7 @@ public final class Ae2GameTest {
                 var toggle=Network.message("ae_toggle");
                 toggle.putBoolean("enabled",true);
                 ServerActions.handle(player,toggle);
-                helper.assertTrue(player.getPersistentData().getBoolean(ServerActions.AE_MATERIALS)
+                helper.assertTrue(player.getPersistentData().getBooleanOr(ServerActions.AE_MATERIALS,false)
                     &&Ae2Integration.materials(player)==null,"ME can be enabled with no terminal and an empty offhand");
 
                 player.getInventory().setItem(2,wireless);
@@ -82,20 +82,25 @@ public final class Ae2GameTest {
                 helper.assertTrue(player.getOffhandItem().isEmpty()&&external!=null,
                     "An empty offhand must allow discovery of a linked terminal in the backpack");
                 var definition=StructureCatalog.ALL.get(BuildSwarm.id("calibration_station"));
-                InventoryTransaction.commit(player,InventoryTransaction.plan(player,List.of(definition.materials()),external));
+                var terminalItem=AEItems.WIRELESS_TERMINAL.asItem();
+                double power=terminalItem.getAECurrentPower(wireless);
+                var plan=InventoryTransaction.plan(player,List.of(definition.materials()),external);
+                helper.assertTrue(terminalItem.getAECurrentPower(wireless)==power,"Planning only simulates energy use");
+                InventoryTransaction.commit(player,plan);
+                helper.assertTrue(terminalItem.getAECurrentPower(wireless)<power,"The equipped terminal pays for the real withdrawal");
                 helper.assertTrue(inventory.getAvailableStacks().get(iron)==0&&inventory.getAvailableStacks().get(card)==0
                     &&player.getInventory().countItem(Items.IRON_INGOT)==1,
                     "Wireless payment draws exact ME keys first and supplements them from the backpack");
 
                 player.getInventory().setItem(2,ItemStack.EMPTY);
-                player.getInventory().offhand.set(0,wireless);
+                player.setItemInHand(net.minecraft.world.InteractionHand.OFF_HAND,wireless);
                 helper.assertTrue(Ae2Integration.materials(player)!=null,"The linked offhand terminal is still supported");
+                if (net.neoforged.fml.ModList.get().isLoaded("curios")) {
+                    player.setItemInHand(net.minecraft.world.InteractionHand.OFF_HAND, ItemStack.EMPTY);
+                    Curios.check(helper, player, wireless, inventory);
+                }
 
-                // Embedded test players have no negotiated AE2 packets. Keep the real slots,
-                // and suppress menu broadcast to that connection.
-                var menu=new PatternEncodingTermMenu(47,player.getInventory(),terminal) {
-                    @Override public void broadcastChanges() {}
-                };
+                var menu=new PatternEncodingTermMenu(47,player.getInventory(),terminal);
                 player.containerMenu=menu;
                 var logic=terminal.getLogic();
                 var oldInput=new GenericStack(AEItemKey.of(Items.COBBLESTONE),1);
@@ -132,5 +137,33 @@ public final class Ae2GameTest {
                 player.discard();
             }
         });
+    }
+    // Curios defines slot types, while packs decide which slots players actually have.
+    private static final class Curios {
+        static void check(GameTestHelper helper, ServerPlayer player, ItemStack wireless, appeng.api.storage.MEStorage me) {
+            var inventory = top.theillusivec4.curios.api.CuriosApi.getCuriosInventory(player).orElse(null);
+            if (inventory == null) return;
+            var slot = inventory.getStacksHandler("curio").orElse(null);
+            if (slot == null || slot.getSlots() == 0) return;
+            var stacks = slot.getStacks();
+            var previous = stacks.getStackInSlot(0);
+            try {
+                stacks.setStackInSlot(0, wireless);
+                var materials = Ae2Integration.materials(player);
+                helper.assertTrue(materials != null, "The only linked terminal is in a Curios slot");
+                var terminal = AEItems.WIRELESS_TERMINAL.asItem();
+                double power = terminal.getAECurrentPower(stacks.getStackInSlot(0));
+                var iron = AEItemKey.of(Items.IRON_INGOT);
+                var stock = new InventoryTransaction.Stock(new ItemStack(Items.IRON_INGOT), 1);
+                helper.assertTrue(me.insert(iron, 1, Actionable.MODULATE, IActionSource.empty()) == 1
+                    && materials.extract(stock, 1) == 1 && me.getAvailableStacks().get(iron) == 0,
+                    "Curios terminal withdraws from the linked grid");
+                helper.assertTrue(terminal.getAECurrentPower(stacks.getStackInSlot(0)) < power,
+                    "ME payment must consume power from the actual equipped stack");
+                BuildSwarm.LOG.info("Verified ME payment and wireless power use from a Curios slot");
+            } finally {
+                stacks.setStackInSlot(0, previous);
+            }
+        }
     }
 }

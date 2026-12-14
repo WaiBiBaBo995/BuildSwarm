@@ -4,9 +4,9 @@ import com.pureneko.buildswarm.data.Definition;
 import com.pureneko.buildswarm.data.StructureCategory;
 import java.util.*;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 import static com.pureneko.buildswarm.client.SwarmUi.*;
 
@@ -15,8 +15,8 @@ final class BuildStructureList {
     private record Row(StructureCategory group, Definition structure, int top, int height, int count) {}
 
     private final int x,y,width,height,entryHeight,headerHeight;
-    private final LinkedHashMap<ResourceLocation,Definition> visible=new LinkedHashMap<>();
-    private final Set<ResourceLocation> collapsed=new HashSet<>();
+    private final LinkedHashMap<Identifier,Definition> visible=new LinkedHashMap<>();
+    private final Set<Identifier> collapsed=new HashSet<>();
     private record Thumbnail(ScenePreview view,Definition compact) {
         Thumbnail(Definition original) {
             this(new ScenePreview(),ScenePreview.compact(original));
@@ -24,7 +24,7 @@ final class BuildStructureList {
             view.pitch=25;
         }
     }
-    private final Map<ResourceLocation,Thumbnail> thumbnails=new HashMap<>();
+    private final Map<Identifier,Thumbnail> thumbnails=new HashMap<>();
     private final List<Row> rows=new ArrayList<>();
     private String query;
     private ClientLibrary library;
@@ -47,7 +47,7 @@ final class BuildStructureList {
         query=previous.query;
     }
 
-    void reveal(ResourceLocation id) {
+    void reveal(Identifier id) {
         collapsed.remove(ClientLibrary.GROUP);
         rebuild();
         for(var row:rows) if(row.structure()!=null&&row.structure().id().equals(id)) {
@@ -71,9 +71,9 @@ final class BuildStructureList {
     }
 
     private void rebuild() {
-        var groups=new LinkedHashMap<ResourceLocation,StructureCategory>();
-        var members=new LinkedHashMap<ResourceLocation,LinkedHashSet<ResourceLocation>>();
-        var assigned=new HashSet<ResourceLocation>();
+        var groups=new LinkedHashMap<Identifier,StructureCategory>();
+        var members=new LinkedHashMap<Identifier,LinkedHashSet<Identifier>>();
+        var assigned=new HashSet<Identifier>();
         for(var group:ClientState.categories) {
             groups.put(group.id(),group);
             members.put(group.id(),new LinkedHashSet<>(group.structures()));
@@ -82,7 +82,7 @@ final class BuildStructureList {
         for(var entry:ClientState.catalog.values()) {
             if(assigned.contains(entry.id())) continue;
             String category=entry.category();
-            ResourceLocation id=category.isBlank()?null:ResourceLocation.tryParse(category.contains(":")?category:entry.id().getNamespace()+":"+category);
+            Identifier id=category.isBlank()?null:Identifier.tryParse(category.contains(":")?category:entry.id().getNamespace()+":"+category);
             groups.putIfAbsent(id,new StructureCategory(id,Integer.MAX_VALUE,List.of()));
             members.computeIfAbsent(id,ignored->new LinkedHashSet<>()).add(entry.id());
         }
@@ -119,7 +119,7 @@ final class BuildStructureList {
         scroll=Math.clamp(scroll,0,maxScroll());
     }
 
-    Definition visibleOrFirst(ResourceLocation id) {
+    Definition visibleOrFirst(Identifier id) {
         return visible.isEmpty()?null:visible.getOrDefault(id,visible.firstEntry().getValue());
     }
 
@@ -132,7 +132,7 @@ final class BuildStructureList {
     private int thumbHeight() { return Math.max(14,height*height/Math.max(1,contentHeight)); }
     private int thumbTop() { return y+(int)Math.round(scroll*(height-thumbHeight())/Math.max(1,maxScroll())); }
 
-    void render(GuiGraphics g,Font font,Definition focused,int mouseX,int mouseY) {
+    void render(GuiGraphicsExtractor g,Font font,Definition focused,int mouseX,int mouseY) {
         int offset=(int)scroll, right=maxScroll()>0?scrollbarX()-3:x+width;
         g.enableScissor(x,y,right,y+height);
         for(var row:rows) {
@@ -146,9 +146,9 @@ final class BuildStructureList {
                 g.fill(x+4,middle,x+11,middle+1,CYAN);
                 if(query.isEmpty()&&collapsed.contains(row.group().id())) g.fill(x+7,middle-3,x+8,middle+4,CYAN);
                 String count=String.valueOf(row.count());
-                g.drawString(font,count,right-font.width(count)-5,middle-4,MUTED,false);
+                g.text(font,count,right-font.width(count)-5,middle-4,MUTED,false);
                 var label=ClientLibrary.GROUP.equals(row.group().id())?ClientLibrary.tr("group"):row.group().title();
-                g.drawString(font,font.plainSubstrByWidth(label.getString(),right-x-font.width(count)-24),
+                g.text(font,font.plainSubstrByWidth(label.getString(),right-x-font.width(count)-24),
                     x+16,middle-4,CYAN,false);
                 continue;
             }
@@ -159,15 +159,15 @@ final class BuildStructureList {
             int miniature=Math.min(56,Math.max(27,width/3));
             int titleX=x+miniature+7;
             var settings=ClientState.editorData.get(entry.id());
-            boolean hidden=settings!=null&&settings.getBoolean("hidden");
+            boolean hidden=settings!=null&&settings.getBooleanOr("hidden",false);
             int center=top+entryHeight/2;
             var own=library.entries.get(entry.id());
-            g.drawString(font,font.plainSubstrByWidth(library.title(entry).getString(),right-titleX-3),titleX,center-10,
+            g.text(font,font.plainSubstrByWidth(library.title(entry).getString(),right-titleX-3),titleX,center-10,
                 own==null&&!entry.buildable()?RED:selected?AMBER:TEXT,false);
             var caption=hidden?StructureEditor.tr("hidden"):Component.translatable("buildswarm.block_count",own!=null?own.blocks():entry.cells().size());
-            g.drawString(font,font.plainSubstrByWidth(caption.getString(),right-titleX-3),titleX,center+2,hidden?AMBER:MUTED,false);
+            g.text(font,font.plainSubstrByWidth(caption.getString(),right-titleX-3),titleX,center+2,hidden?AMBER:MUTED,false);
             if(own!=null&&entry.cells().isEmpty()) {
-                g.renderItem(MAP,x+4+(miniature-16)/2,center-8);
+                g.item(MAP,x+4+(miniature-16)/2,center-8);
                 continue;
             }
             var thumbnail=thumbnails.computeIfAbsent(entry.id(),ignored->new Thumbnail(entry));

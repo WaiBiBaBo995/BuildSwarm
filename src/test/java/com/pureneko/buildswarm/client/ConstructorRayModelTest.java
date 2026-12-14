@@ -4,9 +4,6 @@ import com.google.gson.JsonParser;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import javax.imageio.ImageIO;
-import net.minecraft.client.renderer.block.model.BlockModel;
-import net.minecraft.client.resources.metadata.animation.AnimationMetadataSection;
-import net.minecraft.world.item.ItemDisplayContext;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -21,38 +18,36 @@ class ConstructorRayModelTest {
         }
     }
 
+    private static com.google.gson.JsonObject json(String path) throws IOException {
+        return JsonParser.parseString(text(path)).getAsJsonObject();
+    }
+
     @Test void demolitionOverrideKeepsTheBuildPoseAndBody() throws IOException {
-        var base = BlockModel.fromString(text("models/item/constructor_ray.json"));
-        var override = base.getOverrides().stream()
-            .filter(o -> o.getModel().toString().equals("buildswarm:item/constructor_ray_demolish"))
-            .findFirst().orElseThrow();
-        var predicates = override.getPredicates().toList();
-        assertEquals(1, predicates.size());
-        assertEquals("buildswarm:demolish", predicates.getFirst().getProperty().toString());
-        assertEquals(1f, predicates.getFirst().getValue());
-        var variant = BlockModel.fromString(text("models/" + override.getModel().getPath() + ".json"));
-        assertTrue(variant.getOverrides().isEmpty());
-        assertEquals(base.getMaterial("#1"), variant.getMaterial("#1"));
-        for (var slot : ItemDisplayContext.values()) {
-            if (slot == ItemDisplayContext.NONE || slot.isModded()) continue;
-            assertTrue(variant.getTransforms().hasTransform(slot));
-            assertEquals(base.getTransforms().getTransform(slot), variant.getTransforms().getTransform(slot));
-        }
+        var selector=json("items/constructor_ray.json").getAsJsonObject("model");
+        assertEquals("minecraft:condition",selector.get("type").getAsString());
+        assertEquals("buildswarm:demolish",selector.get("property").getAsString());
+        assertEquals("buildswarm:item/constructor_ray",selector.getAsJsonObject("on_false").get("model").getAsString());
+        assertEquals("buildswarm:item/constructor_ray_demolish",selector.getAsJsonObject("on_true").get("model").getAsString());
+        var base=json("models/item/constructor_ray.json");
+        var variant=json("models/item/constructor_ray_demolish.json");
+        assertEquals(base.getAsJsonObject("textures").get("1"),variant.getAsJsonObject("textures").get("1"));
+        assertEquals(8,base.getAsJsonObject("display").size());
+        assertEquals(base.get("display"),variant.get("display"));
     }
 
     @Test void frontAndThreeIndicatorFacesShareTheThreeSecondPulse() throws IOException {
-        var variant = BlockModel.fromString(text("models/item/constructor_ray_demolish.json"));
-        var pulse = variant.getMaterial("#0").texture();
-        assertEquals("buildswarm:item/constructor_ray_demolish_pulse", pulse.toString());
-        long faces = variant.getElements().stream().flatMap(e -> e.faces.values().stream())
-            .filter(f -> variant.getMaterial(f.texture()).texture().equals(pulse)).count();
-        assertEquals(4, faces);
-        String path = "textures/" + pulse.getPath() + ".png";
-        var meta = AnimationMetadataSection.SERIALIZER.fromJson(
-            JsonParser.parseString(text(path + ".mcmeta")).getAsJsonObject().getAsJsonObject("animation"));
-        assertTrue(meta.isInterpolatedFrames());
-        var image = ImageIO.read(getClass().getResource(ROOT + path));
-        var frame = meta.calculateFrameSize(image.getWidth(), image.getHeight());
-        assertEquals(60, image.getHeight() / frame.height() * meta.getDefaultFrameTime());
+        var variant=json("models/item/constructor_ray_demolish.json");
+        String pulse=variant.getAsJsonObject("textures").get("0").getAsString();
+        assertEquals("buildswarm:item/constructor_ray_demolish_pulse",pulse);
+        int faces=0;
+        for(var element:variant.getAsJsonArray("elements"))
+            for(var face:element.getAsJsonObject().getAsJsonObject("faces").entrySet())
+                if("#0".equals(face.getValue().getAsJsonObject().get("texture").getAsString())) faces++;
+        assertEquals(4,faces);
+        String path="textures/"+pulse.substring(pulse.indexOf(':')+1)+".png";
+        var meta=json(path+".mcmeta").getAsJsonObject("animation");
+        assertTrue(meta.get("interpolate").getAsBoolean());
+        var image=ImageIO.read(getClass().getResource(ROOT+path));
+        assertEquals(60,image.getHeight()/image.getWidth()*meta.get("frametime").getAsInt());
     }
 }

@@ -1,16 +1,17 @@
 package com.pureneko.buildswarm.client;
 
+import com.pureneko.buildswarm.util.TagIO;
 import com.pureneko.buildswarm.BuildSwarm;
 import com.pureneko.buildswarm.data.*;
 import com.pureneko.buildswarm.network.*;
 import com.pureneko.buildswarm.util.UserMessageException;
 import java.util.*;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.nbt.*;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 import static com.pureneko.buildswarm.client.SwarmUi.*;
 
@@ -18,11 +19,11 @@ import static com.pureneko.buildswarm.client.SwarmUi.*;
 final class ClientLibrary {
     interface Host { ClientLibrary library(); }
     record Entry(UUID uuid,String name,int blocks,Definition row) {}
-    static final ResourceLocation GROUP=BuildSwarm.id("private/blueprints");
-    final Map<ResourceLocation,Entry> entries=new LinkedHashMap<>();
+    static final Identifier GROUP=BuildSwarm.id("private/blueprints");
+    final Map<Identifier,Entry> entries=new LinkedHashMap<>();
     int revision;
     private final Map<String,UUID> pending=new HashMap<>();
-    private ResourceLocation requested;
+    private Identifier requested;
     private Definition preview;
     private List<Definition> previewParts=List.of();
     private long priceRevision;
@@ -31,21 +32,21 @@ final class ClientLibrary {
     private boolean error;
 
     static Component tr(String key,Object... args) { return Component.translatable("buildswarm.personal."+key,args); }
-    private static ResourceLocation key(UUID id) { return ResourceLocation.fromNamespaceAndPath("buildswarm_personal",id.toString()); }
+    private static Identifier key(UUID id) { return Identifier.fromNamespaceAndPath("buildswarm_personal",id.toString()); }
 
     Component title(Definition entry) {
         var personal=entries.get(entry.id());
         return personal==null?entry.title():Component.literal(personal.name());
     }
 
-    private CompoundTag request(String action,ResourceLocation key) {
+    private CompoundTag request(String action,Identifier key) {
         if(!action.equals("list")&&!action.equals("view")) message=null;
         var tag=Network.message("library");
         var request=UUID.randomUUID();
         pending.put(action,request);
-        tag.putUUID("request",request);
+        TagIO.putUUID(tag,"request",request);
         tag.putString("action",action);
-        if(key!=null) tag.putUUID("id",entries.get(key).uuid());
+        if(key!=null) TagIO.putUUID(tag,"id",entries.get(key).uuid());
         return tag;
     }
 
@@ -62,17 +63,17 @@ final class ClientLibrary {
         try {
             var tag=request("import",null);
             var text=Minecraft.getInstance().keyboardHandler.getClipboard();
-            for(var part:BlueprintShare.fragments(text,tag.getUUID("request"))) Network.request(part);
+            for(var part:BlueprintShare.fragments(text,TagIO.getUUID(tag,"request"))) Network.request(part);
         } catch(UserMessageException bad) { notice(bad.component(),true); }
     }
-    void export(ResourceLocation key) { Network.request(request("export",key)); }
-    void commit(String action,ResourceLocation key,UUID token,String name) {
+    void export(Identifier key) { Network.request(request("export",key)); }
+    void commit(String action,Identifier key,UUID token,String name) {
         var t=request(action,key);
-        if(token!=null) t.putUUID("token",token);
+        if(token!=null) TagIO.putUUID(t,"token",token);
         t.putString("name",name);
         Network.request(t);
     }
-    void project(ResourceLocation key) {
+    void project(Identifier key) {
         if(preview==null||!preview.id().equals(key)||priceRevision!=ClientState.serverRevision) return;
         var t=request("project",key);
         t.putLong("revision",priceRevision);
@@ -102,35 +103,35 @@ final class ClientLibrary {
         until=System.currentTimeMillis()+(failed?6500:3000);
     }
 
-    void renderNotice(GuiGraphics g,int x,int y,int width) {
+    void renderNotice(GuiGraphicsExtractor g,int x,int y,int width) {
         if(message==null||until<System.currentTimeMillis()) return;
         var font=Minecraft.getInstance().font;
         var lines=font.split(message,width-14);
         int top=y-lines.size()*11-8;
-        g.pose().pushPose();
-        g.pose().translate(0,0,450);
+        g.pose().pushMatrix();
+        g.nextStratum();
         box(g,x,top,width,y-top,DEEP,error?RED:CYAN);
-        for(int i=0;i<lines.size();i++) g.drawString(font,lines.get(i),x+7,top+5+i*11,error?RED:CYAN,false);
-        g.pose().popPose();
+        for(int i=0;i<lines.size();i++) g.text(font,lines.get(i),x+7,top+5+i*11,error?RED:CYAN,false);
+        g.pose().popMatrix();
     }
 
     private void readIndex(CompoundTag tag) {
         entries.clear();
-        for(var item:tag.getList("entries",Tag.TAG_COMPOUND)) {
+        for(var item:tag.getListOrEmpty("entries")) {
             var entry=(CompoundTag)item;
-            var id=entry.getUUID("id");
+            var id=TagIO.getUUID(entry,"id");
             var key=key(id);
-            var icon=entry.getCompound("icon");
+            var icon=entry.getCompoundOrEmpty("icon");
             List<Cell> cells=icon.isEmpty()?List.of():Voxels.read(icon,Minecraft.getInstance().level.registryAccess());
             var row=new Definition(key,"",cells,List.of(),false,false);
-            entries.put(key,new Entry(id,entry.getString("name"),entry.getInt("blocks"),row));
+            entries.put(key,new Entry(id,entry.getStringOr("name",""),entry.getIntOr("blocks",0),row));
         }
         revision++;
     }
 
     private static List<Definition> readParts(CompoundTag tag) {
         var lookup=Minecraft.getInstance().level.registryAccess();
-        return tag.getList("Parts",Tag.TAG_COMPOUND).stream().map(t->Definition.load((CompoundTag)t,lookup)).toList();
+        return tag.getListOrEmpty("Parts").stream().map(t->Definition.load((CompoundTag)t,lookup)).toList();
     }
 
     static List<Material> materials(List<Definition> parts) {
@@ -147,11 +148,11 @@ final class ClientLibrary {
 
     void receive(CompoundTag t,Screen screen) {
         var mc=Minecraft.getInstance();
-        String action=t.getString("action");
-        if(!t.hasUUID("request")||!pending.remove(action,t.getUUID("request"))) return;
-        var id=t.hasUUID("id")?key(t.getUUID("id")):null;
+        String action=t.getStringOr("action","");
+        if(!TagIO.hasUUID(t,"request")||!pending.remove(action,TagIO.getUUID(t,"request"))) return;
+        var id=TagIO.hasUUID(t,"id")?key(TagIO.getUUID(t,"id")):null;
         if(t.contains("error")) {
-            var reason=Component.Serializer.fromJson(t.getString("error"),mc.level.registryAccess());
+            var reason=TagIO.fromJson(t.getStringOr("error",""),mc.level.registryAccess());
             if(action.equals("view")) viewFailure=reason;
             if(screen instanceof LibraryEditScreen editor) editor.retry();
             notice(reason,true);
@@ -164,15 +165,15 @@ final class ClientLibrary {
                 var parts=readParts(t);
                 previewParts=parts;
                 preview=new Definition(id,"",parts.stream().flatMap(d->d.cells().stream()).toList(),materials(parts),true,false);
-                priceRevision=t.getLong("revision");
+                priceRevision=t.getLongOr("revision",0L);
             }
             case "capture","import" -> {
                 message=null;
-                mc.setScreen(new LibraryEditScreen(screen,this,"save",null,t.getUUID("token"),t.getString("name"),readParts(t)));
+                mc.setScreen(new LibraryEditScreen(screen,this,"save",null,TagIO.getUUID(t,"token"),t.getStringOr("name",""),readParts(t)));
             }
             case "export" -> {
                 // Only a response to this screen's explicit export click may write the clipboard.
-                mc.keyboardHandler.setClipboard(BlueprintShare.text(t.getByteArray("code")));
+                mc.keyboardHandler.setClipboard(BlueprintShare.text(t.getByteArray("code").orElseThrow()));
                 notice(tr("copied"),false);
             }
             case "save","rename","remove" -> {
@@ -181,7 +182,7 @@ final class ClientLibrary {
                 if(!action.equals("remove")) menu.reveal(id);
                 else {
                     requested=null;
-                    if(t.getUUID("id").equals(ClientState.personalProjection)) ClientState.clearProjection();
+                    if(TagIO.getUUID(t,"id").equals(ClientState.personalProjection)) ClientState.clearProjection();
                 }
                 mc.setScreen(menu);
                 notice(action.equals("remove")?tr("removed"):tr("saved",entries.get(id).name()),false);

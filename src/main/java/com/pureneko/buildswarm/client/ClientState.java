@@ -1,5 +1,6 @@
 package com.pureneko.buildswarm.client;
 
+import com.pureneko.buildswarm.util.TagIO;
 import com.pureneko.buildswarm.data.*;
 import com.pureneko.buildswarm.network.Network;
 import java.util.*;
@@ -7,7 +8,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.*;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.neoforged.fml.ModList;
 
 public final class ClientState {
@@ -23,12 +24,12 @@ public final class ClientState {
             RaySwitch.change(next==Mode.DEMOLISH,previous!=Mode.COPY&&next!=Mode.COPY);
         }
     }
-    public static final Map<ResourceLocation,Definition> catalog=new LinkedHashMap<>();
+    public static final Map<Identifier,Definition> catalog=new LinkedHashMap<>();
     public static final List<StructureCategory> categories=new ArrayList<>();
     public static int catalogRevision;
     public static boolean developer;
     public static long serverRevision;
-    public static final Map<ResourceLocation,CompoundTag> editorData=new HashMap<>();
+    public static final Map<Identifier,CompoundTag> editorData=new HashMap<>();
     public static BlockPos aimedPos,hoverPos;
     public static UUID hoverId;
     public static final Set<UUID> selection=new HashSet<>();
@@ -37,7 +38,7 @@ public final class ClientState {
     public static final Queue<CompoundTag> queued=new ArrayDeque<>();
     public static List<Definition> blueprint=List.of();
     static UUID personalProjection;
-    public static ResourceLocation selected;
+    public static Identifier selected;
     public static BlockPos origin,locked,batchStart,cornerA,cornerB;
     static SnapTarget snap;
     public static boolean batch,paste,leftHeld,selectionStroke;
@@ -49,22 +50,22 @@ public final class ClientState {
     public static boolean continueProjection,aeEnabled,aeConnected;
     public static void receive(CompoundTag tag) {
         var mc=Minecraft.getInstance(); if(mc.level==null) { if(queued.size()<2048) queued.add(tag); return; }
-        switch(tag.getString("op")) {
+        switch(tag.getStringOr("op","")) {
             case "library" -> {
-                if(tag.getString("action").equals("project")&&tag.contains("error")&&tag.hasUUID("id")
-                    &&tag.getUUID("id").equals(personalProjection)) clearProjection();
+                if(tag.getStringOr("action","").equals("project")&&tag.contains("error")&&TagIO.hasUUID(tag,"id")
+                    &&TagIO.getUUID(tag,"id").equals(personalProjection)) clearProjection();
                 if(mc.screen instanceof ClientLibrary.Host host) host.library().receive(tag,mc.screen);
             }
             case "ray_mode" -> RaySwitch.receive(tag);
             case "pick_structure" -> ClientInput.picked(tag);
             case "catalog_clear" -> {
-                developer=tag.getBoolean("developer");
-                serverRevision=tag.getLong("revision");
+                developer=tag.getBooleanOr("developer",false);
+                serverRevision=tag.getLongOr("revision",0L);
                 editorData.clear(); catalog.clear(); categories.clear(); catalogRevision++;
                 if(!developer&&mc.screen instanceof StructureEditor) mc.setScreen(null);
             }
             case "catalog_entry" -> {
-                var d=Definition.load(tag.getCompound("definition"),mc.level.registryAccess());
+                var d=Definition.load(tag.getCompoundOrEmpty("definition"),mc.level.registryAccess());
                 catalog.put(d.id(),d);
                 if(developer) {
                     var settings=new CompoundTag();
@@ -72,7 +73,7 @@ public final class ClientState {
                     editorData.put(d.id(),settings);
                 }
             }
-            case "catalog_category" -> categories.add(StructureCategory.load(tag.getCompound("category")));
+            case "catalog_category" -> categories.add(StructureCategory.load(tag.getCompoundOrEmpty("category")));
             case "catalog_done" -> {
                 if(selected!=null&&!catalog.containsKey(selected)) {
                     selected=null;
@@ -86,38 +87,38 @@ public final class ClientState {
             }
             case "review_structure" -> mc.setScreen(new BuildScreen());
             case "demo_hover" -> {
-                if(aimedPos==null||!tag.getString("Dimension").equals(mc.level.dimension().location().toString())) return;
-                hoverPos=tag.contains("pos")?BlockPos.of(tag.getLong("pos")):null;
-                hoverId=tag.hasUUID("id")?tag.getUUID("id"):null;
+                if(aimedPos==null||!tag.getStringOr("Dimension","").equals(mc.level.dimension().identifier().toString())) return;
+                hoverPos=tag.contains("pos")?BlockPos.of(tag.getLongOr("pos",0L)):null;
+                hoverId=TagIO.hasUUID(tag,"id")?TagIO.getUUID(tag,"id"):null;
             }
             case "world" -> {
-                if(!tag.getString("Dimension").equals(mc.level.dimension().location().toString())) return;
+                if(!tag.getStringOr("Dimension","").equals(mc.level.dimension().identifier().toString())) return;
                 structures.clear(); jobs.clear(); upcoming.clear();
-                for(var e:tag.getList("Structures",Tag.TAG_COMPOUND)) structures.add((CompoundTag)e);
-                for(var e:tag.getList("Jobs",Tag.TAG_COMPOUND)) {
+                for(var e:tag.getListOrEmpty("Structures")) structures.add((CompoundTag)e);
+                for(var e:tag.getListOrEmpty("Jobs")) {
                     var job=(CompoundTag)e; jobs.add(job);
                     if(job.contains("Upcoming")) {
-                        var cells=Voxels.read(job.getCompound("Upcoming"),mc.level.registryAccess());
-                        ScanSurface.groupBySite(cells,job.getInt("Drones"),job.getBoolean("AlongZ"));
-                        upcoming.put(job.getUUID("Id"),cells);
+                        var cells=Voxels.read(job.getCompoundOrEmpty("Upcoming"),mc.level.registryAccess());
+                        ScanSurface.groupBySite(cells,job.getIntOr("Drones",0),job.getBooleanOr("AlongZ",false));
+                        upcoming.put(TagIO.getUUID(job,"Id"),cells);
                     }
                 }
-                pendingDrones=tag.getInt("PendingDrones");
+                pendingDrones=tag.getIntOr("PendingDrones",0);
             }
-            case "ae_status" -> { aeEnabled=tag.getBoolean("enabled"); aeConnected=tag.getBoolean("connected"); }
+            case "ae_status" -> { aeEnabled=tag.getBooleanOr("enabled",false); aeConnected=tag.getBooleanOr("connected",false); }
             case "material_flight" -> HologramRenderer.materials(tag,mc.level);
             case "swarm_sound" -> ClientSound.receive(tag);
-            case "corners" -> { if(tag.contains("a")) cornerA=BlockPos.of(tag.getLong("a")); if(tag.contains("b")) cornerB=BlockPos.of(tag.getLong("b")); }
-            case "selection" -> { selection.clear(); for(var e:tag.getList("Ids",Tag.TAG_INT_ARRAY)) selection.add(NbtUtils.loadUUID(e)); }
+            case "corners" -> { if(tag.contains("a")) cornerA=BlockPos.of(tag.getLongOr("a",0L)); if(tag.contains("b")) cornerB=BlockPos.of(tag.getLongOr("b",0L)); }
+            case "selection" -> { selection.clear(); for(var e:tag.getListOrEmpty("Ids")) selection.add(TagIO.loadUUID(e)); }
             case "progress" -> {
-                progress=tag.getInt("value"); total=tag.getInt("total"); demolitionCount=tag.getInt("count");
+                progress=tag.getIntOr("value",0); total=tag.getIntOr("total",0); demolitionCount=tag.getIntOr("count",0);
                 if(progress==0||demolitionCount==0) displayedProgress=0;
                 progressReceived=System.nanoTime();
             }
             case "build_result" -> {
-                if(pendingBuild!=0 && tag.getInt("request")==pendingBuild) {
+                if(pendingBuild!=0 && tag.getIntOr("request",0)==pendingBuild) {
                     pendingBuild=0;
-                    if(tag.getBoolean("accepted")) {
+                    if(tag.getBooleanOr("accepted",false)) {
                         origin=locked=batchStart=null;
                         snap=null;
                         if(!continueProjection) {
@@ -130,17 +131,17 @@ public final class ClientState {
             }
             case "drone_inventory" -> {
                 if(mc.player!=null) {
-                    var gun=mc.player.getInventory().getItem(tag.getInt("slot"));
-                    if(gun.is(com.pureneko.buildswarm.BuildSwarm.RAY)) com.pureneko.buildswarm.item.GunData.droneSlots(gun,tag.getIntArray("slots"));
-                    mc.player.containerMenu.setCarried(net.minecraft.world.item.ItemStack.parseOptional(mc.level.registryAccess(),tag.getCompound("cursor")));
+                    var gun=mc.player.getInventory().getItem(tag.getIntOr("slot",0));
+                    if(gun.is(com.pureneko.buildswarm.BuildSwarm.RAY)) com.pureneko.buildswarm.item.GunData.droneSlots(gun,tag.getIntArray("slots").orElseGet(()->new int[0]));
+                    mc.player.containerMenu.setCarried(TagIO.parseOptional(mc.level.registryAccess(),tag.getCompoundOrEmpty("cursor")));
                 }
             }
             case "confirm_overwrite" -> mc.setScreen(new ConfirmScreen(yes->{ mc.setScreen(null); if(yes) { var out=Network.message("copy"); out.putBoolean("overwrite",true); Network.request(out); } },net.minecraft.network.chat.Component.translatable("buildswarm.overwrite"),net.minecraft.network.chat.Component.translatable("buildswarm.overwrite_detail")));
             case "blueprint" -> {
                 var parts=new ArrayList<Definition>();
-                for(var e:tag.getList("Parts",Tag.TAG_COMPOUND)) parts.add(Definition.load((CompoundTag)e,mc.level.registryAccess()));
-                if(tag.getBoolean("paste")) projectBlueprint(null,List.copyOf(parts));
-                else mc.setScreen(new BlueprintScreen(List.copyOf(parts),tag.getCompound("skipped")));
+                for(var e:tag.getListOrEmpty("Parts")) parts.add(Definition.load((CompoundTag)e,mc.level.registryAccess()));
+                if(tag.getBooleanOr("paste",false)) projectBlueprint(null,List.copyOf(parts));
+                else mc.setScreen(new BlueprintScreen(List.copyOf(parts),tag.getCompoundOrEmpty("skipped")));
             }
             default -> { }
         }

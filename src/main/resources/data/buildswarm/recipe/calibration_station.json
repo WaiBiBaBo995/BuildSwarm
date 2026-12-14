@@ -10,7 +10,7 @@
       "item": "minecraft:paper",
       "count": 1,
       "components": {
-        "minecraft:custom_name": "\"Calibration Card\""
+        "minecraft:custom_name": "Calibration Card"
       }
     }
   ]

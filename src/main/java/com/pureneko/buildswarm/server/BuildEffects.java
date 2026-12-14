@@ -1,5 +1,6 @@
 package com.pureneko.buildswarm.server;
 
+import com.pureneko.buildswarm.util.TagIO;
 import com.pureneko.buildswarm.network.Network;
 import java.util.*;
 import net.minecraft.nbt.*;
@@ -19,12 +20,12 @@ final class BuildEffects {
         var items=new ListTag();
         items.add(icon);
         var packet=Network.message("material_flight");
-        packet.putUUID("Job",job); packet.putUUID("Owner",owner.getUUID());
-        packet.putString("Dimension",owner.level().dimension().location().toString());
+        TagIO.putUUID(packet,"Job",job); TagIO.putUUID(packet,"Owner",owner.getUUID());
+        packet.putString("Dimension",owner.level().dimension().identifier().toString());
         packet.putInt("Ticks",ticks); packet.putLong("Sequence",sequence);
         packet.put("Items",items); writePosition(packet,"From",owner.position().add(0,owner.getBbHeight()*0.62,0));
         writePosition(packet,"To",destination);
-        for(var player:owner.serverLevel().players()) {
+        for(var player:owner.level().players()) {
             if(player==owner||player.distanceToSqr(destination)<64*64||player.distanceToSqr(owner)<64*64) Network.send(player,packet);
         }
     }
@@ -33,7 +34,7 @@ final class BuildEffects {
     }
     private static CompoundTag soundPacket(Vec3 position,SoundEvent sound,float volume,float pitch) {
         var packet=Network.message("swarm_sound");
-        writePosition(packet,"At",position); packet.putString("sound",sound.getLocation().toString());
+        writePosition(packet,"At",position); packet.putString("sound",sound.location().toString());
         packet.putFloat("volume",volume); packet.putFloat("pitch",pitch); return packet;
     }
     private static void writePosition(CompoundTag packet,String key,Vec3 pos) {

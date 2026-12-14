@@ -4,47 +4,44 @@ import com.pureneko.buildswarm.BuildSwarm;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
 import java.util.*;
-import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.*;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.*;
 import net.minecraft.util.profiling.ProfilerFiller;
 import net.minecraft.world.item.crafting.RecipeManager;
-import net.neoforged.neoforge.event.AddReloadListenerEvent;
+import net.neoforged.neoforge.event.AddServerReloadListenersEvent;
 
 public final class StructureCatalog extends SimplePreparableReloadListener<StructureCatalog.Resources> {
     private static final String DIRECTORY = "buildswarm/structures";
     private static final String CATEGORY_DIRECTORY = "buildswarm/categories";
-    public static volatile Map<ResourceLocation, Definition> ALL = Map.of();
+    public static volatile Map<Identifier, Definition> ALL = Map.of();
     public static volatile List<StructureCategory> CATEGORIES = List.of();
-    public static volatile Map<ResourceLocation, StructureRecipe> recipesByStructure = Map.of();
-    public static volatile Set<ResourceLocation> templateIds = Set.of();
+    public static volatile Map<Identifier, StructureRecipe> recipesByStructure = Map.of();
+    public static volatile Set<Identifier> templateIds = Set.of();
     public static volatile long revision;
-    record Resources(Map<ResourceLocation, List<Cell>> structures, List<StructureCategory> categories) {}
-    private final HolderLookup.Provider lookup;
+    record Resources(Map<Identifier, List<Cell>> structures, List<StructureCategory> categories) {}
     private final RecipeManager recipes;
 
-    public static boolean hidden(ResourceLocation id) {
+    public static boolean hidden(Identifier id) {
         var recipe = recipesByStructure.get(id);
         return recipe != null && recipe.enabled() && recipe.hidden();
     }
 
-    private StructureCatalog(HolderLookup.Provider lookup, RecipeManager recipes) {
-        this.lookup = lookup;
+    private StructureCatalog(RecipeManager recipes) {
         this.recipes = recipes;
     }
 
-    public static void reload(AddReloadListenerEvent event) {
-        event.addListener(new StructureCatalog(event.getRegistryAccess(), event.getServerResources().getRecipeManager()));
+    public static void reload(AddServerReloadListenersEvent event) {
+        event.addListener(BuildSwarm.id("catalog"), new StructureCatalog(event.getServerResources().getRecipeManager()));
     }
 
     @Override protected Resources prepare(ResourceManager manager, ProfilerFiller profiler) {
-        Map<ResourceLocation, List<Cell>> structures = new TreeMap<>();
+        Map<Identifier, List<Cell>> structures = new TreeMap<>();
         manager.listResources(DIRECTORY, id -> id.getPath().endsWith(".nbt")).forEach((path, resource) -> {
             String name = path.getPath().substring(DIRECTORY.length() + 1, path.getPath().length() - 4);
-            var id = ResourceLocation.fromNamespaceAndPath(path.getNamespace(), name);
+            var id = Identifier.fromNamespaceAndPath(path.getNamespace(), name);
             try (var in = resource.open()) {
-                var cells = Voxels.read(NbtIo.readCompressed(in, NbtAccounter.create(64L * 1024 * 1024)), lookup);
+                var cells = Voxels.read(NbtIo.readCompressed(in, NbtAccounter.create(64L * 1024 * 1024)), getRegistryLookup());
                 if (cells.isEmpty() || cells.size() > 1_000_000) throw new IllegalArgumentException("Invalid block count");
                 structures.put(id, List.copyOf(cells));
             } catch (Exception ex) {
@@ -54,10 +51,10 @@ public final class StructureCatalog extends SimplePreparableReloadListener<Struc
         var categories = new ArrayList<StructureCategory>();
         manager.listResources(CATEGORY_DIRECTORY, id -> id.getPath().endsWith(".json")).forEach((path, resource) -> {
             String name = path.getPath().substring(CATEGORY_DIRECTORY.length() + 1, path.getPath().length() - 5);
-            var id = ResourceLocation.fromNamespaceAndPath(path.getNamespace(), name);
+            var id = Identifier.fromNamespaceAndPath(path.getNamespace(), name);
             try (var reader = resource.openAsReader()) {
                 var fields = StructureCategory.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseReader(reader)).getOrThrow();
-                List<ResourceLocation> members = fields.structures().stream().distinct().filter(member -> {
+                List<Identifier> members = fields.structures().stream().distinct().filter(member -> {
                     if (structures.containsKey(member)) return true;
                     BuildSwarm.LOG.warn("Category {} refers to missing BuildSwarm structure {}", id, member);
                     return false;
@@ -72,13 +69,13 @@ public final class StructureCatalog extends SimplePreparableReloadListener<Struc
 
     @Override protected void apply(Resources resources, ResourceManager manager, ProfilerFiller profiler) {
         var structures = resources.structures();
-        // Vanilla's recipe listener applies before listeners added via AddReloadListenerEvent.
-        var indexed = new TreeMap<ResourceLocation, List<ResourceLocation>>();
-        var byStructure = new HashMap<ResourceLocation, StructureRecipe>();
-        for (var holder : recipes.getAllRecipesFor(StructureRecipe.TYPE.get())) {
-            var recipe = holder.value();
-            var target = recipe.structure().orElse(holder.id());
-            indexed.computeIfAbsent(target, key -> new ArrayList<>()).add(holder.id());
+        // Vanilla's recipe listener applies before listeners added via AddServerReloadListenersEvent.
+        var indexed = new TreeMap<Identifier, List<Identifier>>();
+        var byStructure = new HashMap<Identifier, StructureRecipe>();
+        for (var holder : recipes.getRecipes()) {
+            if (!(holder.value() instanceof StructureRecipe recipe)) continue;
+            var target = recipe.structure().orElse(holder.id().identifier());
+            indexed.computeIfAbsent(target, key -> new ArrayList<>()).add(holder.id().identifier());
             byStructure.put(target, recipe);
         }
         indexed.forEach((target, ids) -> {
@@ -90,7 +87,7 @@ public final class StructureCatalog extends SimplePreparableReloadListener<Struc
                 BuildSwarm.LOG.warn("BuildSwarm recipe {} refers to missing structure {}", ids.getFirst(), target);
             }
         });
-        var definitions = new TreeMap<ResourceLocation, Definition>();
+        var definitions = new TreeMap<Identifier, Definition>();
         structures.forEach((id, cells) -> {
             var recipe = byStructure.get(id);
             if (recipe != null && !recipe.enabled()) return;

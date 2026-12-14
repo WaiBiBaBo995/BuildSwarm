@@ -30,7 +30,7 @@ public abstract class LevelMixin {
         var data=SwarmSavedData.peek(level); if(data==null) return; var r=data.at(pos); if(r==null) return;
         if(!r.complete||Config.BREAK_POLICY.get()==Config.BreakPolicy.PROTECTED) { cir.setReturnValue(false); return; }
         if(Config.BREAK_POLICY.get()==Config.BreakPolicy.WHOLE_REFUND) {
-            if(Config.OWNER_ONLY.get()&&(!(entity instanceof ServerPlayer player)||(!r.owner.equals(player.getUUID())&&!player.hasPermissions(2)))) { cir.setReturnValue(false); return; }
+            if(Config.OWNER_ONLY.get()&&(!(entity instanceof ServerPlayer player)||(!r.owner.equals(player.getUUID())&&!player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)))) { cir.setReturnValue(false); return; }
             ServerActions.dismantle(level,r,entity instanceof ServerPlayer p?p:null); cir.setReturnValue(true);
         }
         else data.remove(r);

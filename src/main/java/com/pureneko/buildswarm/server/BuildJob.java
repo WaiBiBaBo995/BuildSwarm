@@ -1,5 +1,6 @@
 package com.pureneko.buildswarm.server;
 
+import com.pureneko.buildswarm.util.TagIO;
 import java.util.*;
 import net.minecraft.nbt.*;
 
@@ -19,15 +20,15 @@ public final class BuildJob {
         return t;
     }
     CompoundTag summary() {
-        var t = new CompoundTag(); t.putUUID("Id",id); t.putUUID("Owner",owner); t.putUUID("Gun",gun); t.putInt("Drones",activeDrones()); t.putInt("Budget",budget);
+        var t = new CompoundTag(); TagIO.putUUID(t,"Id",id); TagIO.putUUID(t,"Owner",owner); TagIO.putUUID(t,"Gun",gun); t.putInt("Drones",activeDrones()); t.putInt("Budget",budget);
         t.putInt("LaunchTicks",launchTicks); t.putInt("ReturnTicks",returnTicks);
-        var a = new ListTag(); for(var id : parts) a.add(NbtUtils.createUUID(id)); t.put("Parts",a); return t;
+        var a = new ListTag(); for(var id : parts) a.add(TagIO.createUUID(id)); t.put("Parts",a); return t;
     }
     public static BuildJob load(CompoundTag t) {
-        var j = new BuildJob(); j.id = t.getUUID("Id"); j.owner = t.getUUID("Owner"); j.gun = t.getUUID("Gun"); j.drones = t.getInt("Drones"); j.budget = t.getInt("Budget");
-        j.launchTicks=t.getInt("LaunchTicks"); j.returnTicks=t.getInt("ReturnTicks");
-        j.virtualDrones=t.getInt("VirtualDrones");
-        if(t.contains("MaterialFlow")) j.materials=MaterialFlow.load(t.getCompound("MaterialFlow"));
-        for(var id : t.getList("Parts",Tag.TAG_INT_ARRAY)) j.parts.add(NbtUtils.loadUUID(id)); return j;
+        var j = new BuildJob(); j.id = TagIO.getUUID(t,"Id"); j.owner = TagIO.getUUID(t,"Owner"); j.gun = TagIO.getUUID(t,"Gun"); j.drones = t.getIntOr("Drones", 0); j.budget = t.getIntOr("Budget", 0);
+        j.launchTicks=t.getIntOr("LaunchTicks", 0); j.returnTicks=t.getIntOr("ReturnTicks", 0);
+        j.virtualDrones=t.getIntOr("VirtualDrones", 0);
+        if(t.contains("MaterialFlow")) j.materials=MaterialFlow.load(t.getCompoundOrEmpty("MaterialFlow"));
+        for(var id : t.getListOrEmpty("Parts")) j.parts.add(TagIO.loadUUID(id)); return j;
     }
 }

@@ -5,7 +5,7 @@ import com.pureneko.buildswarm.server.SwarmSavedData;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.LiquidBlock;
@@ -20,7 +20,7 @@ public abstract class LiquidBlockMixin {
     // Vanilla returns a full bucket even if level.setBlock was denied. Reject the pickup itself
     // for both players and dispensers while the source still belongs to a refundable structure.
     @Inject(method="pickupBlock",at=@At("HEAD"),cancellable=true)
-    private void buildswarm$pickup(Player player,LevelAccessor world,BlockPos pos,BlockState state,
+    private void buildswarm$pickup(LivingEntity player,LevelAccessor world,BlockPos pos,BlockState state,
                                    CallbackInfoReturnable<ItemStack> result) {
         if(!(world instanceof ServerLevel level)) return;
         var data=SwarmSavedData.peek(level);

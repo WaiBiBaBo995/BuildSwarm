@@ -8,12 +8,8 @@ import java.util.UUID;
 import net.minecraft.gametest.framework.*;
 import net.minecraft.nbt.CompoundTag;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
-import net.neoforged.neoforge.gametest.*;
 
-@GameTestHolder(BuildSwarm.ID)
-@PrefixGameTestTemplate(false)
 public final class BlueprintLibraryGameTests {
-    @GameTest(template="empty")
     public static void librariesArePrivateAndPersistWithoutTheTool(GameTestHelper h) {
         var alice=FakePlayerFactory.get(h.getLevel(),new GameProfile(UUID.randomUUID(),"library-a"));
         var bob=FakePlayerFactory.get(h.getLevel(),new GameProfile(UUID.randomUUID(),"library-b"));

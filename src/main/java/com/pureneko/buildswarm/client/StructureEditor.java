@@ -1,5 +1,6 @@
 package com.pureneko.buildswarm.client;
 
+import com.pureneko.buildswarm.util.TagIO;
 import com.pureneko.buildswarm.ClientConfig;
 import com.pureneko.buildswarm.data.Definition;
 import com.pureneko.buildswarm.data.Material;
@@ -11,7 +12,7 @@ import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
@@ -21,7 +22,7 @@ import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import org.lwjgl.glfw.GLFW;
 
@@ -57,7 +58,7 @@ public final class StructureEditor extends Screen {
     private int left,panelWidth,margin,top,rows,offset;
     private EditBox categoryInput;
     private CategorySuggestions suggestions;
-    private List<ResourceLocation> matches=List.of();
+    private List<Identifier> matches=List.of();
     private boolean categoriesOpen;
     private int categoryRevision,categoryIndex,categoryOffset;
     private ItemStack drag=ItemStack.EMPTY;
@@ -77,8 +78,8 @@ public final class StructureEditor extends Screen {
         } else {
             var settings=ClientState.editorData.get(entry.id());
             if(settings!=null) {
-                auto=settings.getBoolean("auto");
-                hidden=settings.getBoolean("hidden");
+                auto=settings.getBooleanOr("auto",false);
+                hidden=settings.getBooleanOr("hidden",false);
                 if(settings.contains("manual")) {
                     var lookup=Minecraft.getInstance().level.registryAccess();
                     for(var material:Material.readList(settings,"manual",lookup)) manual.add(new Row(material));
@@ -227,7 +228,8 @@ public final class StructureEditor extends Screen {
         ClientSound.click();
     }
 
-    @Override public boolean keyPressed(int key,int scan,int modifiers) {
+    @Override public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
+        int key=event.key();
         if(create&&!saving&&categoryInput.isFocused()) {
             if(key==GLFW.GLFW_KEY_ESCAPE&&categoriesOpen) {
                 closeCategories();
@@ -252,7 +254,7 @@ public final class StructureEditor extends Screen {
                 if(suffix!=null) return true;
             }
         }
-        return super.keyPressed(key,scan,modifiers);
+        return super.keyPressed(event);
     }
 
     private int merge(Material incoming) {
@@ -282,7 +284,7 @@ public final class StructureEditor extends Screen {
 
     private void save(boolean confirmFree) {
         if(saving||!ClientState.developer) return;
-        if(create&&(id.isBlank()||ResourceLocation.tryParse(id.strip())==null)) {
+        if(create&&(id.isBlank()||Identifier.tryParse(id.strip())==null)) {
             error=tr("invalid_id");
             return;
         }
@@ -344,22 +346,24 @@ public final class StructureEditor extends Screen {
 
     void result(CompoundTag response) {
         saving=false;
-        if(response.getBoolean("ok")) {
+        if(response.getBooleanOr("ok",false)) {
             minecraft.setScreen(parent);
             return;
         }
-        if(response.contains("revision")) revision=response.getLong("revision");
-        error=Component.Serializer.fromJson(response.getString("error"),minecraft.level.registryAccess());
+        if(response.contains("revision")) revision=response.getLongOr("revision",0L);
+        error=TagIO.fromJson(response.getStringOr("error",""),minecraft.level.registryAccess());
         rebuildWidgets();
     }
 
-    @Override public void render(GuiGraphics g,int mx,int my,float partial) {
-        if(ClientConfig.UI_BLUR.get()) renderBlurredBackground(partial);
+    @Override public void extractBackground(GuiGraphicsExtractor g,int mx,int my,float partial) {
+        if(com.pureneko.buildswarm.ClientConfig.UI_BLUR.get()) extractBlurredBackground(g);
+    }
+    @Override public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float partial) {
         g.fill(0,0,width,height,0x5A070D13);
         window(g,font,left,margin,panelWidth,height-2*margin,title);
         if(!create) {
             String label=font.plainSubstrByWidth(id,panelWidth-font.width(title)-45);
-            g.drawString(font,label,left+panelWidth-8-font.width(label),margin+8,CYAN,false);
+            g.text(font,label,left+panelWidth-8-font.width(label),margin+8,CYAN,false);
         }
         var area=dropArea();
         var list=shown();
@@ -371,8 +375,8 @@ public final class StructureEditor extends Screen {
             int y=top+i*ROW_HEIGHT;
             var icon=material.icon();
             g.fill(left+6,y,left+panelWidth-6,y+18,ROW);
-            g.renderItem(icon,left+8,y+1);
-            g.drawString(font,font.plainSubstrByWidth(material.displayName().getString(),panelWidth-125),left+28,y+5,TEXT,false);
+            g.item(icon,left+8,y+1);
+            g.text(font,font.plainSubstrByWidth(material.displayName().getString(),panelWidth-125),left+28,y+5,TEXT,false);
             if(mx>=left+6&&mx<left+panelWidth-95&&my>=y&&my<y+18) tooltip=icon;
         }
         if(list.size()>rows) {
@@ -393,7 +397,7 @@ public final class StructureEditor extends Screen {
                 g.fill(c,center-12,c+2,center-1,CYAN);
                 center+=10;
             }
-            g.drawString(font,hint,width/2-font.width(hint)/2,center-4,auto?RED:dropping?CYAN:MUTED,false);
+            g.text(font,hint,width/2-font.width(hint)/2,center-4,auto?RED:dropping?CYAN:MUTED,false);
         }
         for(int slot=0;slot<36;slot++) {
             int x=width/2-81+slot%9*18;
@@ -402,13 +406,13 @@ public final class StructureEditor extends Screen {
             boolean hot=hovered&&acceptsItems();
             box(g,x,y,17,17,hot?HOVER:slot>=27?ROW:DEEP,hot?CYAN:LINE);
             var stack=minecraft.player.getInventory().getItem((slot+9)%36);
-            g.renderItem(stack,x+1,y+1);
-            g.renderItemDecorations(font,stack,x+1,y+1);
+            g.item(stack,x+1,y+1);
+            g.itemDecorations(font,stack,x+1,y+1);
             if(hovered) tooltip=stack;
         }
         if(error!=null) {
-            g.drawString(font,font.plainSubstrByWidth(error.getString(),panelWidth-12),left+6,inventoryY()-12,RED,false);
-            if(mx>=left&&mx<left+panelWidth&&my>=inventoryY()-13&&my<inventoryY()) g.renderTooltip(font,error,mx,my);
+            g.text(font,font.plainSubstrByWidth(error.getString(),panelWidth-12),left+6,inventoryY()-12,RED,false);
+            if(mx>=left&&mx<left+panelWidth&&my>=inventoryY()-13&&my<inventoryY()) g.setTooltipForNextFrame(font,error,mx,my);
         } else {
             var note=acceptsItems()&&list.size()>=rows?tr("drop"):Component.translatable("container.inventory");
             String text=font.plainSubstrByWidth(note.getString(),panelWidth-12);
@@ -417,22 +421,22 @@ public final class StructureEditor extends Screen {
                 g.fill(left+6,lineY,center-cut,lineY+1,LINE);
                 g.fill(center+cut,lineY,left+panelWidth-6,lineY+1,LINE);
             }
-            g.drawString(font,text,center-font.width(text)/2,lineY-4,MUTED,false);
+            g.text(font,text,center-font.width(text)/2,lineY-4,MUTED,false);
         }
         int hoveredCategory=categoryAt(mx,my);
-        for(var widget:renderables) widget.render(g,mx,hoveredCategory>=0?-1:my,partial);
+        for(var widget:renderables) widget.extractRenderState(g,mx,hoveredCategory>=0?-1:my,partial);
         int edge=left+panelWidth/2;
         if(auto) g.fill(left+6,top-7,edge-2,top-5,CYAN);
         if(hidden) g.fill(edge+2,top-7,left+panelWidth-6,top-5,AMBER);
         if(categoriesOpen) drawCategories(g,mx,my,hoveredCategory);
-        if(!drag.isEmpty()) g.renderItem(drag,mx-8,my-8);
-        else if(hoveredCategory<0&&!tooltip.isEmpty()) g.renderTooltip(font,tooltip,mx,my);
+        if(!drag.isEmpty()) g.item(drag,mx-8,my-8);
+        else if(hoveredCategory<0&&!tooltip.isEmpty()) g.setTooltipForNextFrame(font,tooltip,mx,my);
     }
 
-    private void drawCategories(GuiGraphics g,int mx,int my,int hovered) {
+    private void drawCategories(GuiGraphicsExtractor g,int mx,int my,int hovered) {
         int x=left+6,y=categoryTop(),w=panelWidth-12,count=categoryRows(),h=count*CATEGORY_ROW;
-        g.pose().pushPose();
-        g.pose().translate(0,0,300);
+        g.pose().pushMatrix();
+        g.nextStratum();
         box(g,x-1,y-1,w+2,h+2,DEEP,CYAN);
         for(int i=0;i<count;i++) {
             int index=categoryOffset+i,top=y+i*CATEGORY_ROW;
@@ -440,21 +444,22 @@ public final class StructureEditor extends Screen {
             if(selected||index==hovered) g.fill(x,top,x+w,top+CATEGORY_ROW,index==hovered?HOVER:ROW);
             if(selected) g.fill(x,top,x+2,top+CATEGORY_ROW,AMBER);
             String id=matches.get(index).toString();
-            g.drawString(font,font.plainSubstrByWidth(id,w-12),x+5,top+3,selected?AMBER:TEXT,false);
+            g.text(font,font.plainSubstrByWidth(id,w-12),x+5,top+3,selected?AMBER:TEXT,false);
         }
         if(matches.size()>count) {
             int thumb=Math.max(5,h*count/matches.size());
             int start=y+categoryOffset*(h-thumb)/(matches.size()-count);
             g.fill(x+w-3,start,x+w,start+thumb,MUTED);
         }
-        g.pose().popPose();
+        g.pose().popMatrix();
         if(hovered>=0) {
             String id=matches.get(hovered).toString();
-            if(font.width(id)>w-12) g.renderTooltip(font,Component.literal(id),mx,my);
+            if(font.width(id)>w-12) g.setTooltipForNextFrame(font,Component.literal(id),mx,my);
         }
     }
 
-    @Override public boolean mouseClicked(double x,double y,int button) {
+    @Override public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event,boolean doubleClick) {
+        double x=event.x(),y=event.y(); int button=event.button();
         if(create&&!saving) {
             int index=categoryAt(x,y);
             if(index>=0) {
@@ -462,7 +467,7 @@ public final class StructureEditor extends Screen {
                 return true;
             }
             if(button==0&&categoryInput.isMouseOver(x,y)) {
-                super.mouseClicked(x,y,button);
+                super.mouseClicked(event,doubleClick);
                 showCategories();
                 return true;
             }
@@ -479,16 +484,17 @@ public final class StructureEditor extends Screen {
             drag=minecraft.player.getInventory().getItem(slot).copy();
             return !drag.isEmpty();
         }
-        return super.mouseClicked(x,y,button);
+        return super.mouseClicked(event,doubleClick);
     }
 
-    @Override public boolean mouseReleased(double x,double y,int button) {
+    @Override public boolean mouseReleased(net.minecraft.client.input.MouseButtonEvent event) {
+        double x=event.x(),y=event.y(); int button=event.button();
         if(button==0&&!drag.isEmpty()) {
             if(dropArea().contains((int)x,(int)y)) addItem(drag);
             drag=ItemStack.EMPTY;
             return true;
         }
-        return super.mouseReleased(x,y,button);
+        return super.mouseReleased(event);
     }
 
     @Override public boolean mouseScrolled(double x,double y,double dx,double dy) {

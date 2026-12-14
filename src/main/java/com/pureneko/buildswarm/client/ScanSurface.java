@@ -64,7 +64,7 @@ record ScanSurface(Vec3 center,Vec3 across,Vec3 along) {
         var anchor=anchor(cells,group,groups);
         var delta=source.subtract(Vec3.atCenterOf(anchor));
         boolean flat=!section.containsKey(anchor.above())&&!section.containsKey(anchor.below());
-        var face=delta.y>0.5&&(drone||flat) ? Direction.UP : Direction.getNearest(delta.x,delta.y,delta.z);
+        var face=delta.y>0.5&&(drone||flat) ? Direction.UP : Direction.getApproximateNearest(delta.x,delta.y,delta.z);
         while(section.containsKey(anchor.relative(face))) anchor=anchor.relative(face);
         // Across a floor, keep the contact line broad even for a low viewing angle.
         var view=camera.subtract(Vec3.atCenterOf(anchor));
@@ -97,8 +97,8 @@ record ScanSurface(Vec3 center,Vec3 across,Vec3 along) {
         var sweep=face.getAxis()!=Direction.Axis.Y ? Direction.UP :
             width.getAxis()==Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
         var center=box.getCenter().relative(face,extent(box,face)*0.5+0.009);
-        var across=Vec3.atLowerCornerOf(width.getNormal()).scale(extent(box,width)*0.49);
-        var along=Vec3.atLowerCornerOf(sweep.getNormal()).scale(extent(box,sweep)*0.495);
+        var across=Vec3.atLowerCornerOf(width.getUnitVec3i()).scale(extent(box,width)*0.49);
+        var along=Vec3.atLowerCornerOf(sweep.getUnitVec3i()).scale(extent(box,sweep)*0.495);
         return new ScanSurface(center,across,along);
     }
 

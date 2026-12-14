@@ -1,6 +1,7 @@
 package com.pureneko.buildswarm.data;
 
 import java.util.*;
+import net.minecraft.SharedConstants;
 import net.minecraft.core.*;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.*;
@@ -9,17 +10,17 @@ import net.minecraft.world.level.block.state.BlockState;
 /** Vanilla structure NBT, also used for compact palettes in saved jobs and blueprints. */
 public final class Voxels {
     public static List<Cell> read(CompoundTag tag, HolderLookup.Provider lookup) {
-        var palette = tag.getList("palette", Tag.TAG_COMPOUND);
+        var palette = tag.getListOrEmpty("palette");
         List<BlockState> states = new ArrayList<>();
         for (var entry : palette) states.add(NbtUtils.readBlockState(lookup.lookupOrThrow(Registries.BLOCK), (CompoundTag)entry));
         if (states.isEmpty()) throw new IllegalArgumentException("Missing or empty structure palette");
         List<Cell> cells = new ArrayList<>();
-        for (var entry : tag.getList("blocks", Tag.TAG_COMPOUND)) {
-            var b = (CompoundTag)entry; var p = b.getList("pos", Tag.TAG_INT);
-            int index = b.getInt("state");
+        for (var entry : tag.getListOrEmpty("blocks")) {
+            var b = (CompoundTag)entry; var p = b.getListOrEmpty("pos");
+            int index = b.getIntOr("state", 0);
             if (p.size() != 3 || index < 0 || index >= states.size()) throw new IllegalArgumentException("Invalid structure block");
             var state = states.get(index);
-            if (!state.isAir()) cells.add(new Cell(new BlockPos(p.getInt(0), p.getInt(1), p.getInt(2)), state, b.contains("nbt") ? b.getCompound("nbt").copy() : null));
+            if (!state.isAir()) cells.add(new Cell(new BlockPos(p.getIntOr(0, 0), p.getIntOr(1, 0), p.getIntOr(2, 0)), state, b.contains("nbt") ? b.getCompoundOrEmpty("nbt").copy() : null));
         }
         return cells;
     }
@@ -32,7 +33,7 @@ public final class Voxels {
             pos.add(IntTag.valueOf(cell.pos().getX())); pos.add(IntTag.valueOf(cell.pos().getY())); pos.add(IntTag.valueOf(cell.pos().getZ()));
             b.put("pos", pos); b.putInt("state", index); if (cell.nbt() != null) b.put("nbt", cell.nbt().copy()); blocks.add(b);
         }
-        tag.put("palette", palette); tag.put("blocks", blocks); tag.putInt("DataVersion", 3955);
+        tag.put("palette", palette); tag.put("blocks", blocks); tag.putInt("DataVersion", SharedConstants.getCurrentVersion().dataVersion().version());
         return tag;
     }
     public static BlockPos size(List<Cell> cells) {

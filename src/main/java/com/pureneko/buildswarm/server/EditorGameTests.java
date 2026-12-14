@@ -23,12 +23,8 @@ import net.minecraft.world.item.*;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.storage.LevelResource;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
-import net.neoforged.neoforge.gametest.*;
 
-@GameTestHolder(BuildSwarm.ID)
-@PrefixGameTestTemplate(false)
 public final class EditorGameTests {
-    @GameTest(template="empty")
     public static void materialDataReadsLegacyAndPreservesComponents(GameTestHelper h) {
         var lookup=h.getLevel().registryAccess();
         var named=new ItemStack(Items.PAPER,3);
@@ -52,7 +48,6 @@ public final class EditorGameTests {
         return blueprint;
     }
 
-    @GameTest(template="empty")
     public static void hiddenPartsUseCopiedBlocksAndPreserveOriginal(GameTestHelper h) {
         var player=FakePlayerFactory.get(h.getLevel(),new GameProfile(UUID.randomUUID(),"editor-test"));
         player.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack());
@@ -83,7 +78,6 @@ public final class EditorGameTests {
         h.succeed();
     }
 
-    @GameTest(template="empty",batch="editor_export",timeoutTicks=400)
     public static void worldPackRoundTrip(GameTestHelper h) throws Exception {
         var server=h.getLevel().getServer();
         // Never create fixtures or reload packs on a player's actual save.
@@ -91,7 +85,10 @@ public final class EditorGameTests {
         var cookie=CommonListenerCookie.createInitial(new GameProfile(UUID.randomUUID(),"editor-test"),false);
         var player=new ServerPlayer(server,h.getLevel(),cookie.gameProfile(),cookie.clientInformation()) {
             int permission;
-            @Override protected int getPermissionLevel() { return permission; }
+            @Override public net.minecraft.server.permissions.PermissionSet permissions() {
+                return permission >= 2 ? net.minecraft.server.permissions.LevelBasedPermissionSet.GAMEMASTER
+                    : net.minecraft.server.permissions.PermissionSet.NO_PERMISSIONS;
+            }
         };
         var connection=new Connection(PacketFlow.SERVERBOUND);
         var channel=new EmbeddedChannel(connection);
@@ -129,7 +126,7 @@ public final class EditorGameTests {
             var invalid=request.copy();
             invalid.putString("id","buildswarm:../"+fixture);
             ServerActions.handle(player,invalid);
-            h.assertTrue(!Files.exists(category)&&StructureCatalog.revision==request.getLong("revision"),
+            h.assertTrue(!Files.exists(category)&&StructureCatalog.revision==request.getLongOr("revision", 0),
                 "An invalid path must not write files or start reloading");
             // A file that was never loaded must also be protected from new exports.
             Files.createDirectories(recipe.getParent());

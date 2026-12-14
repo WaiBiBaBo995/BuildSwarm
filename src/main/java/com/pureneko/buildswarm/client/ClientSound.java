@@ -5,7 +5,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
@@ -14,12 +14,12 @@ final class ClientSound {
     private ClientSound() {}
     static void receive(CompoundTag tag) {
         if(!ClientConfig.SOUNDS.get()) return;
-        var id=ResourceLocation.tryParse(tag.getString("sound"));
+        var id=Identifier.tryParse(tag.getStringOr("sound",""));
         if(id==null) return;
-        var sound=BuiltInRegistries.SOUND_EVENT.get(id);
+        var sound=BuiltInRegistries.SOUND_EVENT.getValue(id);
         if(sound==null) return;
-        var instance=new SimpleSoundInstance(sound,SoundSource.BLOCKS,volume()*tag.getFloat("volume"),
-            tag.getFloat("pitch"),RandomSource.create(),tag.getDouble("AtX"),tag.getDouble("AtY"),tag.getDouble("AtZ"));
+        var instance=new SimpleSoundInstance(sound,SoundSource.BLOCKS,volume()*tag.getFloatOr("volume",0f),
+            tag.getFloatOr("pitch",0f),RandomSource.create(),tag.getDoubleOr("AtX",0d),tag.getDoubleOr("AtY",0d),tag.getDoubleOr("AtZ",0d));
         Minecraft.getInstance().getSoundManager().play(instance);
     }
     static void click() {

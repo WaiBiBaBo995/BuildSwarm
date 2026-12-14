@@ -4,9 +4,9 @@ import java.util.*;
 import net.minecraft.core.*;
 import net.minecraft.nbt.*;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
-public record Definition(ResourceLocation id, String category, List<Cell> cells, List<Material> materials, boolean buildable, boolean allowSpecial) {
+public record Definition(Identifier id, String category, List<Cell> cells, List<Material> materials, boolean buildable, boolean allowSpecial) {
     public Component title() {
         return Component.translatableWithFallback(translationKey(), readablePath(id.getPath()));
     }
@@ -29,7 +29,7 @@ public record Definition(ResourceLocation id, String category, List<Cell> cells,
         return t;
     }
     public static Definition load(CompoundTag t, HolderLookup.Provider lookup) {
-        return new Definition(ResourceLocation.parse(t.getString("id")), t.getString("category"), Voxels.read(t, lookup),
-            Material.readList(t, "materials", lookup), t.getBoolean("buildable"), t.getBoolean("allowSpecial"));
+        return new Definition(Identifier.parse(t.getStringOr("id", "")), t.getStringOr("category", ""), Voxels.read(t, lookup),
+            Material.readList(t, "materials", lookup), t.getBooleanOr("buildable", false), t.getBooleanOr("allowSpecial", false));
     }
 }

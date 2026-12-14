@@ -7,7 +7,7 @@ import com.pureneko.buildswarm.data.StructureCatalog;
 import com.pureneko.buildswarm.data.StructureRecipe;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
 import net.neoforged.bus.api.IEventBus;
@@ -26,7 +26,7 @@ public final class BuildSwarm {
     public static final Logger LOG = LogUtils.getLogger();
     public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(ID);
     public static final DeferredItem<Item> DRONE = ITEMS.registerSimpleItem("swarm_drone");
-    public static final DeferredItem<ConstructorRayItem> RAY = ITEMS.register("constructor_ray", () -> new ConstructorRayItem(new Item.Properties().stacksTo(1).fireResistant()));
+    public static final DeferredItem<ConstructorRayItem> RAY = ITEMS.registerItem("constructor_ray", ConstructorRayItem::new, props -> props.stacksTo(1).fireResistant());
     public static final DeferredRegister<CreativeModeTab> TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, ID);
     static {
         TABS.register("main", () -> CreativeModeTab.builder().title(Component.translatable("buildswarm.creative_tab"))
@@ -39,7 +39,7 @@ public final class BuildSwarm {
         container.registerConfig(ModConfig.Type.CLIENT, ClientConfig.SPEC);
         bus.addListener(Network::register);
         NeoForge.EVENT_BUS.register(ServerEvents.class);
-        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.AddReloadListenerEvent e) -> StructureCatalog.reload(e));
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.AddServerReloadListenersEvent e) -> StructureCatalog.reload(e));
     }
-    public static ResourceLocation id(String path) { return ResourceLocation.fromNamespaceAndPath(ID, path); }
+    public static Identifier id(String path) { return Identifier.fromNamespaceAndPath(ID, path); }
 }

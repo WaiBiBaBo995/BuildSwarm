@@ -1,5 +1,6 @@
 package com.pureneko.buildswarm.client;
 
+import com.pureneko.buildswarm.util.TagIO;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import com.pureneko.buildswarm.BuildSwarm;
@@ -28,7 +29,7 @@ public final class RaySwitch implements IClientItemExtensions {
         var id=player.getUUID();
         equips.remove(id);
         if(animate&&ClientInput.holding()) {
-            localSlot=player.getInventory().selected;
+            localSlot=player.getInventory().getSelectedSlot();
             motions.put(id,SwitchMotion.begin(System.nanoTime(),red,motions.get(id)));
             ClientSound.switchMode(red);
         } else motions.remove(id);
@@ -39,19 +40,19 @@ public final class RaySwitch implements IClientItemExtensions {
     }
 
     static void receive(CompoundTag packet) {
-        var id=packet.getUUID("player");
+        var id=TagIO.getUUID(packet,"player");
         var self=Minecraft.getInstance().player;
         if(self!=null&&self.getUUID().equals(id)) return;
-        boolean red=packet.getBoolean("demolish");
+        boolean red=packet.getBooleanOr("demolish",false);
         if(red) remoteRed.add(id); else remoteRed.remove(id);
-        if(packet.getBoolean("equip")) equips.put(id,new EquipMotion(System.nanoTime()));
+        if(packet.getBooleanOr("equip",false)) equips.put(id,new EquipMotion(System.nanoTime()));
         else equips.remove(id);
-        if(packet.getBoolean("animate")) motions.put(id,SwitchMotion.begin(System.nanoTime(),red,motions.get(id)));
+        if(packet.getBooleanOr("animate",false)) motions.put(id,SwitchMotion.begin(System.nanoTime(),red,motions.get(id)));
         else motions.remove(id);
     }
 
     static void tick(LocalPlayer player) {
-        int slot=player.getInventory().selected;
+        int slot=player.getInventory().getSelectedSlot();
         if(localSlot!=slot) {
             var id=player.getUUID();
             forget(id);
@@ -74,7 +75,7 @@ public final class RaySwitch implements IClientItemExtensions {
     static void reset() { remoteRed.clear(); motions.clear(); equips.clear(); localSlot=-1; }
 
     private static SwitchMotion motion(Player player) {
-        if(player==Minecraft.getInstance().player&&localSlot!=player.getInventory().selected) return null;
+        if(player==Minecraft.getInstance().player&&localSlot!=player.getInventory().getSelectedSlot()) return null;
         return motions.get(player.getUUID());
     }
 
@@ -87,7 +88,7 @@ public final class RaySwitch implements IClientItemExtensions {
 
     @Override public boolean applyForgeHandTransform(PoseStack pose,LocalPlayer player,HumanoidArm arm,
                                                      ItemStack stack,float partialTick,float equip,float swing) {
-        if(arm!=player.getMainArm()||stack!=player.getMainHandItem()||localSlot!=player.getInventory().selected) return false;
+        if(arm!=player.getMainArm()||stack!=player.getMainHandItem()||localSlot!=player.getInventory().getSelectedSlot()) return false;
         float side=arm==HumanoidArm.RIGHT?1:-1;
         // The hook runs before vanilla's hand translation. Rotate around the grip rather than the camera.
         float x=side*0.56f, y=-0.52f-equip*0.6f, z=-0.72f;
@@ -114,7 +115,7 @@ public final class RaySwitch implements IClientItemExtensions {
     /** Hand-local pose immediately before the held model's display transform. */
     public static void heldItem(Player player,ItemStack stack,ItemDisplayContext context,boolean left,PoseStack pose) {
         if(stack!=player.getMainHandItem()||left!=(player.getMainArm()==HumanoidArm.LEFT)||!stack.is(BuildSwarm.RAY)) return;
-        if(player==Minecraft.getInstance().player&&localSlot!=player.getInventory().selected) return;
+        if(player==Minecraft.getInstance().player&&localSlot!=player.getInventory().getSelectedSlot()) return;
         if(context==ItemDisplayContext.THIRD_PERSON_LEFT_HAND||context==ItemDisplayContext.THIRD_PERSON_RIGHT_HAND) {
             var draw=equips.get(player.getUUID());
             if(draw!=null) {
@@ -128,7 +129,7 @@ public final class RaySwitch implements IClientItemExtensions {
     /** Called after the vanilla arm pose and before the player model copies it to the sleeve. */
     public static void poseArm(Player player,ModelPart arm) {
         if((motions.isEmpty()&&equips.isEmpty())||!player.getMainHandItem().is(BuildSwarm.RAY)) return;
-        if(player==Minecraft.getInstance().player&&localSlot!=player.getInventory().selected) return;
+        if(player==Minecraft.getInstance().player&&localSlot!=player.getInventory().getSelectedSlot()) return;
         float side=player.getMainArm()==HumanoidArm.RIGHT?1:-1;
         var draw=equips.get(player.getUUID());
         if(draw!=null) {

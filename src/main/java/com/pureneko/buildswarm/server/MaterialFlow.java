@@ -1,5 +1,6 @@
 package com.pureneko.buildswarm.server;
 
+import com.pureneko.buildswarm.util.TagIO;
 import com.pureneko.buildswarm.data.Material;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -48,9 +49,9 @@ final class MaterialFlow {
             long[] cumulative=new long[samples.size()];
             for(int i=0;i<samples.size();i++) {
                 var one=samples.get(i).copyWithCount(1);
-                var tag=one.save(lookup);
+                var tag=TagIO.save(one,lookup);
                 // Large container components have no place in a recurring visual packet.
-                icons.add(tag.sizeInBytes()>4096?new ItemStack(one.getItem()).save(lookup):tag);
+                icons.add(tag.sizeInBytes()>4096?TagIO.save(new ItemStack(one.getItem()),lookup):tag);
                 cumulative[i]=weights[i]+(i==0?0:cumulative[i-1]);
             }
             units+=cumulative[cumulative.length-1];
@@ -93,15 +94,15 @@ final class MaterialFlow {
 
     CompoundTag sample(int part,long sequence) {
         if(part>=byPart.length||byPart[part]<0) return null;
-        var palette=palettes.getCompound(byPart[part]);
-        var weights=palette.getLongArray("Weights");
+        var palette=palettes.getCompoundOrEmpty(byPart[part]);
+        var weights=palette.getLongArray("Weights").orElseGet(() -> new long[0]);
         if(weights.length==0) return null;
         // An evenly spread sequence avoids long runs of one material in a mixed recipe.
         double phase=0.5+sequence*0.618033988749895;
         double pick=(phase-Math.floor(phase))*weights[weights.length-1];
         int i=0;
         while(i<weights.length-1&&pick>=weights[i]) i++;
-        return palette.getList("Icons",Tag.TAG_COMPOUND).getCompound(i);
+        return palette.getListOrEmpty("Icons").getCompoundOrEmpty(i);
     }
 
     CompoundTag save() {
@@ -112,8 +113,8 @@ final class MaterialFlow {
     }
 
     static MaterialFlow load(CompoundTag tag) {
-        var palettes=tag.getList("Palettes",Tag.TAG_COMPOUND);
-        if(palettes.isEmpty()||tag.getLong("Duration")<=0||tag.getLong("Gap")<=0) return null;
-        return new MaterialFlow(palettes,tag.getIntArray("ByPart"),tag.getLong("Duration"),tag.getLong("Gap"),tag.getLong("Elapsed"));
+        var palettes=tag.getListOrEmpty("Palettes");
+        if(palettes.isEmpty()||tag.getLongOr("Duration", 0)<=0||tag.getLongOr("Gap", 0)<=0) return null;
+        return new MaterialFlow(palettes,tag.getIntArray("ByPart").orElseGet(() -> new int[0]),tag.getLongOr("Duration", 0),tag.getLongOr("Gap", 0),tag.getLongOr("Elapsed", 0));
     }
 }

@@ -17,22 +17,23 @@ import mezz.jei.api.helpers.IGuiHelper;
 import mezz.jei.api.ingredients.ITypedIngredient;
 import mezz.jei.api.recipe.*;
 import mezz.jei.api.recipe.category.IRecipeCategory;
+import mezz.jei.api.recipe.types.IRecipeType;
 import mezz.jei.api.registration.*;
 import mezz.jei.api.runtime.IJeiRuntime;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.navigation.*;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 @JeiPlugin
 public final class JeiIntegration implements IModPlugin {
-    public static final RecipeType<Definition> TYPE=RecipeType.create(BuildSwarm.ID,"construction",Definition.class);
+    public static final IRecipeType<Definition> TYPE=IRecipeType.create(BuildSwarm.ID,"construction",Definition.class);
     private static IJeiRuntime runtime;
     private static List<Definition> registered=List.of();
-    @Override public ResourceLocation getPluginUid() { return BuildSwarm.id("jei"); }
+    @Override public Identifier getPluginUid() { return BuildSwarm.id("jei"); }
     @Override public void registerCategories(IRecipeCategoryRegistration r) { r.addRecipeCategories(new Category(r.getJeiHelpers().getGuiHelper())); }
     private record EditorBounds(Class<? extends Screen> screenClass,int guiLeft,int guiTop,int guiXSize,int guiYSize,
                                 int screenWidth,int screenHeight) implements IGuiProperties {}
@@ -53,7 +54,7 @@ public final class JeiIntegration implements IModPlugin {
         });
     }
     @Override public void registerRecipes(IRecipeRegistration r) { registered=ClientState.catalog.values().stream().filter(Definition::buildable).toList(); r.addRecipes(TYPE,registered); }
-    @Override public void registerRecipeCatalysts(IRecipeCatalystRegistration r) { r.addRecipeCatalyst(BuildSwarm.RAY.toStack(),TYPE); }
+    @Override public void registerRecipeCatalysts(IRecipeCatalystRegistration r) { r.addRecipeCatalysts(TYPE,BuildSwarm.RAY.get()); }
     @Override public void registerRecipeTransferHandlers(IRecipeTransferRegistration registration) {
         if(net.neoforged.fml.ModList.get().isLoaded("ae2")) Ae2JeiTransfer.register(registration);
     }
@@ -84,54 +85,55 @@ public final class JeiIntegration implements IModPlugin {
     }
     private static final class Category implements IRecipeCategory<Definition> {
         private final IDrawable icon;
-        private final ISlottedWidgetFactory<Definition> materialsGrid=(extras,definition,slots)->drawMaterialGrid(extras,slots);
         Category(IGuiHelper gui) { icon=gui.createDrawableItemStack(BuildSwarm.RAY.toStack()); }
-        @Override public RecipeType<Definition> getRecipeType() { return TYPE; }
+        @Override public IRecipeType<Definition> getRecipeType() { return TYPE; }
         @Override public Component getTitle() { return Component.translatable("buildswarm.jei"); }
         @Override public IDrawable getIcon() { return icon; }
         @Override public int getWidth() { return 180; }
-        @Override public int getHeight() { return 204; }
+        @Override public int getHeight() {
+            // Leave room for JEI tabs and navigation, including at 320 x 240 GUI resolution.
+            return Math.min(204,Math.max(136,Minecraft.getInstance().getWindow().getGuiScaledHeight()-104));
+        }
+        private int rows() { return getHeight()<180?1:2; }
+        private int gridTop() { return getHeight()-26-18*rows(); }
         @Override public void setRecipe(IRecipeLayoutBuilder b,Definition d,IFocusGroup focus) {
             b.moveRecipeTransferButton(getWidth()-14,getHeight()-15);
             for(var m:d.materials()) {
-                b.addSlotToWidget(RecipeIngredientRole.INPUT,materialsGrid).addItemStacks(m.alternatives()).addRichTooltipCallback((view,tooltip)->tooltip.add(Component.translatable("buildswarm.missing_material_entry",m.displayName(),m.count())));
+                b.addInputSlot().addItemStacks(m.alternatives()).addRichTooltipCallback((view,tooltip)->tooltip.add(Component.translatable("buildswarm.missing_material_entry",m.displayName(),m.count())));
             }
         }
-        @Override public void draw(Definition d,IRecipeSlotsView slots,GuiGraphics g,double mx,double my) {
+        @Override public void draw(Definition d,IRecipeSlotsView slots,GuiGraphicsExtractor g,double mx,double my) {
             var font=Minecraft.getInstance().font;
             SwarmUi.box(g,0,0,getWidth(),getHeight(),SwarmUi.PANEL,SwarmUi.LINE);
             g.fill(1,1,getWidth()-1,16,SwarmUi.ROW);
             g.fill(1,1,4,16,SwarmUi.AMBER);
-            g.drawString(font,font.plainSubstrByWidth(d.title().getString(),getWidth()-14),8,5,SwarmUi.TEXT,false);
+            g.text(font,font.plainSubstrByWidth(d.title().getString(),getWidth()-14),8,5,SwarmUi.TEXT,false);
             var controls=Component.translatable("buildswarm.preview_controls");
             float scale=Math.min(1f,(getWidth()-10f)/Math.max(1,font.width(controls)));
-            g.pose().pushPose();
-            g.pose().translate(getWidth()/2f,125,0);
-            g.pose().scale(scale,scale,1);
-            g.drawString(font,controls,-font.width(controls)/2,0,SwarmUi.MUTED,false);
-            g.pose().popPose();
-            g.fill(4,137,getWidth()-4,138,SwarmUi.LINE);
-            g.drawString(font,Component.translatable("buildswarm.block_count",d.cells().size()),6,188,SwarmUi.CYAN,false);
+            g.pose().pushMatrix();
+            g.pose().translate(getWidth()/2f,gridTop()-17);
+            g.pose().scale(scale,scale);
+            g.text(font,controls,-font.width(controls)/2,0,SwarmUi.MUTED,false);
+            g.pose().popMatrix();
+            g.fill(4,gridTop()-5,getWidth()-4,gridTop()-4,SwarmUi.LINE);
+            g.text(font,Component.translatable("buildswarm.block_count",d.cells().size()),6,getHeight()-16,SwarmUi.CYAN,false);
         }
         @Override public void createRecipeExtras(IRecipeExtrasBuilder b,Definition d,IFocusGroup focus) {
-            var widget=new PreviewWidget(d); b.addWidget(widget); b.addGuiEventListener(widget);
-            if(d.materials().isEmpty()) drawMaterialGrid(b,List.of());
-        }
-        private void drawMaterialGrid(IRecipeExtrasBuilder extras,List<mezz.jei.api.gui.ingredient.IRecipeSlotDrawable> slots) {
-            var grid=extras.addScrollGridWidget(slots,9,2);
-            mezz.jei.api.gui.placement.IPlaceable<?> placement=grid;
-            placement.setPosition((getWidth()-grid.getWidth())/2,142);
+            var widget=new PreviewWidget(d,gridTop()-41); b.addWidget(widget); b.addGuiEventListener(widget);
+            var grid=b.addScrollGridWidget(b.getRecipeSlots().getSlots(RecipeIngredientRole.INPUT),9,rows());
+            grid.setPosition((getWidth()-grid.getWidth())/2,gridTop());
         }
     }
     private static final class PreviewWidget implements IRecipeWidget,IJeiGuiEventListener {
-        private static final int X=4,Y=19,WIDTH=172,HEIGHT=101;
+        private static final int X=4,Y=19,WIDTH=172;
+        private final int height;
         private final ScenePreview preview=new ScenePreview(); private final Definition definition;
-        PreviewWidget(Definition d) { definition=d; }
+        PreviewWidget(Definition d,int height) { definition=d; this.height=height; }
         @Override public ScreenPosition getPosition() { return new ScreenPosition(X,Y); }
-        @Override public ScreenRectangle getArea() { return new ScreenRectangle(X,Y,WIDTH,HEIGHT); }
-        @Override public void drawWidget(GuiGraphics g,double mx,double my) {
-            SwarmUi.viewport(g,0,0,WIDTH,HEIGHT);
-            preview.draw(g,List.of(definition),0,0,WIDTH,HEIGHT,false);
+        @Override public ScreenRectangle getArea() { return new ScreenRectangle(X,Y,WIDTH,height); }
+        @Override public void drawWidget(GuiGraphicsExtractor g,double mx,double my) {
+            SwarmUi.viewport(g,0,0,WIDTH,height);
+            preview.draw(g,List.of(definition),0,0,WIDTH,height,false);
         }
         @Override public boolean mouseClicked(double x,double y,int button) { return button<=1; }
         @Override public boolean mouseDragged(double x,double y,int button,double dx,double dy) { preview.drag(dx,dy,button); return true; }

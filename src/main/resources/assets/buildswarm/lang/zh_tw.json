@@ -9,7 +9,7 @@
   "buildswarm.missing_recipe": "缺少材料配方",
   "buildswarm.preview_controls": "左鍵拖曳旋轉｜右鍵拖曳平移｜滾輪縮放",
   "buildswarm.block_count": "%s 個方塊",
-  "key.categories.buildswarm": "BuildSwarm 建造蜂群",
+  "key.category.buildswarm.controls": "BuildSwarm 建造蜂群",
   "item.buildswarm.constructor_ray": "構造射線槍",
   "item.buildswarm.swarm_drone": "蜂群無人機",
   "buildswarm.menu": "BUILDSWARM // 建造終端機",

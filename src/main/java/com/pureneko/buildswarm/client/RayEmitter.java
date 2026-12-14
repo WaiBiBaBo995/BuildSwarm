@@ -1,6 +1,9 @@
 package com.pureneko.buildswarm.client;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import net.minecraft.client.renderer.SubmitNodeStorage;
+import net.minecraft.client.renderer.item.ItemStackRenderState;
+import net.minecraft.client.renderer.Projection;
 import com.mojang.blaze3d.vertex.PoseStack;
 import java.util.HashMap;
 import java.util.Map;
@@ -24,36 +27,43 @@ final class RayEmitter {
 
     static void capture(Player player,ItemStack stack,ItemDisplayContext context,boolean left,PoseStack pose) {
         var mc=Minecraft.getInstance();
-        var model=mc.getItemRenderer().getItemModelShaper().getItemModel(stack);
-        pose.pushPose();
-        model.applyTransform(context,pose,left);
-        // Center of the front face (-8, 14.5, 8), relative to the model center (8, 8, 8).
-        var point=pose.last().pose().transformPosition(-1,6.5f/16,0,new Vector3f());
-        pose.popPose();
+        // Resolve the actual display transform, including any resource-pack overrides.
+        var state=new ItemStackRenderState();
+        mc.getItemModelResolver().updateForLiving(state,stack,context,player);
+        var nodes=new SubmitNodeStorage();
+        state.submit(pose,nodes,15728880,0,0);
+        var items=nodes.order(0).getItemSubmits();
+        if(items.isEmpty()) return;
+        var point=items.getFirst().pose().pose().transformPosition(-0.5f,14.5f/16,0.5f,new Vector3f());
         if(context.firstPerson()) {
             // The hand renders after the world with its own FOV. Keep its screen position
             // for the next world pass, so turning the camera cannot drag the beam behind it.
             RenderSystem.getModelViewMatrix().transformPosition(point);
-            if(point.z<-0.05f) hand=RenderSystem.getProjectionMatrix().transformProject(point);
+            if(point.z<-0.05f) {
+                var projection=new Projection();
+                projection.setupPerspective(0.05f,100,mc.gameRenderer.getGameRenderState().levelRenderState.cameraRenderState.hudFov,
+                    mc.getWindow().getWidth(),mc.getWindow().getHeight());
+                hand=projection.getMatrix(new Matrix4f()).transformProject(point);
+            }
         } else {
-            world.put(player.getUUID(),mc.gameRenderer.getMainCamera().getPosition().add(point.x,point.y,point.z));
+            world.put(player.getUUID(),mc.gameRenderer.getMainCamera().position().add(point.x,point.y,point.z));
         }
     }
 
     static Vec3 position(Player player,RenderLevelStageEvent event) {
-        var camera=event.getCamera();
+        var camera=Minecraft.getInstance().gameRenderer.getMainCamera();
         int side=player.getMainArm()==HumanoidArm.RIGHT?1:-1;
-        if(camera.getEntity()==player&&!camera.isDetached()) {
+        if(camera.entity()==player&&!camera.isDetached()) {
             // The first scan frame can precede the first hand render.
             var p=hand==null?new Vector3f(0.46f*side,-0.296f,-1.127f):new Vector3f(hand);
-            if(hand!=null) new Matrix4f(event.getProjectionMatrix()).invert().transformProject(p);
+            if(hand!=null) new Matrix4f(event.getLevelRenderState().cameraRenderState.projectionMatrix).invert().transformProject(p);
             p.rotate(camera.rotation());
-            return camera.getPosition().add(p.x,p.y,p.z);
+            return camera.position().add(p.x,p.y,p.z);
         }
         var captured=world.get(player.getUUID());
         if(captured!=null) return captured;
         // A culled player may still be projecting onto a visible target.
-        float partial=event.getPartialTick().getGameTimeDeltaPartialTick(false);
+        float partial=Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false);
         var forward=player.getViewVector(partial);
         var right=forward.cross(new Vec3(0,1,0)).normalize();
         return player.getEyePosition(partial).add(forward.scale(0.7)).add(right.scale(0.3*side)).add(0,-0.22,0);
