@@ -36,6 +36,20 @@ final class PreviewBlocks implements BlockAndTintGetter {
     private final List<Cell> cells;
     private final boolean inWorld;
     private Map<BlockPos,BlockState> states;
+    private PreviewSurface surface;
+    private final CubePreview cubes=new CubePreview();
+
+    void draw(Cell cell,PoseStack poses,MultiBufferSource buffers,int faces) {
+        if(faces>0 && cubes.draw(cell.state(),poses,buffers,faces)) return;
+        draw(cell,poses,buffers);
+    }
+    private BlockPos origin=BlockPos.ZERO;
+
+    PreviewSurface surface() {
+        if(surface==null) surface=new PreviewSurface(cells);
+        return surface;
+    }
+    void origin(BlockPos pos) { origin=pos; }
 
     PreviewBlocks(List<Cell> cells,boolean inWorld) {
         this.cells=cells;
@@ -127,6 +141,6 @@ final class PreviewBlocks implements BlockAndTintGetter {
     @Override public int getBrightness(LightLayer layer,BlockPos pos) { return 15; }
     @Override public LevelLightEngine getLightEngine() { return mc.level.getLightEngine(); }
     @Override public int getBlockTint(BlockPos pos,ColorResolver resolver) {
-        return mc.level.getBlockTint(inWorld?pos:mc.player.blockPosition(),resolver);
+        return mc.level.getBlockTint(inWorld?pos.offset(origin):mc.player.blockPosition(),resolver);
     }
 }

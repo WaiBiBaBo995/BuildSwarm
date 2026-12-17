@@ -32,6 +32,8 @@ public final class SwarmTests {
     }
 
     private static final List<Case> CASES = List.of(
+        new Case("compactstructures", "assemblies", 400, AssemblyGameTests::compactStructures),
+        new Case("assemblyroundtrip", "assemblies", 400, AssemblyGameTests::assemblyRoundTrip),
         new Case("blueprintexchange", "default", 100, CrossVersionGameTests::blueprintExchange),
         new Case("librariesareprivateandpersistwithoutthetool", "default", 100, BlueprintLibraryGameTests::librariesArePrivateAndPersistWithoutTheTool),
         new Case("materialdatareadslegacyandpreservescomponents", "default", 100, EditorGameTests::materialDataReadsLegacyAndPreservesComponents),

@@ -9,12 +9,16 @@ public final class BuildJob {
     public final List<UUID> parts = new ArrayList<>();
     // Only drones physically reserved from a tool can ever be returned.
     public int drones, virtualDrones, budget,launchTicks,returnTicks;
+    // A job can span more than one tick of final neighbor notifications.
+    int updatePart,updateCell,retryTicks;
     MaterialFlow materials;
     public boolean paused;
     public int activeDrones() { return drones+virtualDrones; }
     public CompoundTag save() {
         var t=summary();
         t.putInt("Drones",drones);
+        t.putInt("UpdatePart",updatePart);
+        t.putInt("UpdateCell",updateCell);
         if(virtualDrones>0) t.putInt("VirtualDrones",virtualDrones);
         if(materials!=null) t.put("MaterialFlow",materials.save());
         return t;
@@ -28,6 +32,8 @@ public final class BuildJob {
         var j = new BuildJob(); j.id = TagIO.getUUID(t,"Id"); j.owner = TagIO.getUUID(t,"Owner"); j.gun = TagIO.getUUID(t,"Gun"); j.drones = t.getIntOr("Drones", 0); j.budget = t.getIntOr("Budget", 0);
         j.launchTicks=t.getIntOr("LaunchTicks", 0); j.returnTicks=t.getIntOr("ReturnTicks", 0);
         j.virtualDrones=t.getIntOr("VirtualDrones", 0);
+        j.updatePart=t.getIntOr("UpdatePart",0);
+        j.updateCell=t.getIntOr("UpdateCell",0);
         if(t.contains("MaterialFlow")) j.materials=MaterialFlow.load(t.getCompoundOrEmpty("MaterialFlow"));
         for(var id : t.getListOrEmpty("Parts")) j.parts.add(TagIO.loadUUID(id)); return j;
     }

@@ -1,0 +1,38 @@
+// Opt-in only. Use with -I tools/benchmark.gradle and runGameTestServer or runClient.
+// Never point a benchmark run at a player save. Both worlds are generated for this run.
+gradle.projectsEvaluated {
+    def p = gradle.rootProject
+    def src = p.file(p.findProperty('benchSources') ?: 'tools/benchmark')
+    def run = p.file(p.findProperty('benchRun') ?: "run-benchmark/${System.currentTimeMillis()}")
+    p.sourceSets.main.java.srcDir(src)
+    if (p.hasProperty('benchLive')) p.sourceSets.main.java.srcDir(new File(src.parentFile,'live'))
+    if (p.hasProperty('benchChecks')) p.sourceSets.main.java.srcDir(new File(src.parentFile,'benchchecks'))
+    p.sourceSets.main.java.exclude('**/*GameTests.java', '**/SwarmTests.java')
+    ['client','gameTestServer'].each { name ->
+        def dir = new File(run,name)
+        if (dir.exists() && (!dir.isDirectory() || dir.list().length != 0))
+            throw new GradleException("Use an empty benchmark directory: $dir")
+        dir.mkdirs()
+        if (name == 'gameTestServer') {
+            def properties = new File(dir, 'server.properties')
+            properties.text = 'level-seed=8853\nlevel-type=minecraft:flat\ngenerate-structures=false\n'
+        }
+        if (name == 'client') {
+            def options = new File(dir,'options.txt')
+            options.text = 'onboardAccessibility:false\nenableVsync:false\nmaxFps:260\npauseOnLostFocus:false\nrenderDistance:10\nsimulationDistance:6\ninactivityFpsLimit:"minimized"\n'
+        }
+        p.neoForge.runs.named(name).get().gameDirectory.set(dir)
+        p.tasks.named('run'+name.capitalize()).configure {
+            workingDir dir
+            environment 'ALSOFT_DRIVERS', 'null'
+            systemProperty 'buildswarm.benchmark', 'true'
+            systemProperty 'buildswarm.benchLive', p.hasProperty('benchLive').toString()
+            systemProperty 'buildswarm.benchChecks', p.hasProperty('benchChecks').toString()
+            systemProperty 'buildswarm.benchGround', p.hasProperty('benchGround').toString()
+            systemProperty 'buildswarm.benchScreens', p.hasProperty('benchScreens').toString()
+            systemProperty 'buildswarm.benchFilter', p.findProperty('benchFilter') ?: ''
+            jvmArgs '-XX:ActiveProcessorCount=6', '-Xmx3G'
+        }
+    }
+    p.neoForge.runs.named('gameTestServer').get().programArguments.set(['--tests','buildswarm:swarmbenchmark'])
+}

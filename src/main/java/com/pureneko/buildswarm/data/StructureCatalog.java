@@ -19,7 +19,8 @@ public final class StructureCatalog extends SimplePreparableReloadListener<Struc
     public static volatile Map<Identifier, StructureRecipe> recipesByStructure = Map.of();
     public static volatile Set<Identifier> templateIds = Set.of();
     public static volatile long revision;
-    record Resources(Map<Identifier, List<Cell>> structures, List<StructureCategory> categories) {}
+    record Template(List<Cell> cells, List<Assembly> assemblies) {}
+    record Resources(Map<Identifier, Template> structures, List<StructureCategory> categories) {}
     private final RecipeManager recipes;
 
     public static boolean hidden(Identifier id) {
@@ -36,14 +37,17 @@ public final class StructureCatalog extends SimplePreparableReloadListener<Struc
     }
 
     @Override protected Resources prepare(ResourceManager manager, ProfilerFiller profiler) {
-        Map<Identifier, List<Cell>> structures = new TreeMap<>();
+        Map<Identifier, Template> structures = new TreeMap<>();
         manager.listResources(DIRECTORY, id -> id.getPath().endsWith(".nbt")).forEach((path, resource) -> {
             String name = path.getPath().substring(DIRECTORY.length() + 1, path.getPath().length() - 4);
             var id = Identifier.fromNamespaceAndPath(path.getNamespace(), name);
             try (var in = resource.open()) {
-                var cells = Voxels.read(NbtIo.readCompressed(in, NbtAccounter.create(64L * 1024 * 1024)), getRegistryLookup());
+                var tag = NbtIo.readCompressed(in, NbtAccounter.create(64L * 1024 * 1024));
+                var assemblies = Assembly.read(tag);
+                for (var assembly : assemblies) com.pureneko.buildswarm.compat.Assemblies.adapter(assembly.type());
+                var cells = Voxels.read(tag, getRegistryLookup());
                 if (cells.isEmpty() || cells.size() > 1_000_000) throw new IllegalArgumentException("Invalid block count");
-                structures.put(id, List.copyOf(cells));
+                structures.put(id, new Template(List.copyOf(cells), assemblies));
             } catch (Exception ex) {
                 BuildSwarm.LOG.error("Invalid BuildSwarm structure {}", id, ex);
             }
@@ -88,7 +92,8 @@ public final class StructureCatalog extends SimplePreparableReloadListener<Struc
             }
         });
         var definitions = new TreeMap<Identifier, Definition>();
-        structures.forEach((id, cells) -> {
+        structures.forEach((id, template) -> {
+            var cells = template.cells();
             var recipe = byStructure.get(id);
             if (recipe != null && !recipe.enabled()) return;
             boolean buildable = recipe != null;
@@ -102,7 +107,7 @@ public final class StructureCatalog extends SimplePreparableReloadListener<Struc
                 }
             }
             definitions.put(id, new Definition(id, recipe == null ? "" : recipe.category().orElse(""),
-                cells, materials, buildable, buildable && recipe.allowSpecial()));
+                cells, materials, buildable, buildable && recipe.allowSpecial(), template.assemblies()));
         });
         ALL = Collections.unmodifiableMap(definitions);
         CATEGORIES = resources.categories().stream()

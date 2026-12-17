@@ -133,7 +133,7 @@ final class ClientLibrary {
             var key=key(id);
             var icon=entry.getCompoundOrEmpty("icon");
             List<Cell> cells=icon.isEmpty()?List.of():Voxels.read(icon,Minecraft.getInstance().level.registryAccess());
-            var row=new Definition(key,"",cells,List.of(),false,false);
+            var row=new Definition(key,"",cells,List.of(),false,false,com.pureneko.buildswarm.data.Assembly.read(icon));
             entries.put(key,new Entry(id,entry.getStringOr("name",""),entry.getIntOr("blocks",0),row));
         }
         revision++;
@@ -178,7 +178,8 @@ final class ClientLibrary {
                 if(!Objects.equals(id,requested)) return;
                 var parts=readParts(t);
                 previewParts=parts;
-                preview=new Definition(id,"",parts.stream().flatMap(d->d.cells().stream()).toList(),materials(parts),true,false);
+                preview=new Definition(id,"",parts.stream().flatMap(d->d.cells().stream()).toList(),materials(parts),true,false,
+                    parts.stream().flatMap(d->d.assemblies().stream()).toList());
                 priceRevision=t.getLongOr("revision",0L);
             }
             case "capture","import" -> {

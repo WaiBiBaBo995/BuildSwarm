@@ -393,7 +393,7 @@ public final class SwarmGameTests {
         }
         h.succeed();
     }
-    private static net.minecraft.server.level.ServerPlayer survival(GameTestHelper h) {
+    static net.minecraft.server.level.ServerPlayer survival(GameTestHelper h) {
         var cookie=net.minecraft.server.network.CommonListenerCookie.createInitial(new com.mojang.authlib.GameProfile(UUID.randomUUID(),"swarm-test"),false);
         // NeoForge distinguishes test players from real login connections when syncing server configs.
         var player=new net.minecraft.server.level.ServerPlayer(h.getLevel().getServer(),h.getLevel(),cookie.gameProfile(),cookie.clientInformation()) {};
@@ -715,6 +715,11 @@ public final class SwarmGameTests {
                 h.assertTrue(ex.component().equals(Component.translatable("buildswarm.error.blueprint_source",id.toString())),
                     "The unavailable blueprint source is reported");
             }
+            player.teleportTo(cell.pos().getX()+70,cell.pos().getY(),cell.pos().getZ());
+            ServerActions.dismantle(level,built,player);
+            h.assertTrue(data.at(cell.pos())==built && player.getInventory().countItem(Items.COBBLESTONE)==0,
+                "Direct removal must honor the same distance check as the demolition UI");
+            player.teleportTo(cell.pos().getX()+3,cell.pos().getY()+1,cell.pos().getZ());
             ServerActions.dismantle(level,built,player);
             h.assertTrue(level.getBlockState(cell.pos()).isAir()&&player.getInventory().countItem(Items.COBBLESTONE)==1,
                 "Dismantling still refunds the actual payment for an already built structure");

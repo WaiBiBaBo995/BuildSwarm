@@ -88,13 +88,11 @@ final class BlueprintLibrary extends SavedData {
         int span=Math.max(size.getX(),Math.max(size.getY(),size.getZ()));
         for(int edge=7;edge>=1;edge--) {
             int step=Math.max(1,Math.ceilDiv(span,edge));
-            var samples=new LinkedHashMap<BlockPos,Cell>();
-            for(var part:parts) for(var cell:part.cells()) {
-                var p=cell.pos().subtract(anchor);
-                var point=new BlockPos(p.getX()/step,p.getY()/step,p.getZ()/step);
-                samples.putIfAbsent(point,new Cell(point,cell.state(),null));
+            var icon=Voxels.write(Placement.iconCells(parts,anchor,step));
+            if(step==1) {
+                var assemblies=parts.stream().flatMap(part->part.assemblies().stream()).toList();
+                Assembly.write(icon,Assembly.transform(assemblies,BlockPos.ZERO.subtract(anchor),net.minecraft.world.level.block.Rotation.NONE));
             }
-            var icon=Voxels.write(List.copyOf(samples.values()));
             if(icon.sizeInBytes()<=20*1024) return icon;
         }
         return new CompoundTag();

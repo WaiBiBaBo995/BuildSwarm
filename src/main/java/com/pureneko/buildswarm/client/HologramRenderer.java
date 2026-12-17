@@ -60,7 +60,7 @@ public final class HologramRenderer {
     private record MaterialFlight(UUID job,ItemStack item,MaterialMotion path,long start,long duration) {}
     private static final List<MaterialFlight> materials=new ArrayList<>();
     private static net.minecraft.client.multiplayer.ClientLevel lastLevel;
-    static void reset() { flights.clear(); materials.clear(); RayEmitter.clear(); lastLevel=null; }
+    static void reset() { Projection.clear(); flights.clear(); materials.clear(); RayEmitter.clear(); lastLevel=null; }
     static void materials(CompoundTag packet,net.minecraft.client.multiplayer.ClientLevel level) {
         if(lastLevel!=level) { reset(); lastLevel=level; }
         if(packet.contains("Dimension")&&!packet.getStringOr("Dimension","").equals(level.dimension().identifier().toString())) return;
@@ -100,7 +100,7 @@ public final class HologramRenderer {
                     buffers.endBatch(RenderTypes.lines());
                 }
                 ghost(event,pose,buffers,cam);
-            }
+            } else Projection.clear();
             if(ClientState.mode==ClientState.Mode.COPY||(ClientState.mode==ClientState.Mode.BUILD&&ClientState.paste)) for(var summary:ClientState.structures) {
                 var box=bounds(summary); boolean chosen=ClientState.selection.contains(TagIO.getUUID(summary,"Id"));
                 if(event.getLevelRenderState().cameraRenderState.cullFrustum.isVisible(box)) line(pose,buffers,box,cam,chosen?1f:0.9f,chosen?0.30f:0.75f,chosen?0.10f:0.32f,0.9f);
@@ -163,28 +163,44 @@ public final class HologramRenderer {
         }
     }
     private static void ghost(RenderLevelStageEvent e,PoseStack pose,MultiBufferSource.BufferSource buffers,Vec3 camera) {
-        var mc=Minecraft.getInstance(); var parts=ClientState.parts(); var offset=Placement.anchor(parts); var size=Placement.size(parts,ClientState.rotation); var layout=ClientInput.batchLayout();
-        var origin=ClientState.batchStart==null?ClientState.origin:ClientState.batchStart; int rendered=0;
+        var mc=Minecraft.getInstance();
+        var parts=ClientState.parts();
+        var projection=Projection.of(parts,ClientState.rotation);
+        var size=projection.size;
+        var layout=ClientState.batchStart==null?new int[]{0,0,1}
+            :ClientInput.batchLayout(ClientState.batchStart,ClientState.origin,size,Config.MAX_BATCH.get());
+        var origin=(ClientState.batchStart==null?ClientState.origin:ClientState.batchStart).subtract(projection.offset);
+        int rendered=0;
+        var frustum=e.getLevelRenderState().cameraRenderState.cullFrustum;
+        var cursor=new BlockPos.MutableBlockPos();
         for(int i=0;i<layout[2];i++) {
             var start=origin.offset(i*layout[0]*size.getX(),0,i*layout[1]*size.getZ());
-            for(var def:parts) {
-                var cells=Placement.transform(def,offset,start,ClientState.rotation);
-                if(cells.isEmpty()) continue; var box=new AABB(cells.getFirst().pos()); for(var c:cells) box=box.minmax(new AABB(c.pos()));
-                if(!e.getLevelRenderState().cameraRenderState.cullFrustum.isVisible(box)) continue;
-                boolean bad=false;
-                for(var c:cells) if(!mc.level.getBlockState(c.pos()).canBeReplaced()) { bad=true; break; }
+            for(var part:projection.parts) {
+                var surface=part.surface;
+                var box=surface.bounds.move(start);
+                if(!frustum.isVisible(box)) continue;
+                var obstruction=part.conflict(mc.level,start,box);
+                boolean bad=obstruction!=null;
                 line(pose,buffers,box,camera,bad?1f:SKY_R,bad?0.15f:SKY_G,bad?0.12f:SKY_B,0.85f);
-                var model=new PreviewBlocks(cells,true);
-                for(var c:cells) {
-                    if(rendered>=32768) break;
-                    if(!e.getLevelRenderState().cameraRenderState.cullFrustum.isVisible(new AABB(c.pos()))) continue;
-                    boolean conflict=!mc.level.getBlockState(c.pos()).canBeReplaced();
-                    pose.pushPose(); pose.translate(c.pos().getX()-camera.x,c.pos().getY()-camera.y,c.pos().getZ()-camera.z);
+                if(bad) line(pose,buffers,new AABB(obstruction).inflate(0.003),camera,1,0.1f,0.1f,1);
+                part.model.origin(start);
+                int joins=surface.joins(size,layout,i);
+                for(int j=0;j<surface.exposed.size() && rendered<32768;j++) {
+                    var c=surface.exposed.get(j);
+                    cursor.setWithOffset(c.pos(),start);
+                    int view=PreviewSurface.view(camera.x-cursor.getX()-0.5,camera.y-cursor.getY()-0.5,camera.z-cursor.getZ()-0.5);
+                    boolean conflict=bad&&!mc.level.getBlockState(cursor).canBeReplaced();
+                    int faces=conflict?-1:surface.visible(j,view,joins);
+                    if(faces==0) continue;
+                    if(!frustum.isVisible(new AABB(cursor))) continue;
+                    pose.pushPose();
+                    pose.translate(cursor.getX()-camera.x,cursor.getY()-camera.y,cursor.getZ()-camera.z);
                     MultiBufferSource tinted=type->new Tint(buffers.getBuffer(type),
                             conflict?1f:SKY_R,conflict?0.10f:SKY_G,conflict?0.18f:SKY_B,0.38f);
-                    model.draw(c,pose,tinted);
-                    pose.popPose(); rendered++;
-                    if(conflict) line(pose,buffers,new AABB(c.pos()).inflate(0.003),camera,1,0.1f,0.1f,1);
+                    part.model.draw(c,pose,tinted,faces);
+                    pose.popPose();
+                    rendered++;
+                    if(conflict&&!cursor.equals(obstruction)) line(pose,buffers,new AABB(cursor).inflate(0.003),camera,1,0.1f,0.1f,1);
                 }
             }
         }

@@ -297,7 +297,7 @@ public final class ServerActions {
                     s.progress++;
                     if(s.progress>=s.total) {
                         for(var r:records) { validateDemolition(p,r); if(!s.confirmedContents&&r.cells.stream().anyMatch(c->WorldSafety.hasContents(level,c.pos()))) throw new UserMessageException("error.contents_changed"); }
-                        for(var r:records) dismantle(level,r,p);
+                        for(var r:records) dismantleChecked(level,r,p);
                         s.selection.clear(); s.demolishing=List.of(); s.warned=List.of(); s.progress=0; sendSelection(p,s);
                     } if(level.getGameTime()%2==0||s.demolishing.isEmpty()) progress(p,s);
                 } catch(Exception e) { report(p,e); s.demolishing=List.of(); s.progress=0; progress(p,s); }
@@ -348,8 +348,28 @@ public final class ServerActions {
         if(Config.OWNER_ONLY.get()&&!r.owner.equals(p.getUUID())&&!p.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) throw new UserMessageException("error.owner");
         if(r.bounds.distanceToSqr(p.position())>64*64) throw new UserMessageException("error.demolition_range");
         for(var c:r.cells) if(!p.level().hasChunkAt(c.pos())||!WorldSafety.breakAllowed(p,p.level(),c.pos())) throw new UserMessageException("error.demolition_denied");
+        if(!WorldSafety.machinesIntact(p.level(),r)) throw new UserMessageException("machine.invalid");
     }
-    public static void dismantle(ServerLevel level,StructureRecord r,ServerPlayer executor) {
+    // Vanilla removal events can target a single edge. Check the entire bill before
+    // refunding, just as a selection in the demolition UI does.
+    public static boolean dismantle(ServerLevel level,StructureRecord r,ServerPlayer executor) {
+        if(SwarmSavedData.get(level).structures.get(r.id)!=r || !r.complete) return false;
+        try {
+            if(executor!=null) {
+                if(executor.level()!=level) return false;
+                validateDemolition(executor,r);
+            } else {
+                for(var sample:r.chunkSamples) if(!level.hasChunkAt(sample)) return false;
+                if(!WorldSafety.machinesIntact(level,r)) return false;
+            }
+        } catch(UserMessageException ex) {
+            if(executor!=null) report(executor,ex);
+            return false;
+        }
+        dismantleChecked(level,r,executor);
+        return true;
+    }
+    private static void dismantleChecked(ServerLevel level,StructureRecord r,ServerPlayer executor) {
         var data=SwarmSavedData.get(level); if(!data.structures.containsKey(r.id)) return;
         WorldSafety.erase(level,r,true); data.remove(r);
         BuildEffects.sound(level,r.bounds.getCenter(),net.minecraft.sounds.SoundEvents.ANVIL_BREAK,0.45f,1.45f);
@@ -419,7 +439,7 @@ public final class ServerActions {
         var source=StructureCatalog.ALL.get(record.source);
         if(source==null||!source.buildable()||!canView(player,record.source)) return null;
         var min=BlockPos.containing(record.bounds.minX,record.bounds.minY,record.bounds.minZ);
-        int turns=BlueprintService.matchingTurns(source,record.cells,min);
+        int turns=BlueprintService.matchingTurns(source,record.cells,min,record.assemblies);
         if(turns<0) return null;
         var result=Network.message("pick_structure");
         result.putInt("request",request);
@@ -475,7 +495,7 @@ public final class ServerActions {
     public static void notice(ServerPlayer player,String key,Object... arguments) {
         if(player!=null) player.sendSystemMessage(Component.translatable("buildswarm."+key,arguments),true);
     }
-    private static void report(ServerPlayer player, Exception error) {
+    static void report(ServerPlayer player, Exception error) {
         if(error instanceof UserMessageException message) player.sendSystemMessage(message.component(),true);
         else {
             BuildSwarm.LOG.debug("BuildSwarm server action failed",error);

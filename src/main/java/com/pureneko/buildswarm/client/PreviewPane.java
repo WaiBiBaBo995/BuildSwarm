@@ -61,7 +61,11 @@ final class PreviewPane {
         viewport(g,x,y,w,height);
         if(!parts.isEmpty()) scene.draw(g,parts,x+1,y+1,w-2,height-2,false);
         var hint=Component.translatable("buildswarm.preview_controls");
-        if(font.width(hint)>w) hint=Component.translatable("buildswarm.ui.controls_short");
+        if(parts.stream().anyMatch(part->!part.assemblies().isEmpty())) {
+            hint=Component.translatable("buildswarm.machine.preview");
+            var controls=Component.translatable("buildswarm.ui.controls_short");
+            if(font.width(hint)+font.width(controls)+14<w) hint.append("  ·  ").append(controls);
+        } else if(font.width(hint)>w) hint=Component.translatable("buildswarm.ui.controls_short");
         g.text(font,font.plainSubstrByWidth(hint.getString(),w),x,y+height+4,MUTED,false);
     }
 
