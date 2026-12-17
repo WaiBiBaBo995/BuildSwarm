@@ -40,3 +40,17 @@ mandatory=false
 versionRange="[5.2.0,)"
 ordering="AFTER"
 side="BOTH"
+
+[[dependencies.buildswarm]]
+modId="create"
+mandatory=false
+versionRange="[0,)"
+ordering="AFTER"
+side="BOTH"
+
+[[dependencies.buildswarm]]
+modId="immersiveengineering"
+mandatory=false
+versionRange="[0,)"
+ordering="AFTER"
+side="BOTH"

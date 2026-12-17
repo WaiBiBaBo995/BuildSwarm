@@ -31,7 +31,7 @@ final class WorldStructurePack {
     private static final String PACK_ID = "file/" + NAME;
     private static boolean saving;
 
-    private record Export(ResourceLocation id, ResourceLocation recipeId, boolean create, List<Cell> cells,
+    private record Export(ResourceLocation id, ResourceLocation recipeId, boolean create, List<Cell> cells, List<Assembly> assemblies,
                           String category, List<Material> manual, boolean auto, boolean hidden, boolean allowSpecial) {}
     private record Output(Path path, byte[] content, boolean replace) {}
 
@@ -66,6 +66,7 @@ final class WorldStructurePack {
         var recipeId = recipeId(player.serverLevel().getServer(), id, create);
 
         List<Cell> cells;
+        List<Assembly> assemblies;
         boolean allowSpecial;
         String category;
         if (create) {
@@ -73,6 +74,7 @@ final class WorldStructurePack {
             var preview = BlueprintService.resolve(player);
             if (preview.parts().isEmpty() || !preview.equals(session.preview)) throw new UserMessageException("editor.preview_changed");
             cells = preview.parts().stream().flatMap(part -> part.cells().stream()).toList();
+            assemblies = preview.parts().stream().flatMap(part -> part.assemblies().stream()).toList();
             allowSpecial = preview.parts().stream().anyMatch(Definition::allowSpecial);
             category = request.getString("category").strip();
             if (!category.isEmpty()) {
@@ -82,9 +84,11 @@ final class WorldStructurePack {
         } else {
             var original = StructureCatalog.recipesByStructure.get(id);
             cells = existing.cells();
+            assemblies = existing.assemblies();
             allowSpecial = original != null && original.allowSpecial();
             category = existing.category();
         }
+        com.pureneko.buildswarm.compat.Assemblies.validate(player.serverLevel(), cells, assemblies);
         List<Material> manual;
         try {
             manual = Material.readList(request, "manual", player.level().registryAccess());
@@ -102,7 +106,7 @@ final class WorldStructurePack {
         } else if (manual.isEmpty() && !request.getBoolean("confirmFree")) {
             throw new UserMessageException("editor.confirm_free");
         }
-        return new Export(id, recipeId, create, cells, category, manual, auto, request.getBoolean("hidden"), allowSpecial);
+        return new Export(id, recipeId, create, cells, assemblies, category, manual, auto, request.getBoolean("hidden"), allowSpecial);
     }
 
     private static ResourceLocation recipeId(MinecraftServer server, ResourceLocation id, boolean create) {
@@ -145,7 +149,9 @@ final class WorldStructurePack {
         }
         if (export.create()) {
             var data = new ByteArrayOutputStream();
-            NbtIo.writeCompressed(Voxels.write(export.cells()), data);
+            var structure = Voxels.write(export.cells());
+            Assembly.write(structure, export.assemblies());
+            NbtIo.writeCompressed(structure, data);
             files.add(new Output(file(root, export.id(), "buildswarm/structures", ".nbt"), data.toByteArray(), false));
             if (!export.category().isEmpty()) {
                 var group = new ResourceLocation(export.category());
@@ -236,6 +242,7 @@ final class WorldStructurePack {
         boolean grouped = !export.create() || export.category().isEmpty() || StructureCatalog.CATEGORIES.stream()
             .anyMatch(c -> c.id().toString().equals(export.category()) && c.structures().contains(export.id()));
         if (loaded == null || !loaded.buildable() || recipe == null || !grouped || !loaded.cells().equals(export.cells())
+            || !loaded.assemblies().equals(export.assemblies())
             || recipe.hidden() != export.hidden() || recipe.autoMaterials() != export.auto() || recipe.allowSpecial() != export.allowSpecial()
             || !loaded.category().equals(export.category()) || !recipe.materials().orElse(List.of()).equals(export.manual())) {
             throw new IOException("Exported structure did not reload: " + export.id());

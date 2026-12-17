@@ -12,7 +12,8 @@ import net.minecraft.world.level.saveddata.SavedData;
 public final class SwarmSavedData extends SavedData {
     private static final Map<ServerLevel,SwarmSavedData> LOADED=Collections.synchronizedMap(new WeakHashMap<>());
     public final Map<UUID,StructureRecord> structures = new LinkedHashMap<>();
-    public final Map<BlockPos,UUID> positions = new HashMap<>();
+    private final ReservationIndex positions = new ReservationIndex();
+    final Set<StructureRecord> undoing=new LinkedHashSet<>();
     public final List<BuildJob> jobs = new ArrayList<>();
     public final Map<UUID,List<UUID>> undo = new HashMap<>();
     public final Map<UUID,List<ItemStack>> pending = new HashMap<>();
@@ -23,9 +24,21 @@ public final class SwarmSavedData extends SavedData {
     }
     public static SwarmSavedData peek(ServerLevel level) { return LOADED.get(level); }
     public void changed() { revision++; setDirty(); }
-    public void add(StructureRecord record) { structures.put(record.id,record); for(var cell : record.cells) positions.put(cell.pos(),record.id); changed(); }
-    public void remove(StructureRecord record) { structures.remove(record.id); for(var cell : record.cells) positions.remove(cell.pos(),record.id); changed(); }
-    public StructureRecord at(BlockPos pos) { var id = positions.get(pos); return id == null ? null : structures.get(id); }
+    public void add(StructureRecord record) {
+        if(structures.containsKey(record.id)) throw new IllegalArgumentException("Duplicate structure id");
+        positions.add(record);
+        if(record.undo!=null) undoing.add(record);
+        structures.put(record.id,record);
+        changed();
+    }
+    public void remove(StructureRecord record) {
+        var current=structures.remove(record.id);
+        if(current==null) return;
+        positions.remove(current);
+        undoing.remove(current);
+        changed();
+    }
+    public StructureRecord at(BlockPos pos) { var id = positions.at(pos); return id == null ? null : structures.get(id); }
     @Override public CompoundTag save(CompoundTag t) {
         var records = new ListTag(); for(var r : structures.values()) records.add(r.save()); t.put("Structures",records);
         var tasks = new ListTag(); for(var j : jobs) tasks.add(j.save()); t.put("Jobs",tasks);

@@ -141,6 +141,17 @@ Use a new world for each port and follow its data pack format below. The code tr
 
 </details>
 
+### Copying multiblock machines
+
+Install the corresponding optional mods on both sides. Tested with Forge 47.4.10, Immersive Engineering 10.2.0-183 and Create 6.0.8.
+
+- **Immersive Engineering** machines use the ingredients in the local multiblock template. The swarm builds the ingredients and requests native formation. Neither game mode needs a hammer. Placement permissions and formation events still apply. Rotation preserves mirroring. The new machine starts with empty inventory, tanks, energy storage and processing state.
+- A **Create** large water wheel reserves all nine cells and costs one wheel. It retains the axis and validated plank finish. The new location determines flow, rotation speed and connections.
+
+Select the whole machine. Preview details list skipped machines and counts. Other blocks are still copied. An empty selection of clipped machines leaves the previous blueprint intact. Previews show static models or the materials used for assembly. The server checks machine parameters, footprint and the local template on import.
+
+Player blueprints keep each machine independently removable. **Ctrl + Z** undoes the entire job. A catalog entry retains one recipe and one demolition record for the entire structure. A blocked assembly pauses and retries automatically. You can cancel it from the job list. Empty a machine before undoing it.
+
 ## Undo and demolition
 
 | Situation | What to do |
@@ -149,6 +160,11 @@ Use a new world for each port and follow its data pack format below. The code tr
 | You just finished a job | **Ctrl + Z** undoes your last completed job, including a whole batch or paste. All parts must be intact, empty, and within 64 blocks in your dimension. |
 | You want to remove one structure | Press **Ctrl + X** in build mode, aim at the completed structure, and hold left-click. |
 | You want to remove several | In demolition mode, hold **Left Ctrl + left-click** and sweep over targets. Release both, then hold left-click to confirm. |
+
+On servers with higher limits, undoing one plain-block structure larger than 32,768 blocks
+takes several ticks. Press the shortcut once and stay within 64 blocks. The swarm checks
+the whole build before removing anything and refunds the bill when the site is clear.
+Machines and containers keep their original single-operation undo.
 
 Refunds return the items actually spent to the player performing the action. Excess items
 drop at their feet. Creative builds have no paid materials to refund.
@@ -290,6 +306,8 @@ data/<namespace>/buildswarm/categories/<group>.json
 </details>
 
 ## Development
+
+[Assembly adapters and isolated benchmarks](docs/assemblies-and-benchmarks.md)
 
 Use **JDK 17** and the included Gradle wrapper. On macOS or Linux, use `./gradlew`.
 

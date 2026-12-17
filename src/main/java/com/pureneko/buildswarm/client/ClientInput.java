@@ -119,15 +119,23 @@ public final class ClientInput {
         boolean snap=InputConstants.isKeyDown(window,GLFW.GLFW_KEY_LEFT_CONTROL)
             || InputConstants.isKeyDown(window,GLFW.GLFW_KEY_RIGHT_CONTROL);
         var hit=mc.player.pick(Config.RANGE.get(),1.0f,false);
-        aim(hit,mc.player.getEyePosition(1.0f),snap,pos->!mc.level.getBlockState(pos).canBeReplaced());
+        aim(hit,mc.player.getEyePosition(1.0f),snap,pos->!mc.level.getBlockState(pos).canBeReplaced(),mc.level);
     }
 
     static void aim(HitResult hit,Vec3 eye,boolean ctrl,Predicate<BlockPos> solid) {
+        aim(hit,eye,ctrl,solid,null);
+    }
+
+    private static void aim(HitResult hit,Vec3 eye,boolean ctrl,Predicate<BlockPos> solid,net.minecraft.client.multiplayer.ClientLevel world) {
         var parts=ClientState.parts();
         ClientState.snap=ctrl && ClientState.batchStart==null && !parts.isEmpty()
             ? SnapTarget.find(eye,hit,solid,ClientState.snap) : null;
-        ClientState.origin=ClientState.snap!=null ? ClientState.snap.origin(parts,ClientState.rotation,solid)
-            : projectionTarget(hit,eye,ClientState.batchStart);
+        if(ClientState.snap==null) ClientState.origin=projectionTarget(hit,eye,ClientState.batchStart);
+        else if(world==null) ClientState.origin=ClientState.snap.origin(parts,ClientState.rotation,solid);
+        else {
+            var projection=Projection.of(parts,ClientState.rotation);
+            ClientState.origin=ClientState.snap.origin(projection.footprint,pos->projection.fits(world,pos));
+        }
     }
 
     static BlockPos projectionTarget(HitResult hit,Vec3 eye,BlockPos batchStart) {

@@ -61,6 +61,13 @@ dependencies {
     }
     compileOnly fg.deobf("maven.modrinth:curios:$curiosVersion")
     if (project.hasProperty('withCurios')) runtimeOnly fg.deobf("maven.modrinth:curios:$curiosVersion")
+    compileOnly fg.deobf('maven.modrinth:immersiveengineering:WUzj4tgJ')
+    if (project.hasProperty('withMachines') || project.hasProperty('withImmersiveEngineering')) {
+        runtimeOnly fg.deobf('maven.modrinth:immersiveengineering:WUzj4tgJ')
+    }
+    if (project.hasProperty('withMachines') || project.hasProperty('withCreate')) {
+        runtimeOnly fg.deobf('maven.modrinth:create:8amzvn9x')
+    }
     testImplementation platform('org.junit:junit-bom:5.11.4')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
@@ -95,4 +102,10 @@ tasks.named('jar', Jar) {
     from(['LICENSE', 'NOTICE']) { into 'META-INF' }
     from('LICENSES') { into 'META-INF/LICENSES' }
     finalizedBy 'reobfJar'
+}
+
+// Dedicated integration tests use a throwaway GameTest world, outside the release source set.
+if (project.hasProperty('machineTests')) {
+    if (!project.hasProperty('withMachines')) throw new GradleException('Use -PmachineTests together with -PwithMachines')
+    sourceSets.main.java.srcDir('tools/machines')
 }

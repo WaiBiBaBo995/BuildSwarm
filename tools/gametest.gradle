@@ -1,0 +1,17 @@
+// Opt-in integration tests run in a fresh server directory, separate from run-gametest.
+gradle.projectsEvaluated {
+    def p = gradle.rootProject
+    def root = p.file(p.findProperty('labRun') ?: "run-integration/${System.currentTimeMillis()}")
+    def dir = new File(root, 'gameTestServer')
+    if (dir.exists() && dir.list().length != 0)
+        throw new GradleException("Use an empty GameTest directory: $dir")
+    dir.mkdirs()
+    new File(dir, 'server.properties').text = 'level-seed=8853\nlevel-type=minecraft:flat\ngenerator-settings={"biome":"minecraft:plains","layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:dirt","height":2},{"block":"minecraft:grass_block","height":1}],"features":false,"lakes":false,"structure_overrides":["minecraft:strongholds","minecraft:villages"]}\ngenerate-structures=false\nspawn-monsters=false\n'
+    if (p.plugins.hasPlugin('net.minecraftforge.gradle')) p.minecraft.runs.named('gameTestServer').get().workingDirectory(dir)
+    else p.neoForge.runs.named('gameTestServer').get().gameDirectory.set(dir)
+    p.tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+        workingDir dir
+        jvmArgs '-XX:ActiveProcessorCount=6', '-Xmx3G'
+    }
+    if (p.hasProperty('probeOnly')) p.sourceSets.main.java.exclude('**/*GameTests.java','**/SwarmTests.java')
+}

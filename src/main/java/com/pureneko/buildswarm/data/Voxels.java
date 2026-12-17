@@ -13,6 +13,24 @@ public final class Voxels {
         List<BlockState> states = new ArrayList<>();
         for (var entry : palette) states.add(NbtUtils.readBlockState(lookup.lookupOrThrow(Registries.BLOCK), (CompoundTag)entry));
         if (states.isEmpty()) throw new IllegalArgumentException("Missing or empty structure palette");
+        if (tag.contains("BuildSwarmDeltas")) {
+            if (tag.contains("blocks")) throw new IllegalArgumentException("Ambiguous structure block data");
+            int[] data = tag.getIntArray("BuildSwarmDeltas");
+            if (data.length==0 || data.length%4!=0 || data.length>4_000_000)
+                throw new IllegalArgumentException("Invalid packed structure size");
+            var cells = new ArrayList<Cell>(data.length/4);
+            int x=0, y=0, z=0;
+            for (int i=0; i<data.length; i+=4) {
+                x=Math.addExact(x,data[i]);
+                y=Math.addExact(y,data[i+1]);
+                z=Math.addExact(z,data[i+2]);
+                int index=data[i+3];
+                if(index<0 || index>=states.size() || states.get(index).isAir())
+                    throw new IllegalArgumentException("Invalid packed structure palette index");
+                cells.add(new Cell(new BlockPos(x,y,z),states.get(index),null));
+            }
+            return cells;
+        }
         List<Cell> cells = new ArrayList<>();
         for (var entry : tag.getList("blocks", Tag.TAG_COMPOUND)) {
             var b = (CompoundTag)entry; var p = b.getList("pos", Tag.TAG_INT);
@@ -23,6 +41,39 @@ public final class Voxels {
         }
         return cells;
     }
+    /**
+     * Internal representation for large, block-only jobs. A real tuple per cell keeps
+     * decoded size bounded by the NBT budget. Successive offsets compress well in placement
+     * order and avoid allocating a compound, a list and four tags per cell. Data pack
+     * exports and entries with block entities still use the vanilla form below.
+     */
+    public static CompoundTag writeInternal(List<Cell> cells) {
+        if(cells.size()<512 || cells.size()>1_000_000 || cells.stream().anyMatch(c->c.nbt()!=null || c.state().isAir()))
+            return write(cells);
+        var tag=new CompoundTag();
+        var palette=new ListTag();
+        var indices=new IdentityHashMap<BlockState,Integer>();
+        int[] data=new int[cells.size()*4];
+        int x=0, y=0, z=0, i=0;
+        for(var cell:cells) {
+            var pos=cell.pos();
+            data[i++]=Math.subtractExact(pos.getX(),x);
+            data[i++]=Math.subtractExact(pos.getY(),y);
+            data[i++]=Math.subtractExact(pos.getZ(),z);
+            x=pos.getX(); y=pos.getY(); z=pos.getZ();
+            var index=indices.get(cell.state());
+            if(index==null) {
+                index=indices.size();
+                indices.put(cell.state(),index);
+                palette.add(NbtUtils.writeBlockState(cell.state()));
+            }
+            data[i++]=index;
+        }
+        tag.put("palette",palette);
+        tag.putIntArray("BuildSwarmDeltas",data);
+        return tag;
+    }
+
     public static CompoundTag write(List<Cell> cells) {
         var tag = new CompoundTag(); var palette = new ListTag(); var blocks = new ListTag();
         Map<BlockState, Integer> indices = new LinkedHashMap<>();

@@ -6,7 +6,14 @@ import net.minecraft.nbt.*;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 
-public record Definition(ResourceLocation id, String category, List<Cell> cells, List<Material> materials, boolean buildable, boolean allowSpecial) {
+public record Definition(ResourceLocation id, String category, List<Cell> cells, List<Material> materials, boolean buildable, boolean allowSpecial,
+                         List<Assembly> assemblies) {
+    public Definition(ResourceLocation id,String category,List<Cell> cells,List<Material> materials,boolean buildable,boolean allowSpecial) {
+        this(id,category,cells,materials,buildable,allowSpecial,List.of());
+    }
+    public Definition {
+        assemblies=List.copyOf(assemblies);
+    }
     public Component title() {
         return Component.translatableWithFallback(translationKey(), readablePath(id.getPath()));
     }
@@ -20,7 +27,8 @@ public record Definition(ResourceLocation id, String category, List<Cell> cells,
         return words.isEmpty() ? leaf : String.join(" ", words);
     }
     public CompoundTag save(HolderLookup.Provider lookup) {
-        var t = Voxels.write(cells);
+        var t = Voxels.writeInternal(cells);
+        Assembly.write(t,assemblies);
         t.putString("id", id.toString());
         t.putString("category", category);
         t.putBoolean("buildable", buildable);
@@ -30,6 +38,6 @@ public record Definition(ResourceLocation id, String category, List<Cell> cells,
     }
     public static Definition load(CompoundTag t, HolderLookup.Provider lookup) {
         return new Definition(new ResourceLocation(t.getString("id")), t.getString("category"), Voxels.read(t, lookup),
-            Material.readList(t, "materials", lookup), t.getBoolean("buildable"), t.getBoolean("allowSpecial"));
+            Material.readList(t, "materials", lookup), t.getBoolean("buildable"), t.getBoolean("allowSpecial"), Assembly.read(t));
     }
 }

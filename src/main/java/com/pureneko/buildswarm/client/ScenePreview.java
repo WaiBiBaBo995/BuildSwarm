@@ -17,7 +17,7 @@ public final class ScenePreview {
         if(cached.equals(parts)) return;
         cached=List.copyOf(parts);
         bounds=Placement.footprint(parts,0);
-        models=parts.stream().map(d->new PreviewBlocks(d.cells(),false)).toList();
+        models=parts.stream().map(d->new PreviewBlocks(d.cells(),false,d.assemblies())).toList();
     }
     public void draw(GuiGraphics g,List<Definition> parts,int x,int y,int width,int height) {
         draw(g,parts,x,y,width,height,true);
@@ -42,14 +42,20 @@ public final class ScenePreview {
         RenderTransforms.previewScale(pose,scale);
         pose.mulPose(Axis.XP.rotationDegrees(pitch)); pose.mulPose(Axis.YP.rotationDegrees(yaw));
         pose.translate(-anchor.getX()-min.getX()-sx/2,-anchor.getY()-min.getY()-sy/2,-anchor.getZ()-min.getZ()-sz/2);
+        double angle=Math.toRadians(yaw);
+        int view=PreviewSurface.view(-Math.sin(angle),pitch,Math.cos(angle));
         int n=0;
         parts: for(int i=0;i<cached.size();i++) {
             var model=models.get(i);
-            for(var c:cached.get(i).cells()) {
+            var surface=model.surface();
+            for(int j=0;j<surface.exposed.size();j++) {
+                int faces=surface.visible(j,view,0);
+                if(faces==0) continue;
+                var c=surface.exposed.get(j);
                 if(n++>=32768) break parts;
                 pose.pushPose();
                 pose.translate(c.pos().getX(),c.pos().getY(),c.pos().getZ());
-                model.draw(c,pose,g.bufferSource());
+                model.draw(c,pose,g.bufferSource(),faces);
                 pose.popPose();
             }
         }
@@ -60,14 +66,8 @@ public final class ScenePreview {
         var size=Placement.size(parts,0);
         int step=(Math.max(size.getX(),Math.max(size.getY(),size.getZ()))+8)/9;
         if(step<=1) return definition;
-        var anchor=Placement.anchor(parts);
-        var reduced=new LinkedHashMap<net.minecraft.core.BlockPos,Cell>();
-        for(var cell:definition.cells()) {
-            var relative=cell.pos().subtract(anchor);
-            var position=new net.minecraft.core.BlockPos(relative.getX()/step,relative.getY()/step,relative.getZ()/step);
-            reduced.putIfAbsent(position,new Cell(position,cell.state(),null));
-        }
-        return new Definition(definition.id(),definition.category(),List.copyOf(reduced.values()),List.of(),definition.buildable(),false);
+        var reduced=Placement.iconCells(parts,Placement.anchor(parts),step);
+        return new Definition(definition.id(),definition.category(),reduced,List.of(),definition.buildable(),false);
     }
     public void drag(double dx,double dy,int button) { if(button==0) { yaw+=(float)dx; pitch=net.minecraft.util.Mth.clamp(pitch+(float)dy,-85,85); } else { panX+=(float)dx; panY+=(float)dy; } }
     public void scroll(double delta) { zoom=net.minecraft.util.Mth.clamp(zoom*(float)Math.pow(1.12,delta),0.2f,5f); }
