@@ -99,6 +99,10 @@ record SnapTarget(BlockPos block, Direction surface, Direction edge, Direction c
 
     BlockPos origin(List<Definition> parts,int turns,Predicate<BlockPos> solid) {
         var box=Placement.footprint(parts,turns);
+        return origin(box,pos->fits(parts,turns,box.anchor(),pos,solid));
+    }
+
+    BlockPos origin(Placement.Footprint box,Predicate<BlockPos> fits) {
         BlockPos origin;
         if(edge==null) {
             origin=box.touching(block,surface);
@@ -109,14 +113,14 @@ record SnapTarget(BlockPos block, Direction surface, Direction edge, Direction c
             if(corner!=null) origin=origin.relative(corner,-box.extent(corner));
             else if(surface.getAxis()!=Axis.Y && edge.getAxis()!=Axis.Y) origin=origin.below(box.max().getY()/2);
         }
-        if(fits(parts,turns,box.anchor(),origin,solid)) return origin;
+        if(fits.test(origin)) return origin;
         // Only slide along the selected edge. On a face, try horizontal in-plane shifts.
         for(Axis axis:Axis.values()) {
             if(axis==surface.getAxis() || (edge==null ? axis==Axis.Y : axis==edge.getAxis())) continue;
             var left=origin.relative(axis,-1);
-            if(fits(parts,turns,box.anchor(),left,solid)) return left;
+            if(fits.test(left)) return left;
             var right=origin.relative(axis,1);
-            if(fits(parts,turns,box.anchor(),right,solid)) return right;
+            if(fits.test(right)) return right;
         }
         return origin;
     }

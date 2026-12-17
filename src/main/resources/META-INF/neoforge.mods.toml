@@ -35,3 +35,17 @@ type="optional"
 versionRange="[19.2.20,)"
 ordering="AFTER"
 side="BOTH"
+
+[[dependencies.buildswarm]]
+modId="create"
+type="optional"
+versionRange="[0,)"
+ordering="AFTER"
+side="BOTH"
+
+[[dependencies.buildswarm]]
+modId="immersiveengineering"
+type="optional"
+versionRange="[0,)"
+ordering="AFTER"
+side="BOTH"

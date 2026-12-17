@@ -3,6 +3,7 @@ package com.pureneko.buildswarm.server;
 import com.pureneko.buildswarm.util.UserMessageException;
 import com.pureneko.buildswarm.*;
 import com.pureneko.buildswarm.data.*;
+import com.pureneko.buildswarm.compat.Assemblies;
 import com.pureneko.buildswarm.item.GunData;
 import com.pureneko.buildswarm.util.Rules;
 import java.util.*;
@@ -22,20 +23,30 @@ public final class BuildService {
         if(p.distanceToSqr(origin.getX()+0.5,origin.getY()+0.5,origin.getZ()+0.5)>64*64) throw new UserMessageException("error.anchor_range");
         int blocks=parts.stream().mapToInt(d->d.cells().size()).sum(); var size=Placement.size(parts,turns);
         if(blocks>Config.MAX_BLOCKS.get() || Math.max(size.getX(),Math.max(size.getY(),size.getZ()))>Config.MAX_AXIS.get()) throw new UserMessageException("error.structure_size");
-        var offset=Placement.anchor(parts); List<StructureRecord> records=new ArrayList<>(); List<List<Material>> costs=new ArrayList<>(); Set<BlockPos> occupied=new HashSet<>();
+        var offset=Placement.anchor(parts);
+        List<StructureRecord> records=new ArrayList<>();
+        List<List<Material>> costs=new ArrayList<>();
+        // Each record already checks uniqueness within its own footprint.
+        var occupied=count==1 && parts.size()==1 ? null : new BlockMask();
         for(int i=0;i<count;i++) for(var def:parts) {
             if(!def.buildable()) throw new UserMessageException("missing_recipe");
             var start=origin.offset(dx*size.getX()*i,0,dz*size.getZ()*i);
-            var cells=Placement.transform(def,offset,start,turns).stream().map(c->new Cell(c.pos(),c.state(),WorldSafety.sanitize(c.nbt(),def.allowSpecial()))).toList();
-            var record=new StructureRecord(p.getUUID(),def.id(),cells);
+            var cells=Placement.transform(def,offset,start,turns);
+            if(!def.allowSpecial()&&cells.stream().anyMatch(c->c.nbt()!=null)) {
+                cells=cells.stream().map(c->c.nbt()==null?c:new Cell(c.pos(),c.state(),WorldSafety.sanitize(c.nbt(),false))).toList();
+            }
+            var rotation=Placement.rotation(turns);
+            var machines=Assembly.transform(def.assemblies(),start.subtract(offset.rotate(rotation)),rotation);
+            var record=new StructureRecord(p.getUUID(),def.id(),cells,machines);
+            record.plans(level);
             var entities=level.getEntitiesOfClass(LivingEntity.class,record.bounds,e->e.isAlive()&&!e.isSpectator());
             for(var cell:cells) {
                 var pos=cell.pos();
-                if(!occupied.add(pos)||data.at(pos)!=null) throw new UserMessageException("error.overlap", pos.toShortString());
+                if((occupied!=null && !occupied.add(pos))||data.at(pos)!=null) throw new UserMessageException("error.overlap", pos.toShortString());
                 if(level.isOutsideBuildHeight(pos)||!level.getWorldBorder().isWithinBounds(pos)||!level.hasChunkAt(pos)) throw new UserMessageException("error.invalid_position", pos.toShortString());
                 if(!level.getBlockState(pos).canBeReplaced()) throw new UserMessageException("error.occupied", pos.toShortString());
                 if(!def.allowSpecial()&&WorldSafety.special(cell.state())) throw new UserMessageException("error.special");
-                if(!cell.state().getCollisionShape(level,pos).isEmpty()&&entities.stream().anyMatch(e->e.getBoundingBox().intersects(new AABB(pos)))) throw new UserMessageException("error.entity_collision");
+                if(!entities.isEmpty()&&!cell.state().getCollisionShape(level,pos).isEmpty()&&entities.stream().anyMatch(e->e.getBoundingBox().intersects(new AABB(pos)))) throw new UserMessageException("error.entity_collision");
                 if(!WorldSafety.placeAllowed(p,level,cell)) throw new UserMessageException("error.place_denied", pos.toShortString());
             }
             records.add(record); costs.add(def.materials());
@@ -58,19 +69,37 @@ public final class BuildService {
     }
     public static void tick(ServerLevel level) {
         var data=SwarmSavedData.get(level); boolean changed=false;
+        LargeUndo.tick(level,data);
         for(var iterator=data.jobs.iterator();iterator.hasNext();) {
             var job=iterator.next(); var player=level.getServer().getPlayerList().getPlayer(job.owner);
             var records=job.parts.stream().map(data.structures::get).filter(Objects::nonNull).toList();
             if(records.isEmpty()) { returnDrones(level,data,job); iterator.remove(); changed=true; continue; }
             if(job.returnTicks>0) {
+                if(job.returnTicks==1 && job.updatePart<records.size() && !loaded(level,records)) {
+                    job.paused=true;
+                    continue;
+                }
                 job.returnTicks--; changed=true;
-                if(job.returnTicks==0) { finish(level,data,job,records); iterator.remove(); }
+                if(job.returnTicks==0) {
+                    if(notifyNeighbors(level,job,records)) { finish(level,data,job,records); iterator.remove(); }
+                    else job.returnTicks=1;
+                }
                 continue;
             }
             boolean wasPaused=job.paused;
             job.paused=player==null || player.serverLevel()!=level;
-            if(!job.paused) for(var r:records) { for(var c:r.cells) if(!level.hasChunkAt(c.pos())) { job.paused=true; break; } if(job.paused) break; }
+            if(!job.paused) job.paused=!loaded(level,records);
             if(job.paused) continue;
+            if(job.retryTicks>0) { job.retryTicks--; job.paused=true; continue; }
+            try {
+                for(var r:records) if(!r.assemblies.isEmpty()) r.plans(level);
+            } catch(UserMessageException e) {
+                // A saved job may temporarily lack a required adapter after a pack change.
+                if(!wasPaused) ServerActions.report(player,e);
+                job.paused=true;
+                job.retryTicks=19;
+                continue;
+            }
             int speed=speed(job);
             if(job.launchTicks>0) {
                 if(job.materials!=null) job.materials.tick(player,job,records,speed);
@@ -93,20 +122,40 @@ public final class BuildService {
                 var cell=next.cells.get(next.placed);
                 if(!level.getBlockState(cell.pos()).canBeReplaced()||!WorldSafety.placeAllowed(player,level,cell)) { job.paused=true; break; }
                 var collisions=level.getEntitiesOfClass(LivingEntity.class,new AABB(cell.pos()),e->e.isAlive()&&!e.isSpectator());
-                if(!cell.state().getCollisionShape(level,cell.pos()).isEmpty()&&!collisions.isEmpty()) { job.paused=true; break; }
+                if(!collisions.isEmpty()&&!cell.state().getCollisionShape(level,cell.pos()).isEmpty()) { job.paused=true; break; }
                 if(n==0&&job.materials!=null) job.materials.tick(player,job,records,speed);
-                WorldSafety.place(level,cell); next.placed++; changed=true;
+                if(!next.deferred(level,cell.pos())) {
+                    WorldSafety.place(level,cell);
+                    if(!level.getBlockState(cell.pos()).is(cell.state().getBlock())) { job.paused=true; break; }
+                }
+                next.placed++;
+                changed=true;
                 if(n==0&&level.getGameTime()%3==0) {
                     var sound=cell.state().getSoundType(level,cell.pos(),player);
                     BuildEffects.sound(level,net.minecraft.world.phys.Vec3.atCenterOf(cell.pos()),sound.getPlaceSound(),0.45f,sound.getPitch());
                 }
             }
             if(records.stream().allMatch(r->r.placed==r.cells.size())) {
+                changed=true;
+                if(job.updatePart==0 && job.updateCell==0) {
+                    var result=assembleAll(level,player,records);
+                    if(result==Formation.YIELD) continue;
+                    if(result==Formation.BLOCKED) {
+                        if(!wasPaused) ServerActions.notice(player,"machine.paused");
+                        job.paused=true;
+                        job.retryTicks=19;
+                        continue;
+                    }
+                }
+                if(!notifyNeighbors(level,job,records)) continue;
                 if(job.drones>0) job.returnTicks=24;
                 else { finish(level,data,job,records); iterator.remove(); }
-                changed=true;
             }
         } if(changed) data.changed();
+    }
+    private static boolean loaded(ServerLevel level,List<StructureRecord> records) {
+        for(var r:records) for(var pos:r.chunkSamples) if(!level.hasChunkAt(pos)) return false;
+        return true;
     }
     static int speed(BuildJob job) { return (int)Math.min(Config.MAX_SPEED.get(),Config.BASE_SPEED.get()+(long)job.activeDrones()*Config.DRONE_SPEED.get()); }
     record Cursor(StructureRecord record,int index,int order) {
@@ -133,8 +182,95 @@ public final class BuildService {
         }
         return cursor;
     }
+    private enum Formation { FINISHED, YIELD, BLOCKED }
+
+    private static Formation assembleAll(ServerLevel level,ServerPlayer player,List<StructureRecord> records) {
+        if(records.stream().allMatch(r->r.assemblies.isEmpty())) return Formation.FINISHED;
+        long start=System.nanoTime();
+        int built=0;
+        // A native machine may try to assemble adjacent blocks itself. Finish its
+        // neighbors first, also when they have separate bills and ledger records.
+        for(int phase=0;phase<2;phase++) for(var record:records) {
+            if(record.formed==record.assemblies.size()) continue;
+            var plans=record.plans(level);
+            while(record.formed<plans.size()) {
+                var plan=plans.get(record.formed);
+                if(plan.adapter().formsNeighbors(plan.assembly())!=(phase==1)) break;
+                // Do not interrupt a native transaction. The saved formed count advances
+                // only after verification, so a yield is distinct from a failed attempt.
+                if(built>=16 || (built>0 && System.nanoTime()-start>=6_000_000L)) return Formation.YIELD;
+                if(!assembleOne(level,player,plan)) return Formation.BLOCKED;
+                record.formed++;
+                built++;
+            }
+        }
+        for(var r:records) if(!r.assemblies.isEmpty()) {
+            for(var plan:r.plans(level)) plan.adapter().afterAssembly(level,plan.assembly());
+        }
+        return Formation.FINISHED;
+    }
+
+    private static boolean assembleOne(ServerLevel level,ServerPlayer player,
+                                       Assemblies.Plan plan) {
+        var deferred=plan.adapter().deferred();
+        var previous=new ArrayList<Cell>(plan.cells().size());
+        for(var cell:plan.cells()) {
+            var pos=cell.pos();
+            if(!level.hasChunkAt(pos)||!WorldSafety.placeAllowed(player,level,cell)) return false;
+            var state=level.getBlockState(pos);
+            if(deferred ? !state.canBeReplaced() : state!=cell.state()) return false;
+            if(WorldSafety.hasContents(level,pos)) return false;
+            if(!level.getEntitiesOfClass(LivingEntity.class,new AABB(pos),e->e.isAlive()&&!e.isSpectator()).isEmpty())
+                return false;
+            previous.add(new Cell(pos,state,null));
+        }
+        boolean success;
+        try {
+            success=plan.adapter().form(player,plan.assembly(),plan.cells())&&plan.formed(level);
+        } catch(RuntimeException ex) {
+            BuildSwarm.LOG.warn("Failed to assemble {}",plan.assembly(),ex);
+            success=false;
+        }
+        if(!success) {
+            // A veto normally leaves all parts untouched. If a native callback stopped
+            // mid-assembly, remove only this adapter's new blocks, never refund twice.
+            if(previous.stream().anyMatch(c->plan.adapter().owns(level.getBlockState(c.pos())))) {
+                WorldSafety.assemble(level,plan.cells(),()->{
+                    plan.adapter().prepareRemoval(level,plan.assembly(),plan.cells());
+                    for(var c:previous) {
+                        var actual=level.getBlockState(c.pos());
+                        if(plan.adapter().owns(actual)||actual.isAir()) WorldSafety.place(level,c);
+                    }
+                    return true;
+                });
+            }
+            return false;
+        }
+        return true;
+    }
+
+    // Avoid a single end-of-build spike. Only loaded, reserved cells are visited, in
+    // placement order. The saved cursor also handles jobs from older worlds on return.
+    private static boolean notifyNeighbors(ServerLevel level,BuildJob job,List<StructureRecord> records) {
+        long started=System.nanoTime();
+        int updates=0;
+        while(job.updatePart<records.size()) {
+            var cells=records.get(job.updatePart).cells;
+            while(job.updateCell<cells.size()) {
+                // Avoid a timer call per block. The cell ceiling also bounds very cheap updates.
+                if(updates==65536 || (updates>0 && (updates&1023)==0 && System.nanoTime()-started>=6_000_000L))
+                    return false;
+                updates++;
+                var c=cells.get(job.updateCell++);
+                level.blockUpdated(c.pos(),level.getBlockState(c.pos()).getBlock());
+            }
+            job.updatePart++;
+            job.updateCell=0;
+        }
+        return true;
+    }
     private static void finish(ServerLevel level,SwarmSavedData data,BuildJob job,List<StructureRecord> records) {
-        for(var r:records) { r.complete=true; for(var c:r.cells) level.blockUpdated(c.pos(),c.state().getBlock()); }
+        for(var r:records) r.complete=true;
         for(var other:level.getServer().getAllLevels()) if(other!=level) { var history=SwarmSavedData.get(other); if(history.undo.remove(job.owner)!=null) history.changed(); }
         data.undo.put(job.owner,List.copyOf(job.parts)); returnDrones(level,data,job);
         BuildEffects.sound(level,records.getFirst().bounds.getCenter(),SoundEvents.BEACON_DEACTIVATE,0.5f,1.5f);
@@ -144,13 +280,26 @@ public final class BuildService {
         var level=p.serverLevel(); var data=SwarmSavedData.get(level);
         var job=data.jobs.stream().filter(j->j.id.equals(id)&&j.owner.equals(p.getUUID())).findFirst().orElseThrow(()->new UserMessageException("error.job_missing"));
         var records=job.parts.stream().map(data.structures::get).filter(Objects::nonNull).toList();
-        for(var r:records) if(!WorldSafety.intact(level,r,true)) throw new UserMessageException("error.rollback");
+        for(var r:records) {
+            if(!WorldSafety.intact(level,r,true)) throw new UserMessageException("error.rollback");
+            for(int i=0;i<r.placed;i++) {
+                var pos=r.cells.get(i).pos();
+                if(!r.deferred(level,pos)&&!WorldSafety.breakAllowed(p,level,pos)) throw new UserMessageException("error.undo_denied");
+            }
+        }
         for(var r:records) { WorldSafety.erase(level,r,false); if(r.refundable) InventoryTransaction.refund(p,r.paid); data.remove(r); }
         returnDrones(level,data,job); data.jobs.remove(job); data.changed();
     }
     public static void undo(ServerPlayer p) {
         var level=p.serverLevel(); var data=SwarmSavedData.get(level); var ids=data.undo.get(p.getUUID());
         if(ids==null||ids.isEmpty()) throw new UserMessageException("error.nothing_to_undo");
+        if(ids.size()==1) {
+            var record=data.structures.get(ids.get(0));
+            if(record!=null && LargeUndo.eligible(record)) {
+                LargeUndo.begin(data,record,p);
+                return;
+            }
+        }
         List<StructureRecord> records=new ArrayList<>();
         for(var id:ids) {
             var r=data.structures.get(id);

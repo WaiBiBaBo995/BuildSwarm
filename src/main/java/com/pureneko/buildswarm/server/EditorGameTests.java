@@ -43,9 +43,9 @@ public final class EditorGameTests {
         h.succeed();
     }
 
-    private static CompoundTag blueprint(ServerPlayer player,Definition definition) {
+    private static CompoundTag blueprint(ServerPlayer player,Definition... definitions) {
         var entries=new ListTag();
-        entries.add(definition.save(player.registryAccess()));
+        for(var definition:definitions) entries.add(definition.save(player.registryAccess()));
         var blueprint=new CompoundTag();
         blueprint.put("Parts",entries);
         GunData.blueprint(player.getMainHandItem(),blueprint);
@@ -95,6 +95,7 @@ public final class EditorGameTests {
         };
         var connection=new Connection(PacketFlow.SERVERBOUND);
         var channel=new EmbeddedChannel(connection);
+        net.neoforged.neoforge.network.registration.NetworkRegistry.configureMockConnection(connection);
         player.connection=new ServerGamePacketListenerImpl(server,connection,player,cookie);
         player.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack());
         String fixture="fixture_"+UUID.randomUUID().toString().replace("-","");
@@ -106,14 +107,18 @@ public final class EditorGameTests {
         var category=root.resolve("data/buildswarm/buildswarm/categories/"+fixture+".json");
         var recipe=root.resolve("data/buildswarm/recipe/"+fixture+".json");
         var source=StructureCatalog.ALL.get(BuildSwarm.id("platform"));
-        blueprint(player,source);
+        var adapter=new AssemblyGameTests.Fixture();
+        var machine=adapter.part(h.getLevel(),new BlockPos(12,0,12));
+        var combined=new ArrayList<>(source.cells());
+        combined.addAll(machine.cells());
+        blueprint(player,source,machine);
         var request=Network.message("editor_save");
         request.putString("id",id.toString());
         request.putString("category",fixture);
         request.putBoolean("create",true);
         request.putLong("revision",StructureCatalog.revision);
         Material.writeList(request,"manual",List.of(Material.exact(new ItemStack(Items.DIAMOND,3))),player.registryAccess());
-        try {
+        try(var registration=com.pureneko.buildswarm.compat.Assemblies.register(adapter)) {
             var toggle=Network.message("developer");
             ServerActions.handle(player,toggle);
             var session=ServerActions.SESSIONS.get(player.getUUID());
@@ -140,8 +145,12 @@ public final class EditorGameTests {
             Files.delete(recipe);
             ServerActions.handle(player,request);
             var result=StructureCatalog.ALL.get(id);
-            h.assertTrue(result!=null&&result.cells().equals(source.cells())&&result.materials().getFirst().count()==3,
-                "Template and manual recipe reload");
+            h.assertTrue(result!=null&&result.cells().equals(combined)&&result.assemblies().equals(machine.assemblies())&&result.materials().getFirst().count()==3,
+                "Template, machine and manual recipe reload as one catalog entry");
+            blueprint(player,result);
+            var shared=PersonalTemplate.resolve(player,PersonalTemplate.capture(player));
+            h.assertTrue(shared.size()==1&&shared.get(0).assemblies().equals(machine.assemblies())
+                &&shared.get(0).materials().equals(result.materials()),"Public recipes keep the whole bill on a share round trip");
             h.assertTrue(StructureCatalog.CATEGORIES.stream().anyMatch(c->id.equals(c.id())&&c.structures().contains(id)),
                 "New category reloads");
             var initial=Files.readString(recipe);
@@ -152,7 +161,7 @@ public final class EditorGameTests {
             request.putBoolean("create",false);
             request.putBoolean("auto",true);
             ServerActions.handle(player,request);
-            h.assertTrue(StructureCatalog.hidden(id)&&StructureCatalog.ALL.get(id).materials().equals(StructureMaterials.fromTemplate(source.cells())),
+            h.assertTrue(StructureCatalog.hidden(id)&&StructureCatalog.ALL.get(id).materials().equals(StructureMaterials.fromTemplate(combined)),
                 "Editing reloads hidden and automatic cost");
             h.assertTrue(StructureCatalog.recipesByStructure.get(id).materials().orElseThrow().getFirst().count()==3,
                 "Switching to automatic preserves manual entries");

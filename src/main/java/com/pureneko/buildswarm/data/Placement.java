@@ -28,6 +28,36 @@ public final class Placement {
         return x0>x1 ? null : new Bounds(new BlockPos(x0,y0,z0),new BlockPos(x1,y1,z1));
     }
 
+    /** Downsampled icons only. Never use this visual approximation for billing or placement. */
+    public static List<Cell> iconCells(List<Definition> parts,BlockPos anchor,int step) {
+        var samples=new LinkedHashMap<BlockPos,Cell>();
+        var cursor=new BlockPos.MutableBlockPos();
+        for(var part:parts) for(var cell:part.cells()) {
+            var pos=cell.pos();
+            cursor.set((pos.getX()-anchor.getX())/step,(pos.getY()-anchor.getY())/step,
+                (pos.getZ()-anchor.getZ())/step);
+            if(!samples.containsKey(cursor)) {
+                var key=cursor.immutable();
+                samples.put(key,new Cell(key,cell.state(),null));
+            }
+        }
+        // A reduced icon has no space for all nine wheel cells. Preserve its timber as
+        // a visible swatch, instead of retaining Create's invisible support blocks.
+        if(step>1) for(var part:parts) for(var wheel:part.assemblies()) {
+            if(!Assembly.WHEEL.equals(wheel.type())) continue;
+            var timber=wheel.finish().flatMap(net.minecraft.core.registries.BuiltInRegistries.BLOCK::getOptional)
+                .filter(b->b.defaultBlockState().is(net.minecraft.tags.BlockTags.PLANKS))
+                .orElse(net.minecraft.world.level.block.Blocks.SPRUCE_PLANKS).defaultBlockState();
+            var center=wheel.origin().subtract(anchor);
+            for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++) for(int z=-1;z<=1;z++) {
+                if(wheel.facing().getAxis().choose(x,y,z)!=0) continue;
+                var point=new BlockPos((center.getX()+x)/step,(center.getY()+y)/step,(center.getZ()+z)/step);
+                if(samples.containsKey(point)) samples.put(point,new Cell(point,timber,null));
+            }
+        }
+        return List.copyOf(samples.values());
+    }
+
     public static BlockPos anchor(List<Definition> parts) {
         var box=bounds(parts);
         return box==null ? BlockPos.ZERO : box.anchor();
@@ -63,7 +93,8 @@ public final class Placement {
     public static List<Cell> transform(Definition part,BlockPos anchorOffset,BlockPos origin,int turns) {
         // Finish each retaining wall before a source can start ticking, even during a slow or paused build.
         var rotation=rotation(turns);
-        return part.cells().stream().map(c->new Cell(c.pos().subtract(anchorOffset),c.state(),c.nbt()).at(origin,rotation))
+        var offset=origin.subtract(anchorOffset.rotate(rotation));
+        return part.cells().stream().map(c->c.at(offset,rotation))
             .sorted(Comparator.comparingInt((Cell c)->c.pos().getY())
                 .thenComparingInt(c->c.state().getBlock() instanceof LiquidBlock?1:0)
                 .thenComparingInt(c->c.pos().getX()).thenComparingInt(c->c.pos().getZ())).toList();

@@ -1,5 +1,6 @@
 package com.pureneko.buildswarm.server;
 
+import com.pureneko.buildswarm.compat.Assemblies;
 import com.pureneko.buildswarm.util.UserMessageException;
 import com.pureneko.buildswarm.*;
 import com.pureneko.buildswarm.data.*;
@@ -27,15 +28,16 @@ public final class BlueprintService {
 
     // Records from old worlds and parts placed inside mixed blueprints have no separate
     // angle field. Match their recorded positions and directional states to the template.
-    static int matchingTurns(Definition source,List<Cell> cells,BlockPos min) {
+    static int matchingTurns(Definition source,List<Cell> cells,BlockPos min,List<Assembly> assemblies) {
         if(cells.size()!=source.cells().size()||cells.isEmpty()) return -1;
-        var captured=HashMap.<BlockPos,BlockState>newHashMap(cells.size());
-        for(var cell:cells) if(captured.put(cell.pos(),cell.state())!=null) return -1;
+        var captured=new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<BlockState>(cells.size());
+        for(var cell:cells) if(captured.put(cell.pos().asLong(),cell.state())!=null) return -1;
         turns: for(int i=0;i<4;i++) {
             var rotation=Placement.rotation(i);
             var offset=min.subtract(minimum(source.cells(),rotation));
+            if(!Assembly.transform(source.assemblies(),offset,rotation).equals(assemblies)) continue;
             for(var cell:source.cells()) {
-                var state=captured.get(cell.pos().rotate(rotation).offset(offset));
+                var state=captured.get(cell.pos().rotate(rotation).offset(offset).asLong());
                 var expected=cell.state().rotate(rotation);
                 // A captured blueprint may have dried a waterlogged template.
                 if(state!=expected&&state!=dry(expected)) continue turns;
@@ -56,26 +58,48 @@ public final class BlueprintService {
         if(entries.isEmpty()) throw new UserMessageException("error.no_blueprint");
         List<Definition> parts=new ArrayList<>();
         Map<String,Integer> skipped=new TreeMap<>();
+        var omitted=blueprint.getCompound("Skipped");
+        for(var id:omitted.getAllKeys()) skipped.put(id,omitted.getInt(id));
         for(var entry:entries) {
+            for(var ref:Assembly.read((CompoundTag)entry)) Assemblies.adapter(ref.type());
             var part=Definition.load((CompoundTag)entry,p.registryAccess());
-            if(!part.id().equals(ORDINARY)) {
+            var plans=Assemblies.validate(p.serverLevel(),part.cells(),part.assemblies());
+            if(part.id().equals(ORDINARY)) {
+                if(!plans.isEmpty()) {
+                    if(plans.size()!=1||plans.get(0).cells().size()!=part.cells().size()) throw Assemblies.invalid();
+                    part=machine(plans.get(0));
+                }
+            } else {
                 var current=StructureCatalog.ALL.get(part.id());
                 boolean hidden=StructureCatalog.hidden(part.id());
                 if(current==null || (!hidden&&!current.buildable())) throw new UserMessageException("error.blueprint_source", part.id().toString());
+                if(!hidden && (!current.assemblies().isEmpty() || !part.assemblies().isEmpty())
+                    && (part.cells().isEmpty() || matchingTurns(current,part.cells(),minimum(part.cells(),Rotation.NONE),part.assemblies())<0))
+                    throw new UserMessageException("personal.shape",part.id().toString());
                 if(hidden) {
                     List<Cell> cells=new ArrayList<>();
+                    var used=new HashSet<BlockPos>();
+                    for(var plan:plans) {
+                        parts.add(machine(plan));
+                        for(var cell:plan.cells()) used.add(cell.pos());
+                    }
                     for(var cell:part.cells()) {
+                        if(used.contains(cell.pos())) continue;
                         if(ordinarySupported(cell.state())) cells.add(cell);
                         else skipped.merge(BuiltInRegistries.BLOCK.getKey(cell.state().getBlock()).toString(),1,Integer::sum);
                     }
                     if(!cells.isEmpty()) parts.add(new Definition(ORDINARY,"blueprint",List.copyOf(cells),ordinaryMaterials(cells),true,false));
                     continue;
                 }
-                part=new Definition(part.id(),part.category(),part.cells(),current.materials(),true,current.allowSpecial());
+                part=new Definition(part.id(),part.category(),part.cells(),current.materials(),true,current.allowSpecial(),part.assemblies());
             }
             parts.add(part);
         }
         return new Preview(List.copyOf(parts),Map.copyOf(skipped));
+    }
+
+    private static Definition machine(Assemblies.Plan plan) {
+        return new Definition(ORDINARY,"blueprint",plan.cells(),ordinaryMaterials(plan.cells()),true,false,List.of(plan.assembly()));
     }
 
     private static boolean ordinarySupported(BlockState state) {
@@ -90,6 +114,9 @@ public final class BlueprintService {
         if(max.getX()-min.getX()+1>Config.MAX_AXIS.get() || max.getY()-min.getY()+1>Config.MAX_AXIS.get() || max.getZ()-min.getZ()+1>Config.MAX_AXIS.get()) throw new UserMessageException("error.selection_size");
         var level=p.serverLevel(); var data=SwarmSavedData.get(level); var parts=new ListTag();
         List<Cell> ordinary=new ArrayList<>(); Set<UUID> checked=new HashSet<>(); int total=0;
+        var machines=new HashSet<Assembly>();
+        var clipped=new TreeMap<String,Integer>();
+        var offset=BlockPos.ZERO.subtract(min);
         for(var cursor:BlockPos.betweenClosed(min,max)) {
             var pos=cursor.immutable(); if(!level.hasChunkAt(pos)) throw new UserMessageException("error.copy_unloaded");
             if(!WorldSafety.breakAllowed(p,level,pos)) throw new UserMessageException("error.copy_denied", pos.toShortString());
@@ -102,13 +129,30 @@ public final class BlueprintService {
             // Only a whole, visible record carries its own recipe and refund boundary.
             if(copyWhole(record,min,max)) {
                 if(!firstCell) continue;
-                List<Cell> cells=new ArrayList<>(); for(var c:record.cells) { var be=level.getBlockEntity(c.pos()); cells.add(new Cell(c.pos().subtract(min),dry(c.state()),be==null?null:WorldSafety.sanitize(be.saveWithFullMetadata(level.registryAccess()),false))); }
+                List<Cell> cells=new ArrayList<>(); for(var c:record.cells) { var be=record.isFormedCell(level,c.pos())?null:level.getBlockEntity(c.pos()); cells.add(new Cell(c.pos().subtract(min),dry(c.state()),be==null?null:WorldSafety.sanitize(be.saveWithFullMetadata(level.registryAccess()),false))); }
                 List<Material> materials;
                 if(record.source.equals(ORDINARY)) materials=ordinaryMaterials(cells);
                 else { var def=StructureCatalog.ALL.get(record.source); if(def==null || !def.buildable()) throw new UserMessageException("error.blueprint_recipe", record.source.toString()); materials=def.materials(); }
-                parts.add(new Definition(record.source,"blueprint",cells,materials,true,false).save(level.registryAccess())); total+=cells.size();
+                parts.add(new Definition(record.source,"blueprint",cells,materials,true,false,
+                    Assembly.transform(record.assemblies,offset,Rotation.NONE)).save(level.registryAccess())); total+=cells.size();
             } else {
                 var state=level.getBlockState(pos); if(state.isAir() || state.getBlock() instanceof LiquidBlock) continue;
+                var adapter=Assemblies.owner(state);
+                if(adapter!=null) {
+                    var ref=adapter.locate(level,pos,state);
+                    if(ref!=null&&!machines.add(ref)) continue;
+                    var plan=ref==null?null:Assemblies.resolve(level,ref);
+                    if(plan==null||plan.cells().stream().anyMatch(c->!inside(c.pos(),min,max)||copyWhole(data.at(c.pos()),min,max))||!plan.formed(level)) {
+                        var id=ref!=null&&ref.type().equals(Assembly.WHEEL)?Assembly.WHEEL:BuiltInRegistries.BLOCK.getKey(state.getBlock());
+                        clipped.merge(id.toString(),1,Integer::sum);
+                        continue;
+                    }
+                    var relative=Assemblies.resolve(level,ref.at(offset,Rotation.NONE));
+                    total+=relative.cells().size();
+                    if(total>Config.MAX_BLOCKS.get()) throw new UserMessageException("error.copy_block_count");
+                    parts.add(machine(relative).save(level.registryAccess()));
+                    continue;
+                }
                 if(record!=null&&StructureCatalog.hidden(record.source)&&!ordinarySupported(state)) continue;
                 if(WorldSafety.special(state)) throw new UserMessageException("error.copy_special", pos.toShortString());
                 var item=state.getBlock().asItem(); if(item==Items.AIR&&!(state.getBlock() instanceof FlowerPotBlock)) throw new UserMessageException("error.block_no_item", pos.toShortString());
@@ -118,12 +162,28 @@ public final class BlueprintService {
             if(total>Config.MAX_BLOCKS.get()) throw new UserMessageException("error.copy_block_count");
         }
         if(!ordinary.isEmpty()) parts.add(new Definition(ORDINARY,"blueprint",ordinary,ordinaryMaterials(ordinary),true,false).save(level.registryAccess()));
+        if(parts.isEmpty()&&!clipped.isEmpty()) {
+            var names=net.minecraft.network.chat.Component.empty();
+            int n=0;
+            for(var entry:clipped.entrySet()) {
+                if(n++>0) names.append(", ");
+                var block=BuiltInRegistries.BLOCK.get(ResourceLocation.parse(entry.getKey()));
+                names.append(block.getName()).append(" × "+entry.getValue());
+            }
+            throw new UserMessageException("machine.clipped",names);
+        }
         if(parts.isEmpty()) throw new UserMessageException("error.copy_empty");
-        var result=new CompoundTag(); result.put("Parts",parts); result.putInt("Blocks",total); return result;
+        var result=new CompoundTag(); result.put("Parts",parts); result.putInt("Blocks",total);
+        if(!clipped.isEmpty()) {
+            var skipped=new CompoundTag();
+            clipped.forEach(skipped::putInt);
+            result.put("Skipped",skipped);
+        }
+        return result;
     }
     // Record bounds are the union of unit block boxes, so their upper edges are exclusive.
     private static boolean copyWhole(StructureRecord record,BlockPos min,BlockPos max) {
-        if(record==null||StructureCatalog.hidden(record.source)) return false;
+        if(record==null||StructureCatalog.hidden(record.source)||record.source.equals(ORDINARY)&&!record.assemblies.isEmpty()) return false;
         var box=record.bounds;
         return box.minX>=min.getX()&&box.minY>=min.getY()&&box.minZ>=min.getZ()
             &&box.maxX<=max.getX()+1&&box.maxY<=max.getY()+1&&box.maxZ<=max.getZ()+1;

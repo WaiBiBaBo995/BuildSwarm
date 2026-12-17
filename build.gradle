@@ -40,6 +40,13 @@ dependencies {
         localRuntime 'maven.modrinth:guideme:21.1.1'
     }
     if (project.hasProperty('withCurios')) localRuntime 'maven.modrinth:curios:yohfFbgD'
+    compileOnly 'maven.modrinth:immersiveengineering:uNRARSH2'
+    if (project.hasProperty('withMachines') || project.hasProperty('withImmersiveEngineering')) {
+        localRuntime 'maven.modrinth:immersiveengineering:uNRARSH2'
+    }
+    if (project.hasProperty('withMachines') || project.hasProperty('withCreate')) {
+        localRuntime 'maven.modrinth:create:UjX6dr61'
+    }
     testImplementation platform('org.junit:junit-bom:5.11.4')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
@@ -59,4 +66,10 @@ tasks.named('processResources', ProcessResources) {
 tasks.named('jar', Jar) {
     from(['LICENSE', 'NOTICE']) { into 'META-INF' }
     from('LICENSES') { into 'META-INF/LICENSES' }
+}
+
+// Dedicated integration tests use a throwaway GameTest world, outside the release source set.
+if (project.hasProperty('machineTests')) {
+    if (!project.hasProperty('withMachines')) throw new GradleException('Use -PmachineTests together with -PwithMachines')
+    sourceSets.main.java.srcDir('tools/machines')
 }

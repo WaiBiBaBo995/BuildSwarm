@@ -407,10 +407,11 @@ public final class SwarmGameTests {
         }
         h.succeed();
     }
-    private static net.minecraft.server.level.ServerPlayer survival(GameTestHelper h) {
+    static net.minecraft.server.level.ServerPlayer survival(GameTestHelper h) {
         var cookie=net.minecraft.server.network.CommonListenerCookie.createInitial(new com.mojang.authlib.GameProfile(UUID.randomUUID(),"swarm-test"),false);
         var player=new net.minecraft.server.level.ServerPlayer(h.getLevel().getServer(),h.getLevel(),cookie.gameProfile(),cookie.clientInformation());
         var connection=new net.minecraft.network.Connection(net.minecraft.network.protocol.PacketFlow.SERVERBOUND); new EmbeddedChannel(connection);
+        net.neoforged.neoforge.network.registration.NetworkRegistry.configureMockConnection(connection);
         h.getLevel().getServer().getPlayerList().placeNewPlayer(connection,player,cookie); player.setGameMode(net.minecraft.world.level.GameType.SURVIVAL); return player;
     }
     @GameTest(template="empty",timeoutTicks=200)
@@ -737,6 +738,11 @@ public final class SwarmGameTests {
                 h.assertTrue(ex.component().equals(Component.translatable("buildswarm.error.blueprint_source",id.toString())),
                     "The unavailable blueprint source is reported");
             }
+            player.teleportTo(cell.pos().getX()+70,cell.pos().getY(),cell.pos().getZ());
+            ServerActions.dismantle(level,built,player);
+            h.assertTrue(data.at(cell.pos())==built && player.getInventory().countItem(Items.COBBLESTONE)==0,
+                "Direct removal must honor the same distance check as the demolition UI");
+            player.teleportTo(cell.pos().getX()+3,cell.pos().getY()+1,cell.pos().getZ());
             ServerActions.dismantle(level,built,player);
             h.assertTrue(level.getBlockState(cell.pos()).isAir()&&player.getInventory().countItem(Items.COBBLESTONE)==1,
                 "Dismantling still refunds the actual payment for an already built structure");
@@ -884,7 +890,7 @@ public final class SwarmGameTests {
 
     @GameTest(template="empty")
     public static void materialReservationIsAtomic(GameTestHelper h) {
-        var p=h.makeMockServerPlayerInLevel(); p.getInventory().clearContent(); p.getInventory().setItem(0,new ItemStack(Items.IRON_INGOT,5));
+        var p=survival(h); p.getInventory().clearContent(); p.getInventory().setItem(0,new ItemStack(Items.IRON_INGOT,5));
         try { InventoryTransaction.plan(p,List.of(List.of(new Material("minecraft:iron_ingot",3,net.minecraft.core.component.DataComponentPatch.EMPTY)),List.of(new Material("minecraft:diamond",1,net.minecraft.core.component.DataComponentPatch.EMPTY)))); h.fail("Missing second material should reject the entire reservation"); } catch(IllegalArgumentException expected) { }
         h.assertTrue(p.getInventory().getItem(0).getCount()==5,"Planning a failed batch must not consume the first ingredient");
         p.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack());
@@ -900,7 +906,7 @@ public final class SwarmGameTests {
     }
     @GameTest(template="empty")
     public static void exactComponentsSurvivePaymentAndRefund(GameTestHelper h) {
-        var p=h.makeMockServerPlayerInLevel(); p.getInventory().clearContent(); var named=new ItemStack(Items.IRON_INGOT,5); named.set(DataComponents.CUSTOM_NAME,Component.literal("precision alloy")); p.getInventory().setItem(0,named);
+        var p=survival(h); p.getInventory().clearContent(); var named=new ItemStack(Items.IRON_INGOT,5); named.set(DataComponents.CUSTOM_NAME,Component.literal("precision alloy")); p.getInventory().setItem(0,named);
         var plain=new Material("minecraft:iron_ingot",3,net.minecraft.core.component.DataComponentPatch.EMPTY);
         var payment=InventoryTransaction.plan(p,List.of(List.of(plain))); InventoryTransaction.commit(p,payment);
         h.assertTrue(p.getInventory().getItem(0).getCount()==2,"Payment count"); InventoryTransaction.refund(p,payment.parts().getFirst());
@@ -930,7 +936,7 @@ public final class SwarmGameTests {
     }
     @GameTest(template="empty")
     public static void containerRequiresReleaseAndSecondHold(GameTestHelper h) {
-        var p=h.makeMockServerPlayerInLevel(); p.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack()); var pos=h.absolutePos(new BlockPos(3,2,3)); p.teleportTo(pos.getX()+3,pos.getY()+1,pos.getZ()+3);
+        var p=survival(h); p.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack()); var pos=h.absolutePos(new BlockPos(3,2,3)); p.teleportTo(pos.getX()+3,pos.getY()+1,pos.getZ()+3);
         var cell=new Cell(pos,Blocks.CHEST.defaultBlockState(),null); WorldSafety.place(h.getLevel(),cell); ((ChestBlockEntity)h.getLevel().getBlockEntity(pos)).setItem(0,new ItemStack(Items.DIAMOND,3));
         var r=new StructureRecord(p.getUUID(),BuildSwarm.id("platform"),List.of(cell)); r.complete=true; r.placed=1; r.paid.add(new ItemStack(Items.COBBLESTONE,5)); var d=SwarmSavedData.get(h.getLevel()); d.add(r);
         var s=new ServerActions.Session(); ServerActions.SESSIONS.put(p.getUUID(),s); s.selection.add(r.id);
