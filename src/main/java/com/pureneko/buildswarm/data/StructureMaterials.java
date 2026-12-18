@@ -14,6 +14,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.*;
 
 public final class StructureMaterials {
+    private static final net.minecraft.resources.ResourceLocation TURBINE_ROTOR=new net.minecraft.resources.ResourceLocation("mekanismgenerators:turbine_rotor");
+    private static final net.minecraft.resources.ResourceLocation TURBINE_BLADE=new net.minecraft.resources.ResourceLocation("mekanismgenerators:turbine_blade");
     private StructureMaterials() {}
 
     public static List<Material> fromTemplate(List<Cell> cells) {
@@ -92,6 +94,8 @@ public final class StructureMaterials {
             add(costs, pot.getContent().asItem(), copies, cell);
         } else {
             add(costs, state.getBlock().asItem(), Math.multiplyExact(itemCount(state), copies), cell);
+            if(adapter!=null&&TURBINE_ROTOR.equals(BuiltInRegistries.BLOCK.getKey(state.getBlock())))
+                add(costs,BuiltInRegistries.ITEM.get(TURBINE_BLADE),Math.multiplyExact(2,copies),cell);
         }
     }
 

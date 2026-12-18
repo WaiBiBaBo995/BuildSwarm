@@ -65,6 +65,13 @@ dependencies {
     if (project.hasProperty('withMachines') || project.hasProperty('withImmersiveEngineering')) {
         runtimeOnly fg.deobf('maven.modrinth:immersiveengineering:WUzj4tgJ')
     }
+    compileOnly fg.deobf('maven.modrinth:mekanism:uxe1WQp4')
+    compileOnly fg.deobf('maven.modrinth:mekanism-generators:Th4Czz4N')
+    if (project.hasProperty('withMekanism')) {
+        runtimeOnly fg.deobf('maven.modrinth:mekanism:uxe1WQp4')
+        if (!project.hasProperty('withoutGenerators')) runtimeOnly fg.deobf('maven.modrinth:mekanism-generators:Th4Czz4N')
+    }
+    compileOnly fg.deobf('maven.modrinth:create:8amzvn9x')
     if (project.hasProperty('withMachines') || project.hasProperty('withCreate')) {
         runtimeOnly fg.deobf('maven.modrinth:create:8amzvn9x')
     }

@@ -14,7 +14,7 @@ import net.minecraftforge.network.simple.SimpleChannel;
 public final class Network {
     public static Consumer<CompoundTag> clientReceiver = tag -> {};
     private static final PacketCompression.Reassembler REASSEMBLER = new PacketCompression.Reassembler();
-    private static final String PROTOCOL = "10";
+    private static final String PROTOCOL = "11";
     private static SimpleChannel channel;
 
     public record Request(CompoundTag tag) {}

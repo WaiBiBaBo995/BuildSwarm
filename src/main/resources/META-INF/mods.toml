@@ -54,3 +54,17 @@ mandatory=false
 versionRange="[0,)"
 ordering="AFTER"
 side="BOTH"
+
+[[dependencies.buildswarm]]
+modId="mekanism"
+mandatory=false
+versionRange="[10.4,)"
+ordering="AFTER"
+side="BOTH"
+
+[[dependencies.buildswarm]]
+modId="mekanismgenerators"
+mandatory=false
+versionRange="[10.4,)"
+ordering="AFTER"
+side="BOTH"

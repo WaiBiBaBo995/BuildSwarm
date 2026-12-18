@@ -1,5 +1,7 @@
 package com.pureneko.buildswarm.server;
 
+import com.pureneko.buildswarm.compat.MachinePresets;
+
 import com.pureneko.buildswarm.util.UserMessageException;
 import com.pureneko.buildswarm.*;
 import com.pureneko.buildswarm.data.*;
@@ -96,6 +98,21 @@ public final class ServerActions {
                     if(ModList.get().isLoaded("ae2")) Ae2Integration.transfer(p,t);
                 }
                 case "sync" -> { if(now-s.lastSync>=20) { s.lastSync=now; syncCatalog(p); } }
+                case "quick_slots" -> QuickSlots.handle(p,t);
+                case "external_create" -> {
+                    var result=Network.message("external_create");
+                    result.putUUID("request",t.getUUID("request"));
+                    try {
+                        expensive(s,now);
+                        result.put("source",com.pureneko.buildswarm.external.CreateBlueprintSource.read(p));
+                        Network.send(p,result);
+                    } catch(Exception ex) {
+                        result.remove("source");
+                        var message=ex instanceof UserMessageException known?known.component():Component.translatable("buildswarm.personal.invalid");
+                        result.putString("error",Component.Serializer.toJson(message));
+                        Network.send(p,result);
+                    }
+                }
                 case "library" -> s.library.handle(p,s,t,now);
                 case "pick_structure" -> {
                     if(s.lastPick==now||s.rayDemolition) return;
@@ -107,7 +124,7 @@ public final class ServerActions {
                     s.library.clearProjection();
                     s.selected=new ResourceLocation(t.getString("id")); s.projectedBlueprint=null;
                     s.selectedPreview=t.contains("revision")&&t.getLong("revision")!=StructureCatalog.revision
-                        ? null : StructureCatalog.ALL.get(s.selected);
+                        ? null : MachinePresets.resolve(s.selected);
                 }
                 case "clear_projection" -> { s.selected=null; s.selectedPreview=null; s.projectedBlueprint=null; s.library.clearProjection(); }
                 case "paste" -> {
@@ -135,7 +152,7 @@ public final class ServerActions {
                         }
                         parts=preview.parts();
                     } else {
-                        var def=s.selected==null?null:StructureCatalog.ALL.get(s.selected);
+                        var def=s.selected==null?null:MachinePresets.resolve(s.selected);
                         if(def==null||!canView(p,def.id())) throw new UserMessageException("select_structure");
                         if(!def.equals(s.selectedPreview)) {
                             syncCatalog(p);
@@ -146,7 +163,7 @@ public final class ServerActions {
                         }
                         parts=List.of(def);
                     }
-                    BuildService.start(p,parts,pos(t,"origin"),Math.floorMod(t.getInt("rotation"),4),t.getInt("dx"),t.getInt("dz"),t.getInt("count"));
+                    BuildService.start(p,parts,pos(t,"origin"),Math.floorMod(t.getInt("rotation"),4),t.getInt("dx"),t.getInt("dz"),t.getInt("count"),t.getInt("gap"),s.library.projecting());
                     if(!t.getBoolean("continueProjection")) {
                         s.selected=null;
                         s.selectedPreview=null;
@@ -347,6 +364,9 @@ public final class ServerActions {
         if(Config.OWNER_ONLY.get()&&!r.owner.equals(p.getUUID())&&!p.hasPermissions(2)) throw new UserMessageException("error.owner");
         if(r.bounds.distanceToSqr(p.position())>64*64) throw new UserMessageException("error.demolition_range");
         for(var c:r.cells) if(!p.serverLevel().hasChunkAt(c.pos())||!WorldSafety.breakAllowed(p,p.serverLevel(),c.pos())) throw new UserMessageException("error.demolition_denied");
+        if(r.assemblies.stream().anyMatch(a->MachinePresets.isMek(a.type()))&&!WorldSafety.intact(p.serverLevel(),r,true))
+            throw new UserMessageException("variant.empty_first");
+        if(!WorldSafety.copycatsIntact(p.serverLevel(),r)) throw new UserMessageException("error.target_invalid");
         if(!WorldSafety.machinesIntact(p.serverLevel(),r)) throw new UserMessageException("machine.invalid");
     }
     // Vanilla removal events can target a single edge. Check the entire bill before
@@ -359,7 +379,9 @@ public final class ServerActions {
                 validateDemolition(executor,r);
             } else {
                 for(var sample:r.chunkSamples) if(!level.hasChunkAt(sample)) return false;
+                if(!WorldSafety.copycatsIntact(level,r)) return false;
                 if(!WorldSafety.machinesIntact(level,r)) return false;
+                if(r.assemblies.stream().anyMatch(a->MachinePresets.isMek(a.type()))&&!WorldSafety.intact(level,r,true)) return false;
             }
         } catch(UserMessageException ex) {
             if(executor!=null) report(executor,ex);
@@ -435,7 +457,7 @@ public final class ServerActions {
     static CompoundTag pickStructure(ServerPlayer player,int request) {
         var record=target(player);
         if(record==null||!record.complete||record.source.equals(BlueprintService.ORDINARY)) return null;
-        var source=StructureCatalog.ALL.get(record.source);
+        var source=MachinePresets.resolve(record.source);
         if(source==null||!source.buildable()||!canView(player,record.source)) return null;
         var min=BlockPos.containing(record.bounds.minX,record.bounds.minY,record.bounds.minZ);
         int turns=BlueprintService.matchingTurns(source,record.cells,min,record.assemblies);
@@ -480,7 +502,7 @@ public final class ServerActions {
             if(j.owner.equals(p.getUUID())||(bounds!=null&&bounds.distanceToSqr(p.position())<=range*range)) {
                 if(bounds!=null&&bounds.getZsize()>bounds.getXsize()) row.putBoolean("AlongZ",true);
                 if(!j.paused&&j.returnTicks==0&&placed<total) {
-                    var upcoming=BuildService.upcoming(records,Math.min(600,Math.max(1,(BuildService.speed(j)+1)/2)));
+                    var upcoming=BuildService.upcoming(records,Math.min(600,Math.max(1,(BuildService.speed(j)+1)/2)),j.sectional);
                     row.put("Upcoming",Voxels.write(upcoming.stream().map(c->new Cell(c.pos(),c.state(),null)).toList()));
                 }
                 jobs.add(row);

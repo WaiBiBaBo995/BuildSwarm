@@ -16,7 +16,7 @@ final class LargeUndo {
     private boolean paused;
 
     static boolean eligible(StructureRecord record) {
-        return record.simpleBlocks && record.placed==record.cells.size() && record.placed>THRESHOLD;
+        return record.glue.isEmpty() && record.simpleBlocks && record.placed==record.cells.size() && record.placed>THRESHOLD;
     }
 
     LargeUndo(int removed) {

@@ -79,6 +79,7 @@ public final class WorldSafety {
         var be = state.hasBlockEntity() ? level.getBlockEntity(pos) : null;
         if(be instanceof Container c && !c.isEmpty()) return true;
         if(be!=null) {
+            if(com.pureneko.buildswarm.compat.MachinePresets.hasContents(level,pos)) return true;
             var adapter=com.pureneko.buildswarm.compat.Assemblies.owner(be.getBlockState());
             if(adapter!=null && adapter.hasContents(level,pos)) return true;
         }
@@ -126,6 +127,13 @@ public final class WorldSafety {
         }
         return true;
     }
+    // A wrench can return a copycat's paid skin without breaking the host block.
+    // Check it independently of inventories, which demolition may otherwise spill.
+    static boolean copycatsIntact(ServerLevel level,StructureRecord r) {
+        for(var cell:r.cells) if(ImportedDecor.copycat(cell.state())&&!ImportedDecor.skinMatches(level,cell))
+            return false;
+        return true;
+    }
     public static boolean intact(ServerLevel level,StructureRecord r,boolean checkContents) {
         if(!machinesIntact(level,r)) return false;
         if(r.placed==r.cells.size()) {
@@ -138,7 +146,11 @@ public final class WorldSafety {
             var state=level.getBlockState(c.pos());
             if(checkContents&&hasContents(level,c.pos(),state)) return false;
             if(r.isFormedCell(level,c.pos())) continue;
-            if(!state.equals(c.state())) return false;
+            if(!state.equals(c.state()) && !(state.is(c.state().getBlock())&&r.isMekCell(level,c.pos()))) return false;
+            if(ImportedDecor.copycat(state)) {
+                if(!ImportedDecor.skinMatches(level,c)) return false;
+                continue;
+            }
             if(c.nbt()==null) continue;
             var be = level.getBlockEntity(c.pos());
             if(be != null && !sanitize(be.saveWithFullMetadata(),false).equals(sanitize(c.nbt(),false))) return false;
@@ -158,6 +170,7 @@ public final class WorldSafety {
     public static void erase(ServerLevel level,StructureRecord r,boolean dropContents) {
         boolean before = internal; internal = true;
         try {
+            if(!r.glueIds.isEmpty()) ImportedGlue.remove(level,r);
             Set<BlockPos> handled=new HashSet<>();
             if(r.formed>0) {
                 var plans=r.plans(level);
@@ -178,6 +191,8 @@ public final class WorldSafety {
                 if(r.deferred(level,c.pos())) continue;
                 cleared.add(c.pos());
                 if(dropContents&&!handled.contains(c.pos())) spill(level,c.pos());
+                // The ledger refunds the paid skin. Never let Create also drop it from onRemove.
+                if(ImportedDecor.copycat(c.state())) ImportedDecor.clearSkin(level,c.pos());
                 // A native machine must see its original, marked block entity in onRemove.
                 // Removing that entity early can make the mod recreate its raw materials.
                 if(!r.isFormedCell(level,c.pos()) &&

@@ -15,6 +15,8 @@ public final class StructureRecord {
     public ResourceLocation source;
     public final List<Cell> cells;
     public final List<Assembly> assemblies;
+    List<GlueBox> glue=List.of();
+    final List<UUID> glueIds=new ArrayList<>();
     int formed;
     private List<Assemblies.Plan> plans;
     private Map<BlockPos,Integer> machineAt=Map.of();
@@ -39,6 +41,12 @@ public final class StructureRecord {
         return index!=null && index>=formed && list.get(index).adapter().deferred();
     }
 
+    boolean isMekCell(ServerLevel level,BlockPos pos) {
+        if(assemblies.isEmpty()) return false;
+        plans(level);
+        var index=machineAt.get(pos);
+        return index!=null && com.pureneko.buildswarm.compat.MachinePresets.isMek(plans.get(index).assembly().type());
+    }
     boolean isFormedCell(ServerLevel level,BlockPos pos) {
         if(formed==0) return false;
         plans(level);
@@ -84,6 +92,12 @@ public final class StructureRecord {
     public CompoundTag save() {
         var t = Voxels.writeInternal(cells); t.putUUID("Id",id); t.putUUID("Owner",owner); t.putString("Source",source.toString());
         Assembly.write(t,assemblies);
+        GlueBox.write(t,glue);
+        if(!glueIds.isEmpty()) {
+            var ids=new ListTag();
+            for(var value:glueIds) ids.add(NbtUtils.createUUID(value));
+            t.put("GlueIds",ids);
+        }
         if(!assemblies.isEmpty()) t.putInt("Formed",formed);
         if(undo!=null) t.putInt("UndoCursor",undo.removed());
         t.putBoolean("Refundable",refundable); t.putBoolean("Complete",complete); t.putInt("Placed",placed);
@@ -91,6 +105,8 @@ public final class StructureRecord {
     }
     public static StructureRecord load(CompoundTag t,HolderLookup.Provider lookup) {
         var r = new StructureRecord(t.getUUID("Owner"),new ResourceLocation(t.getString("Source")),Voxels.read(t,lookup),Assembly.read(t));
+        r.glue=GlueBox.read(t);
+        for(var value:t.getList("GlueIds",Tag.TAG_INT_ARRAY)) r.glueIds.add(NbtUtils.loadUUID(value));
         r.formed=t.getInt("Formed");
         if(r.formed<0||r.formed>r.assemblies.size()) throw Assemblies.invalid();
         r.id = t.getUUID("Id"); r.refundable = t.getBoolean("Refundable"); r.complete = t.getBoolean("Complete"); r.placed = t.getInt("Placed");

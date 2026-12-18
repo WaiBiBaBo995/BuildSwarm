@@ -2,6 +2,7 @@ package com.pureneko.buildswarm.client;
 
 import com.pureneko.buildswarm.BuildSwarm;
 import com.pureneko.buildswarm.ClientConfig;
+import com.pureneko.buildswarm.compat.MachinePresets;
 import com.pureneko.buildswarm.data.Definition;
 import com.pureneko.buildswarm.data.Placement;
 import com.pureneko.buildswarm.item.GunData;
@@ -9,7 +10,6 @@ import com.pureneko.buildswarm.network.Network;
 import java.util.List;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.*;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -21,7 +21,7 @@ import static com.pureneko.buildswarm.client.SwarmUi.*;
 public final class BuildScreen extends SwarmScreen implements ClientLibrary.Host {
     private final ClientLibrary library;
     private ResourceLocation reveal;
-    private Button rename,export,remove,capture;
+    private Button rename,export,remove,capture,configure;
     private final ItemStack drone=BuildSwarm.DRONE.get().getDefaultInstance();
     private EditBox search;
     private ResourceLocation focusedId;
@@ -30,6 +30,7 @@ public final class BuildScreen extends SwarmScreen implements ClientLibrary.Host
     private BuildStructureList structureList;
     private PreviewPane pane;
     private Button networkToggle,confirm,edit;
+    private int toolbarX,toolbarEnd;
     private int openTicks,x,y,w,h,previewX,previewW,footer;
 
     public BuildScreen() { this(new ClientLibrary()); }
@@ -48,23 +49,22 @@ public final class BuildScreen extends SwarmScreen implements ClientLibrary.Host
         var previousList=structureList;
         var previousPane=pane;
         var previousId=focusedId;
-        structureList=new BuildStructureList(left,bodyY+44,leftWidth,footer-bodyY-51);
+        structureList=new BuildStructureList(left,bodyY+22,leftWidth,footer-bodyY-29);
         structureList.restore(previousList);
         pane=new PreviewPane(font,previewX,bodyY+22,previewW,footer-bodyY-29);
         displayed=null;
         String previousSearch=search==null||reveal!=null?"":search.getValue();
         search=addRenderableWidget(input(font,left,bodyY,leftWidth,18,Component.translatable("buildswarm.search")));
         search.setValue(previousSearch);
-        int half=(leftWidth-4)/2;
-        capture=addRenderableWidget(button(left,bodyY+22,half,18,ClientLibrary.tr("capture"),false,b->library.capture()));
-        capture.setTooltip(Tooltip.create(ClientLibrary.tr("capture_hint")));
-        var pasteCode=addRenderableWidget(button(left+half+4,bodyY+22,leftWidth-half-4,18,ClientLibrary.tr("import"),false,b->minecraft.setScreen(new BlueprintImportScreen(this))));
-        pasteCode.setTooltip(Tooltip.create(ClientLibrary.tr("import_hint")));
+        initToolbar();
         int actionW=net.minecraft.util.Mth.clamp((previewW-72)/3,36,58),end=previewX+previewW;
         rename=addRenderableWidget(button(end-actionW*3-6,bodyY,actionW,18,ClientLibrary.tr("rename"),false,b->manage("rename")));
         export=addRenderableWidget(button(end-actionW*2-3,bodyY,actionW,18,ClientLibrary.tr("export"),false,b->library.export(focusedId)));
         export.setTooltip(Tooltip.create(ClientLibrary.tr("export_hint")));
         remove=addRenderableWidget(button(end-actionW,bodyY,actionW,18,ClientLibrary.tr("remove"),false,b->manage("remove")));
+        int configWidth=Math.min(previewW/2,96);
+        configure=addRenderableWidget(button(end-configWidth,bodyY,configWidth,18,Component.translatable("buildswarm.variant.configure"),
+            false,b->minecraft.setScreen(new MachineConfigScreen(this,focused()))));
         boolean hasAe=ModList.get().isLoaded("ae2");
         addRenderableWidget(button(left,footer,hasAe?leftWidth-26:leftWidth,20,Component.translatable("buildswarm.tasks"),
             false,b->minecraft.setScreen(new TaskScreen(this))));
@@ -93,6 +93,7 @@ public final class BuildScreen extends SwarmScreen implements ClientLibrary.Host
             var entry=focused();
             if(ClientState.developer&&entry!=null) minecraft.setScreen(new StructureEditor(this,entry));
         }));
+        QuickWheel.menu(library);
         library.list();
         if(reveal!=null) {
             focusedId=reveal;
@@ -103,6 +104,25 @@ public final class BuildScreen extends SwarmScreen implements ClientLibrary.Host
         updateSelection();
         if(java.util.Objects.equals(previousId,focusedId)) pane.restoreView(previousPane);
         Network.request(Network.message("sync"));
+    }
+
+    private void initToolbar() {
+        Component save=ClientLibrary.tr("capture"),code=ClientLibrary.tr("code_action");
+        Component files=QuickWheel.tr("files"),wheel=QuickWheel.tr("title");
+        int total=0;
+        for(var label:List.of(save,code,files,wheel)) total+=TerminalAction.width(font.width(label));
+        toolbarEnd=x+w-64;
+        boolean labelled=toolbarEnd-total-6>=x+font.width(title)+38;
+        toolbarX=toolbarEnd-(labelled?total:4*22)-6;
+        capture=addRenderableWidget(new TerminalAction(toolbarX,y+3,TerminalAction.Icon.SAVE,save,
+            ClientLibrary.tr("capture_hint"),labelled,b->library.capture()));
+        capture.active=GunData.hasBlueprint(minecraft.player.getMainHandItem());
+        var paste=addRenderableWidget(new TerminalAction(capture.getX()+capture.getWidth()+2,y+3,TerminalAction.Icon.CODE,code,
+            ClientLibrary.tr("import_hint"),labelled,b->minecraft.setScreen(new BlueprintImportScreen(this))));
+        var external=addRenderableWidget(new TerminalAction(paste.getX()+paste.getWidth()+2,y+3,TerminalAction.Icon.FILES,files,
+            QuickWheel.tr("files_hint"),labelled,b->minecraft.setScreen(new ExternalBlueprintScreen(this))));
+        addRenderableWidget(new TerminalAction(external.getX()+external.getWidth()+2,y+3,TerminalAction.Icon.WHEEL,wheel,
+            QuickWheel.tr("menu_hint"),labelled,b->minecraft.setScreen(new QuickEditor(this))));
     }
 
     private void manage(String operation) {
@@ -129,6 +149,7 @@ public final class BuildScreen extends SwarmScreen implements ClientLibrary.Host
         }
         boolean personal=entry!=null&&library.entries.containsKey(entry.id());
         rename.visible=export.visible=remove.visible=personal;
+        configure.visible=entry!=null&&!personal&&MachinePresets.isMek(entry.id());
         edit.visible=ClientState.developer&&entry!=null&&!personal;
         confirm.active=entry!=null&&entry.buildable();
     }
@@ -154,24 +175,25 @@ public final class BuildScreen extends SwarmScreen implements ClientLibrary.Host
     void renderMenu(GuiGraphics g,int mx,int my,float partial) {
         updateSelection();
         g.fill(0,0,width,height,0x5A070D13);
-        window(g,font,x,y,w,h,title);
+        window(g,font,x,y,w,h,Component.literal(font.plainSubstrByWidth(title.getString(),toolbarX-x-33)));
+        g.fill(toolbarEnd+3,y+6,toolbarEnd+4,y+18,LINE);
         int end=x+w-8;
         Component count=Component.literal(String.valueOf(GunData.drones(minecraft.player.getMainHandItem())));
         right(g,font,count,end,y+8,CYAN);
         int droneX=end-font.width(count)-19;
         g.renderItem(drone,droneX,y+4);
         var dev=Component.translatable("key.buildswarm.developer");
-        if(ClientState.developer&&droneX-font.width(dev)>x+font.width(title)+48)
-            right(g,font,dev,droneX-10,y+8,AMBER);
+        if(ClientState.developer&&toolbarX-font.width(dev)>x+font.width(title)+48)
+            right(g,font,dev,toolbarX-9,y+8,AMBER);
         g.fill(x+8,footer-5,end,footer-4,LINE);
         g.fill(previewX-7,y+31,previewX-6,footer-8,LINE);
         structureList.render(g,font,displayed,mx,my);
         if(displayed!=null) {
             String name=library.title(displayed).getString();
             var blocks=Component.translatable("buildswarm.block_count",displayed.cells().size());
-            int available=rename.visible?rename.getX()-previewX-4:previewW-font.width(blocks)-10;
-            if(!rename.visible) right(g,font,blocks,end,y+36,CYAN);
-            if(!rename.visible&&available>font.width(name)+font.width(dimensions)+14) {
+            int available=rename.visible?rename.getX()-previewX-4:configure.visible?configure.getX()-previewX-4:previewW-font.width(blocks)-10;
+            if(!rename.visible&&!configure.visible) right(g,font,blocks,end,y+36,CYAN);
+            if(!rename.visible&&!configure.visible&&available>font.width(name)+font.width(dimensions)+14) {
                 right(g,font,dimensions,previewX+available,y+36,MUTED);
                 available-=font.width(dimensions)+10;
             }
@@ -197,9 +219,14 @@ public final class BuildScreen extends SwarmScreen implements ClientLibrary.Host
         }
         for(var widget:renderables) widget.render(g,mx,my,partial);
         library.renderNotice(g,previewX,y+78,previewW);
+        QuickWheel.notice(g,previewX,y+56,previewW);
     }
 
     @Override public boolean mouseClicked(double mx,double my,int button) {
+        if(button==1) {
+            var row=structureList.entryAt(mx,my);
+            if(row!=null) { QuickWheel.add(row); return true; }
+        }
         if(button==0) {
             updateSelection();
             if(displayed!=null&&displayed.buildable()&&pane.clickMaterial(mx,my)) return true;
@@ -222,5 +249,6 @@ public final class BuildScreen extends SwarmScreen implements ClientLibrary.Host
         return structureList.scroll(mx,my,vertical)||displayed!=null&&pane.scroll(mx,my,vertical)
             ||super.mouseScrolled(mx,my,vertical);
     }
+    @Override public void removed() { QuickWheel.releaseIndex(library); super.removed(); }
     @Override public boolean isPauseScreen() { return false; }
 }

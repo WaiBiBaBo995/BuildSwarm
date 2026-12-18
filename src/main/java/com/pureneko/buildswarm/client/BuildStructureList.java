@@ -181,6 +181,13 @@ final class BuildStructureList {
         }
     }
 
+    Definition entryAt(double mouseX,double mouseY) {
+        if(!contains(mouseX,mouseY)||maxScroll()>0&&mouseX>=scrollbarX()-3) return null;
+        double local=mouseY-y+(int)scroll;
+        for(var row:rows) if(local>=row.top()&&local<row.top()+row.height()) return row.structure();
+        return null;
+    }
+
     boolean click(double mouseX,double mouseY,java.util.function.Consumer<Definition> select) {
         if(!contains(mouseX,mouseY)) return false;
         if(mouseX>=scrollbarX()&&maxScroll()>0) {

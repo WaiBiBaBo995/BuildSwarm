@@ -260,8 +260,9 @@ public final class SwarmGameTests {
         var first=new StructureRecord(owner,BuildSwarm.id("first"),List.of(placed,upper));
         first.placed=1;
         var second=new StructureRecord(owner,BuildSwarm.id("second"),List.of(lower));
-        h.assertTrue(BuildService.upcoming(List.of(first,second),1).equals(List.of(lower)),"Nearest construction tick previews the next unplaced cell");
-        h.assertTrue(BuildService.upcoming(List.of(first,second),3).equals(List.of(lower,upper)),"Large window preserves cross-structure placement order");
+        h.assertTrue(BuildService.upcoming(List.of(first,second),3,true).equals(List.of(upper,lower)),"Sectional preview completes each part in order");
+        h.assertTrue(BuildService.upcoming(List.of(first,second),1,false).equals(List.of(lower)),"Nearest construction tick previews the next unplaced cell");
+        h.assertTrue(BuildService.upcoming(List.of(first,second),3,false).equals(List.of(lower,upper)),"Large window preserves cross-structure placement order");
         h.succeed();
     }
     @GameTest(template="empty")

@@ -4,6 +4,7 @@ import com.pureneko.buildswarm.util.UserMessageException;
 import com.pureneko.buildswarm.*;
 import com.pureneko.buildswarm.data.*;
 import com.pureneko.buildswarm.compat.Assemblies;
+import com.pureneko.buildswarm.compat.MachinePresets;
 import com.pureneko.buildswarm.item.GunData;
 import com.pureneko.buildswarm.util.Rules;
 import java.util.*;
@@ -17,12 +18,25 @@ import net.minecraft.world.phys.AABB;
 
 public final class BuildService {
     public static void start(ServerPlayer p,List<Definition> parts,BlockPos origin,int turns,int dx,int dz,int count) {
+        start(p,parts,origin,turns,dx,dz,count,1,false);
+    }
+    static void start(ServerPlayer p,List<Definition> parts,BlockPos origin,int turns,int dx,int dz,int count,int requestedGap,boolean personal) {
+        int gap=Placement.hasMek(parts)?net.minecraft.util.Mth.clamp(requestedGap,1,16):0;
         var level=p.serverLevel(); var data=SwarmSavedData.get(level); var gun=GunData.id(p.getMainHandItem());
         if(data.jobs.stream().anyMatch(j->j.gun.equals(gun))) throw new UserMessageException("error.ray_busy");
         if(count<1 || count>Config.MAX_BATCH.get() || (count>1 && Math.abs(dx)+Math.abs(dz)!=1)) throw new UserMessageException("error.batch");
         if(p.distanceToSqr(origin.getX()+0.5,origin.getY()+0.5,origin.getZ()+0.5)>64*64) throw new UserMessageException("error.anchor_range");
         int blocks=parts.stream().mapToInt(d->d.cells().size()).sum(); var size=Placement.size(parts,turns);
-        if(blocks>Config.MAX_BLOCKS.get() || Math.max(size.getX(),Math.max(size.getY(),size.getZ()))>Config.MAX_AXIS.get()) throw new UserMessageException("error.structure_size");
+        boolean external=personal&&parts.stream().allMatch(d->d.id().equals(BlueprintService.ORDINARY)&&d.category().equals("external"));
+        boolean sectional=external&&Placement.sectional(parts);
+        if(sectional) {
+            if((long)blocks*count>500_000) throw new UserMessageException("error.structure_size");
+            for(var part:parts) {
+                var span=Voxels.size(part.cells());
+                if(part.cells().size()>Config.MAX_BLOCKS.get()||Math.max(span.getX(),Math.max(span.getY(),span.getZ()))>Config.MAX_AXIS.get())
+                    throw new UserMessageException("error.structure_size");
+            }
+        } else if(blocks>Config.MAX_BLOCKS.get() || Math.max(size.getX(),Math.max(size.getY(),size.getZ()))>Config.MAX_AXIS.get()) throw new UserMessageException("error.structure_size");
         var offset=Placement.anchor(parts);
         List<StructureRecord> records=new ArrayList<>();
         List<List<Material>> costs=new ArrayList<>();
@@ -30,15 +44,27 @@ public final class BuildService {
         var occupied=count==1 && parts.size()==1 ? null : new BlockMask();
         for(int i=0;i<count;i++) for(var def:parts) {
             if(!def.buildable()) throw new UserMessageException("missing_recipe");
-            var start=origin.offset(dx*size.getX()*i,0,dz*size.getZ()*i);
+            var start=origin.offset(dx*(size.getX()+gap)*i,0,dz*(size.getZ()+gap)*i);
             var cells=Placement.transform(def,offset,start,turns);
-            if(!def.allowSpecial()&&cells.stream().anyMatch(c->c.nbt()!=null)) {
+            if(!def.allowSpecial()&&!external&&cells.stream().anyMatch(c->c.nbt()!=null)) {
                 cells=cells.stream().map(c->c.nbt()==null?c:new Cell(c.pos(),c.state(),WorldSafety.sanitize(c.nbt(),false))).toList();
             }
             var rotation=Placement.rotation(turns);
             var machines=Assembly.transform(def.assemblies(),start.subtract(offset.rotate(rotation)),rotation);
             var record=new StructureRecord(p.getUUID(),def.id(),cells,machines);
-            record.plans(level);
+            if(external&&!def.glue().isEmpty()) {
+                var shift=start.subtract(offset.rotate(rotation));
+                record.glue=def.glue().stream().map(b->b.at(shift,rotation)).toList();
+                for(var box:record.glue) for(var pos:BlockPos.betweenClosed(box.min(),box.max())) {
+                    if(!level.hasChunkAt(pos)||!level.getWorldBorder().isWithinBounds(pos)||!level.mayInteract(p,pos)
+                            ||!record.footprint.contains(pos)&&!level.isEmptyBlock(pos))
+                        throw new UserMessageException("error.invalid_position",pos.toShortString());
+                }
+            }
+            for(var plan:record.plans(level)) {
+                if(MachinePresets.isMek(plan.assembly().type())&&!MachinePresets.clearInterior(level,plan))
+                    throw new UserMessageException("error.occupied",plan.assembly().origin().toShortString());
+            }
             var entities=level.getEntitiesOfClass(LivingEntity.class,record.bounds,e->e.isAlive()&&!e.isSpectator());
             for(var cell:cells) {
                 var pos=cell.pos();
@@ -52,16 +78,18 @@ public final class BuildService {
             records.add(record); costs.add(def.materials());
         }
         int total=Math.multiplyExact(blocks,count);
-        int drones=Rules.drones(total,Config.FREE_BLOCKS.get(),Config.BLOCKS_PER_DRONE.get());
+        int drones=Rules.drones(sectional?Placement.droneWork(parts,total):total,Config.FREE_BLOCKS.get(),Config.BLOCKS_PER_DRONE.get());
         boolean creative=p.isCreative();
-        var job=new BuildJob(); job.owner=p.getUUID(); job.gun=gun; job.launchTicks=drones>0?24:0;
+        var job=new BuildJob(); job.sectional=sectional; job.owner=p.getUUID(); job.gun=gun; job.launchTicks=drones>0?24:0;
         if(creative) job.virtualDrones=drones;
         else job.drones=drones;
         if(!creative&&GunData.drones(p.getMainHandItem())<drones) throw new InventoryTransaction.MissingMaterials(net.minecraft.network.chat.Component.translatable("buildswarm.missing_drones", drones-GunData.drones(p.getMainHandItem())));
+        var wear=ImportedGlue.payment(p,records);
         var payment=creative?null:InventoryTransaction.plan(p,costs,ServerActions.meMaterials(p));
         job.materials=MaterialFlow.create(p.level().registryAccess(),costs,payment,total,speed(job),job.launchTicks);
         // No world or inventory mutations occur before the entire request passes validation.
         if(payment!=null) InventoryTransaction.commit(p,payment);
+        wear.run();
         if(job.drones>0) GunData.drones(p.getMainHandItem(),GunData.drones(p.getMainHandItem())-job.drones);
         for(int i=0;i<records.size();i++) { var r=records.get(i); if(payment!=null) r.paid.addAll(payment.parts().get(i)); data.add(r); job.parts.add(r.id); }
         data.jobs.add(job); data.changed(); ServerActions.notice(p,"notice.build_started");
@@ -117,7 +145,10 @@ public final class BuildService {
             }
             for(int n=0;n<allowance;n++) {
                 StructureRecord next=null;
-                for(var r:records) if(r.placed<r.cells.size()&&(next==null||r.cells.get(r.placed).pos().getY()<next.cells.get(next.placed).pos().getY())) next=r;
+                for(var r:records) if(r.placed<r.cells.size()&&(next==null||r.cells.get(r.placed).pos().getY()<next.cells.get(next.placed).pos().getY())) {
+                    next=r;
+                    if(job.sectional) break;
+                }
                 if(next==null) break;
                 var cell=next.cells.get(next.placed);
                 if(!level.getBlockState(cell.pos()).canBeReplaced()||!WorldSafety.placeAllowed(player,level,cell)) { job.paused=true; break; }
@@ -147,6 +178,12 @@ public final class BuildService {
                         continue;
                     }
                 }
+                if(!ImportedGlue.place(level,records)) {
+                    if(!wasPaused) ServerActions.notice(player,"machine.paused");
+                    job.paused=true;
+                    job.retryTicks=19;
+                    continue;
+                }
                 if(!notifyNeighbors(level,job,records)) continue;
                 if(job.drones>0) job.returnTicks=24;
                 else { finish(level,data,job,records); iterator.remove(); }
@@ -161,14 +198,16 @@ public final class BuildService {
     record Cursor(StructureRecord record,int index,int order) {
         Cell cell() { return record.cells.get(index); }
     }
-    static List<Cell> upcoming(List<StructureRecord> records,int limit) {
+    static List<Cell> upcoming(List<StructureRecord> records,int limit,boolean sectional) {
         List<Cell> result=new ArrayList<>();
-        preview(records,limit,result);
+        preview(records,limit,result,sectional);
         return result;
     }
     // Both the preview and arriving materials must use the same layer and part ordering as tick().
-    static Cursor preview(List<StructureRecord> records,int limit,List<Cell> result) {
-        var queue=new PriorityQueue<Cursor>(Comparator.comparingInt((Cursor c)->c.cell().pos().getY()).thenComparingInt(Cursor::order));
+    static Cursor preview(List<StructureRecord> records,int limit,List<Cell> result,boolean sectional) {
+        var order=Comparator.comparingInt(Cursor::order);
+        if(!sectional) order=Comparator.comparingInt((Cursor c)->c.cell().pos().getY()).thenComparing(order);
+        var queue=new PriorityQueue<Cursor>(order);
         for(int i=0;i<records.size();i++) {
             var record=records.get(i);
             if(record.placed<record.cells.size()) queue.add(new Cursor(record,record.placed,i));
@@ -212,13 +251,14 @@ public final class BuildService {
 
     private static boolean assembleOne(ServerLevel level,ServerPlayer player,
                                        Assemblies.Plan plan) {
+        boolean mek=MachinePresets.isMek(plan.assembly().type());
         var deferred=plan.adapter().deferred();
         var previous=new ArrayList<Cell>(plan.cells().size());
         for(var cell:plan.cells()) {
             var pos=cell.pos();
             if(!level.hasChunkAt(pos)||!WorldSafety.placeAllowed(player,level,cell)) return false;
             var state=level.getBlockState(pos);
-            if(deferred ? !state.canBeReplaced() : state!=cell.state()) return false;
+            if(mek ? !state.is(cell.state().getBlock()) : deferred ? !state.canBeReplaced() : state!=cell.state()) return false;
             if(WorldSafety.hasContents(level,pos)) return false;
             if(!level.getEntitiesOfClass(LivingEntity.class,new AABB(pos),e->e.isAlive()&&!e.isSpectator()).isEmpty())
                 return false;
@@ -226,9 +266,11 @@ public final class BuildService {
         }
         boolean success;
         try {
+            if(mek) return MachinePresets.prepare(level,plan)&&plan.formed(level);
             success=plan.adapter().form(player,plan.assembly(),plan.cells())&&plan.formed(level);
         } catch(RuntimeException ex) {
             BuildSwarm.LOG.warn("Failed to assemble {}",plan.assembly(),ex);
+            if(mek) return false;
             success=false;
         }
         if(!success) {

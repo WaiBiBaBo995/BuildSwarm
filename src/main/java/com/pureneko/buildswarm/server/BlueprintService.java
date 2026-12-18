@@ -1,5 +1,7 @@
 package com.pureneko.buildswarm.server;
 
+import com.pureneko.buildswarm.compat.MachinePresets;
+
 import com.pureneko.buildswarm.compat.Assemblies;
 import com.pureneko.buildswarm.util.UserMessageException;
 import com.pureneko.buildswarm.*;
@@ -70,7 +72,7 @@ public final class BlueprintService {
                     part=machine(plans.get(0));
                 }
             } else {
-                var current=StructureCatalog.ALL.get(part.id());
+                var current=MachinePresets.resolve(part.id());
                 boolean hidden=StructureCatalog.hidden(part.id());
                 if(current==null || (!hidden&&!current.buildable())) throw new UserMessageException("error.blueprint_source", part.id().toString());
                 if(!hidden && (!current.assemblies().isEmpty() || !part.assemblies().isEmpty())
@@ -132,7 +134,7 @@ public final class BlueprintService {
                 List<Cell> cells=new ArrayList<>(); for(var c:record.cells) { var be=record.isFormedCell(level,c.pos())?null:level.getBlockEntity(c.pos()); cells.add(new Cell(c.pos().subtract(min),dry(c.state()),be==null?null:WorldSafety.sanitize(be.saveWithFullMetadata(),false))); }
                 List<Material> materials;
                 if(record.source.equals(ORDINARY)) materials=ordinaryMaterials(cells);
-                else { var def=StructureCatalog.ALL.get(record.source); if(def==null || !def.buildable()) throw new UserMessageException("error.blueprint_recipe", record.source.toString()); materials=def.materials(); }
+                else { var def=MachinePresets.resolve(record.source); if(def==null || !def.buildable()) throw new UserMessageException("error.blueprint_recipe", record.source.toString()); materials=def.materials(); }
                 parts.add(new Definition(record.source,"blueprint",cells,materials,true,false,
                     Assembly.transform(record.assemblies,offset,Rotation.NONE)).save(level.registryAccess())); total+=cells.size();
             } else {

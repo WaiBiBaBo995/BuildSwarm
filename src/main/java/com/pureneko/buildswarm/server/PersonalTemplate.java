@@ -1,5 +1,7 @@
 package com.pureneko.buildswarm.server;
 
+import com.pureneko.buildswarm.compat.MachinePresets;
+
 import com.google.common.hash.Hashing;
 import com.pureneko.buildswarm.Config;
 import com.pureneko.buildswarm.compat.Assemblies;
@@ -12,7 +14,6 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.*;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.*;
@@ -57,6 +58,8 @@ public final class PersonalTemplate {
     }
 
     public static List<Definition> resolve(ServerPlayer player,CompoundTag template) {
+        if(template.size()==1&&template.contains("External",Tag.TAG_COMPOUND))
+            return ExternalPlan.resolve(player,template.getCompound("External"));
         var entries=template.getList("Parts",Tag.TAG_COMPOUND);
         if(template.size()!=1||entries.isEmpty()) throw invalid();
         checkBatch(entries.size(),1);
@@ -161,7 +164,7 @@ public final class PersonalTemplate {
 
     // The common material counter checks for missing halves. Also reject mutually
     // inconsistent door states and half-chests before constructing without updates.
-    private static void validatePairs(List<Cell> cells) {
+    static void validatePairs(List<Cell> cells) {
         var linked=new HashMap<BlockPos,BlockState>();
         for(var cell:cells) {
             var state=cell.state();
@@ -183,7 +186,7 @@ public final class PersonalTemplate {
 
     // Vanilla's NBT reader tolerates unknown properties, defaulting them silently.
     // Parse each value strictly so a missing mod or changed state cannot alter the bill.
-    private static BlockState readState(ServerPlayer player,CompoundTag tag) {
+    static BlockState readState(ServerPlayer player,CompoundTag tag) {
         String name=tag.getString("Name");
         var id=ResourceLocation.tryParse(name);
         if(id==null||name.length()>256||!id.toString().equals(name)) throw invalid();
@@ -195,13 +198,7 @@ public final class PersonalTemplate {
             state=withProperty(state,property,props.getString(property.getName()));
         }
         if(!tag.equals(NbtUtils.writeBlockState(state))) throw invalid();
-        if(Assemblies.owner(state)!=null||restricted(state)||!state.getFluidState().isEmpty()||state.getOptionalValue(BlockStateProperties.WATERLOGGED).orElse(false)
-            ||block.asItem()==Items.AIR&&!(block instanceof FlowerPotBlock)
-            ||block instanceof AbstractCauldronBlock&&block!=Blocks.CAULDRON
-            ||block instanceof CandleCakeBlock||state.getOptionalValue(BlockStateProperties.CAN_SUMMON).orElse(false)
-            ||state.getOptionalValue(BlockStateProperties.RESPAWN_ANCHOR_CHARGES).orElse(0)>0
-            ||state.getOptionalValue(BlockStateProperties.LEVEL_HONEY).orElse(0)>0
-            ||block==Blocks.COMPOSTER&&state.getValue(ComposterBlock.LEVEL)>0)
+        if(Assemblies.owner(state)!=null||!com.pureneko.buildswarm.external.ImportableBlock.ordinary(state))
             throw unsupported(id);
         return state;
     }
@@ -250,7 +247,7 @@ public final class PersonalTemplate {
     }
 
     private static Definition source(ResourceLocation id) {
-        var source=StructureCatalog.ALL.get(id);
+        var source=MachinePresets.resolve(id);
         if(source==null||!source.buildable()||StructureCatalog.hidden(id)||id.equals(BlueprintService.ORDINARY))
             throw new UserMessageException("personal.source",id.toString());
         return source;

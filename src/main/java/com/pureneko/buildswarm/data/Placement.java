@@ -1,5 +1,6 @@
 package com.pureneko.buildswarm.data;
 
+import com.pureneko.buildswarm.compat.MachinePresets;
 import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -10,8 +11,21 @@ public final class Placement {
     public static BlockPos minimum(BlockPos a, BlockPos b) {
         return new BlockPos(Math.min(a.getX(),b.getX()),Math.min(a.getY(),b.getY()),Math.min(a.getZ(),b.getZ()));
     }
-    private static BlockPos maximum(BlockPos a, BlockPos b) {
+    public static BlockPos maximum(BlockPos a, BlockPos b) {
         return new BlockPos(Math.max(a.getX(),b.getX()),Math.max(a.getY(),b.getY()),Math.max(a.getZ(),b.getZ()));
+    }
+    public static boolean hasMek(List<Definition> parts) {
+        for(var part:parts) {
+            if(MachinePresets.isMek(part.id())) return true;
+            for(var assembly:part.assemblies()) if(MachinePresets.isMek(assembly.type())) return true;
+        }
+        return false;
+    }
+    public static boolean sectional(List<Definition> parts) {
+        return parts.size()>1&&parts.stream().allMatch(d->"external".equals(d.category())&&d.id().equals(com.pureneko.buildswarm.BuildSwarm.id("copied_blocks")));
+    }
+    public static int droneWork(List<Definition> parts,int total) {
+        return sectional(parts)?parts.stream().mapToInt(d->d.cells().size()).max().orElse(total):total;
     }
     public static Rotation rotation(int turns) { return Rotation.values()[Math.floorMod(turns,4)]; }
 
