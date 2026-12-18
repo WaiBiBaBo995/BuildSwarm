@@ -109,9 +109,12 @@ public final class SwarmGameTests {
             ServerActions.handle(player,copy);
             h.assertTrue(session.lastExpensive==before&&BlueprintService.read(player).get(0).cells().get(0).state().is(Blocks.STONE),
                 "Opening the overwrite dialog neither writes nor starts a cooldown");
+            h.assertTrue(pos.equals(session.cornerA)&&pos.equals(session.cornerB),"Keep both corners until the save succeeds");
             ServerActions.handle(player,confirmed);
             h.assertTrue(session.lastExpensive==level.getGameTime()&&BlueprintService.read(player).get(0).cells().get(0).state().is(Blocks.GLASS),
                 "An immediate confirmation overwrites the existing blueprint");
+            h.assertTrue(session.cornerA==null&&session.cornerB==null,"Saving ends the selection");
+            session.cornerA=session.cornerB=pos;
             WorldSafety.place(level,new Cell(pos,Blocks.STONE.defaultBlockState(),null));
             ServerActions.handle(player,confirmed);
             h.assertTrue(BlueprintService.read(player).get(0).cells().get(0).state().is(Blocks.GLASS),

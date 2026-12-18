@@ -18,11 +18,15 @@ public final class ClientState {
         if(mode==next) return;
         var previous=mode;
         mode=next;
+        if(previous==Mode.COPY||next==Mode.COPY) cornerA=cornerB=null;
         if(previous==Mode.DEMOLISH||next==Mode.DEMOLISH) {
             clearHover();
             leftHeld=selectionStroke=false;
             RaySwitch.change(next==Mode.DEMOLISH,previous!=Mode.COPY&&next!=Mode.COPY);
         }
+    }
+    static void finishCopy() {
+        if(mode==Mode.COPY) switchMode(Mode.BUILD);
     }
     public static final Map<ResourceLocation,Definition> catalog=new LinkedHashMap<>();
     public static final List<StructureCategory> categories=new ArrayList<>();
@@ -112,7 +116,11 @@ public final class ClientState {
             case "ae_status" -> { aeEnabled=tag.getBoolean("enabled"); aeConnected=tag.getBoolean("connected"); }
             case "material_flight" -> HologramRenderer.materials(tag,mc.level);
             case "swarm_sound" -> ClientSound.receive(tag);
-            case "corners" -> { if(tag.contains("a")) cornerA=BlockPos.of(tag.getLong("a")); if(tag.contains("b")) cornerB=BlockPos.of(tag.getLong("b")); }
+            case "corners" -> {
+                if(mode!=Mode.COPY) return;
+                if(tag.contains("a")) cornerA=BlockPos.of(tag.getLong("a"));
+                if(tag.contains("b")) cornerB=BlockPos.of(tag.getLong("b"));
+            }
             case "selection" -> { selection.clear(); for(var e:tag.getList("Ids",Tag.TAG_INT_ARRAY)) selection.add(NbtUtils.loadUUID(e)); }
             case "progress" -> {
                 progress=tag.getInt("value"); total=tag.getInt("total"); demolitionCount=tag.getInt("count");
@@ -142,6 +150,7 @@ public final class ClientState {
             }
             case "confirm_overwrite" -> mc.setScreen(new ConfirmScreen(yes->{ mc.setScreen(null); if(yes) { var out=Network.message("copy"); out.putBoolean("overwrite",true); Network.request(out); } },net.minecraft.network.chat.Component.translatable("buildswarm.overwrite"),net.minecraft.network.chat.Component.translatable("buildswarm.overwrite_detail")));
             case "blueprint" -> {
+                if(tag.getBoolean("captured")) finishCopy();
                 var parts=new ArrayList<Definition>();
                 for(var e:tag.getList("Parts",Tag.TAG_COMPOUND)) parts.add(Definition.load((CompoundTag)e,mc.level.registryAccess()));
                 if(tag.getBoolean("paste")) projectBlueprint(null,List.copyOf(parts));

@@ -131,7 +131,7 @@ public final class ServerActions {
                 case "paste" -> {
                     var preview=BlueprintService.resolve(p);
                     boolean confirmed=t.getBoolean("confirm")&&preview.equals(s.preview);
-                    sendBlueprint(p,s,preview,confirmed&&!preview.parts().isEmpty());
+                    sendBlueprint(p,s,preview,confirmed&&!preview.parts().isEmpty()?BlueprintAction.PASTE:BlueprintAction.PREVIEW);
                 }
                 case "build" -> {
                     expensive(s,now); List<Definition> parts;
@@ -146,7 +146,7 @@ public final class ServerActions {
                     } else if(s.projectedBlueprint!=null) {
                         var preview=BlueprintService.resolve(p);
                         if(!preview.equals(s.projectedBlueprint)||preview.parts().isEmpty()) {
-                            sendBlueprint(p,s,preview,false);
+                            sendBlueprint(p,s,preview,BlueprintAction.PREVIEW);
                             buildResult(p,t,false);
                             notice(p,"editor.preview_changed");
                             return;
@@ -185,7 +185,9 @@ public final class ServerActions {
                     if(GunData.hasBlueprint(p.getMainHandItem())&&!t.getBoolean("overwrite")) { Network.send(p,Network.message("confirm_overwrite")); return; }
                     expensive(s,now);
                     var blueprint=BlueprintService.capture(p,s.cornerA,s.cornerB); GunData.blueprint(p.getMainHandItem(),blueprint); p.containerMenu.broadcastChanges();
-                    sendBlueprint(p,s,BlueprintService.resolve(p),false); notice(p,"notice.blueprint_saved");
+                    sendBlueprint(p,s,BlueprintService.resolve(p),BlueprintAction.CAPTURE);
+                    s.cornerA=s.cornerB=null;
+                    notice(p,"notice.blueprint_saved");
                 }
                 case "undo" -> { expensive(s,now); BuildService.undo(p); }
                 case "demo_select" -> {
@@ -440,7 +442,9 @@ public final class ServerActions {
         }
         Network.send(p,Network.message("catalog_done")); syncWorld(p,session);
     }
-    private static void sendBlueprint(ServerPlayer p,Session session,BlueprintService.Preview preview,boolean paste) {
+    private enum BlueprintAction { PREVIEW, CAPTURE, PASTE }
+    private static void sendBlueprint(ServerPlayer p,Session session,BlueprintService.Preview preview,BlueprintAction action) {
+        boolean paste=action==BlueprintAction.PASTE;
         session.preview=preview;
         if(paste) {
             session.library.clearProjection();
@@ -454,6 +458,7 @@ public final class ServerActions {
         var skipped=new CompoundTag();
         preview.skipped().forEach(skipped::putInt);
         out.put("skipped",skipped); out.put("Parts",list); out.putBoolean("paste",paste);
+        if(action==BlueprintAction.CAPTURE) out.putBoolean("captured",true);
         Network.send(p,out);
     }
 
