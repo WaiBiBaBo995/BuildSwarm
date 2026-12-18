@@ -1,6 +1,7 @@
 package com.pureneko.buildswarm.client;
 
 import com.pureneko.buildswarm.util.TagIO;
+import com.mojang.blaze3d.platform.InputConstants;
 import com.pureneko.buildswarm.*;
 import com.pureneko.buildswarm.client.ControlHints.Hint;
 import com.pureneko.buildswarm.item.GunData;
@@ -22,6 +23,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RenderTooltipEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
+import net.neoforged.neoforge.client.settings.KeyModifier;
 import org.lwjgl.glfw.GLFW;
 
 import static com.pureneko.buildswarm.client.SwarmUi.*;
@@ -49,6 +51,21 @@ public final class ClientGui {
     private static void binding(List<Hint> hints,KeyMapping binding,String action) {
         if(!binding.isUnbound()) hints.add(new Hint(binding.getTranslatedKeyMessage().getString().replace(" + ","+"),label(action)));
     }
+    private static int cancelButton() {
+        var binding=ClientBootstrap.CANCEL;
+        return binding.getKeyModifier()==KeyModifier.NONE&&binding.getKey().getType()==InputConstants.Type.MOUSE
+            ? binding.getKey().getValue() : -1;
+    }
+    private static void cancelHint(List<Hint> hints,int button) {
+        String mouse=switch(button) {
+            case GLFW.GLFW_MOUSE_BUTTON_LEFT -> "left";
+            case GLFW.GLFW_MOUSE_BUTTON_RIGHT -> "right";
+            case GLFW.GLFW_MOUSE_BUTTON_MIDDLE -> "middle";
+            default -> null;
+        };
+        if(mouse!=null) hints.add(new Hint(label(mouse),label("cancel")));
+        else binding(hints,ClientBootstrap.CANCEL,"cancel");
+    }
     private static String keys(KeyMapping... mappings) {
         var result=new java.util.StringJoiner(" ");
         for(var mapping:mappings) if(!mapping.isUnbound()) {
@@ -69,13 +86,15 @@ public final class ClientGui {
     private static List<Hint> controls(boolean projecting,boolean expanded) {
         var hints=new ArrayList<Hint>();
         String left=label("left"),right=label("right");
+        int cancel=cancelButton();
+        boolean cancelLeft=cancel==GLFW.GLFW_MOUSE_BUTTON_LEFT;
         switch(ClientState.mode) {
             case BUILD -> {
                 if(projecting) {
                     boolean starting=ClientState.batch&&ClientState.batchStart==null;
-                    hints.add(new Hint(left,label(starting?"start":"build")));
-                    if(expanded&&!starting) hints.add(new Hint("Alt+"+left,label("repeat")));
-                    hints.add(new Hint(right,label("cancel")));
+                    if(!cancelLeft) hints.add(new Hint(left,label(starting?"start":"build")));
+                    if(cancelLeft||(expanded&&!starting)) hints.add(new Hint("Alt+"+left,label(starting?"start":"repeat")));
+                    cancelHint(hints,cancel);
                     boolean locked=ClientState.locked!=null;
                     if(!locked||expanded) hints.add(new Hint(label("wheel"),label("rotate")));
                     if(!expanded&&!locked) break;
@@ -91,20 +110,21 @@ public final class ClientGui {
                 } else {
                     hints.add(new Hint(expanded?"Shift+"+right:right,label("menu")));
                 }
-                if(expanded) hints.add(new Hint(label("middle"),label("pick")));
+                if(expanded&&(!projecting||cancel!=GLFW.GLFW_MOUSE_BUTTON_MIDDLE)) hints.add(new Hint(label("middle"),label("pick")));
                 if(expanded) hints.add(new Hint("Alt+"+label("wheel"),label("quick")));
             }
             case DEMOLISH -> {
                 int count=ClientState.selection.size();
-                hints.add(new Hint(left,count==0?label("hold"):label("group",count)));
-                if(expanded) hints.add(new Hint(Component.translatable("key.keyboard.left.control").getString()+"+"+left,label("select")));
-                hints.add(new Hint(right,label("build")));
+                if(!cancelLeft) hints.add(new Hint(left,count==0?label("hold"):label("group",count)));
+                if(expanded||cancelLeft) hints.add(new Hint(Component.translatable("key.keyboard.left.control").getString()+"+"+left,label("select")));
+                cancelHint(hints,cancel);
                 if(expanded) hints.add(new Hint("Shift+"+right,label("menu")));
             }
             case COPY -> {
                 hints.add(new Hint("Shift+"+left,label("corner_a")));
                 hints.add(new Hint("Shift+"+right,label("corner_b")));
                 binding(hints,ClientBootstrap.COPY,"save");
+                cancelHint(hints,cancel);
             }
         }
         if(expanded) {
@@ -116,7 +136,6 @@ public final class ClientGui {
             binding(hints,ClientBootstrap.DEMOLISH,"demo");
             binding(hints,ClientBootstrap.MODE,"mode");
         }
-        if(expanded&&(ClientState.mode!=ClientState.Mode.BUILD||projecting)) hints.add(new Hint("Esc",label("exit")));
         return hints;
     }
 
