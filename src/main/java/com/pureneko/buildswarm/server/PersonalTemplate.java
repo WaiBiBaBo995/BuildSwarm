@@ -12,7 +12,6 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.*;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.*;
@@ -57,6 +56,8 @@ public final class PersonalTemplate {
     }
 
     public static List<Definition> resolve(ServerPlayer player,CompoundTag template) {
+        if(template.size()==1&&template.get("External") instanceof CompoundTag external)
+            return ExternalPlan.resolve(player,external);
         var entries=template.getListOrEmpty("Parts");
         if(template.size()!=1||entries.isEmpty()) throw invalid();
         checkBatch(entries.size(),1);
@@ -162,7 +163,7 @@ public final class PersonalTemplate {
 
     // The common material counter checks for missing halves. Also reject mutually
     // inconsistent door states and half-chests before constructing without updates.
-    private static void validatePairs(List<Cell> cells) {
+    static void validatePairs(List<Cell> cells) {
         var linked=new HashMap<BlockPos,BlockState>();
         for(var cell:cells) {
             var state=cell.state();
@@ -184,7 +185,7 @@ public final class PersonalTemplate {
 
     // Vanilla's NBT reader tolerates unknown properties, defaulting them silently.
     // Parse each value strictly so a missing mod or changed state cannot alter the bill.
-    private static BlockState readState(ServerPlayer player,CompoundTag tag) {
+    static BlockState readState(ServerPlayer player,CompoundTag tag) {
         String name=tag.getStringOr("Name", "");
         var id=Identifier.tryParse(name);
         if(id==null||name.length()>256||!id.toString().equals(name)) throw invalid();
@@ -196,13 +197,7 @@ public final class PersonalTemplate {
             state=withProperty(state,property,props.getStringOr(property.getName(), ""));
         }
         if(!tag.equals(NbtUtils.writeBlockState(state))) throw invalid();
-        if(Assemblies.owner(state)!=null||restricted(state)||!state.getFluidState().isEmpty()||state.getOptionalValue(BlockStateProperties.WATERLOGGED).orElse(false)
-            ||block.asItem()==Items.AIR&&!(block instanceof FlowerPotBlock)
-            ||block instanceof AbstractCauldronBlock&&block!=Blocks.CAULDRON
-            ||block instanceof CandleCakeBlock||state.getOptionalValue(BlockStateProperties.CAN_SUMMON).orElse(false)
-            ||state.getOptionalValue(BlockStateProperties.RESPAWN_ANCHOR_CHARGES).orElse(0)>0
-            ||state.getOptionalValue(BlockStateProperties.LEVEL_HONEY).orElse(0)>0
-            ||block==Blocks.COMPOSTER&&state.getValue(ComposterBlock.LEVEL)>0)
+        if(!com.pureneko.buildswarm.external.ImportableBlock.ordinary(state))
             throw unsupported(id);
         return state;
     }

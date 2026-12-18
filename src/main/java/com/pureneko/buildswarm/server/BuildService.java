@@ -17,12 +17,24 @@ import net.minecraft.world.phys.AABB;
 
 public final class BuildService {
     public static void start(ServerPlayer p,List<Definition> parts,BlockPos origin,int turns,int dx,int dz,int count) {
+        start(p,parts,origin,turns,dx,dz,count,false);
+    }
+    static void start(ServerPlayer p,List<Definition> parts,BlockPos origin,int turns,int dx,int dz,int count,boolean personal) {
         var level=p.level(); var data=SwarmSavedData.get(level); var gun=GunData.id(p.getMainHandItem());
         if(data.jobs.stream().anyMatch(j->j.gun.equals(gun))) throw new UserMessageException("error.ray_busy");
         if(count<1 || count>Config.MAX_BATCH.get() || (count>1 && Math.abs(dx)+Math.abs(dz)!=1)) throw new UserMessageException("error.batch");
         if(p.distanceToSqr(origin.getX()+0.5,origin.getY()+0.5,origin.getZ()+0.5)>64*64) throw new UserMessageException("error.anchor_range");
         int blocks=parts.stream().mapToInt(d->d.cells().size()).sum(); var size=Placement.size(parts,turns);
-        if(blocks>Config.MAX_BLOCKS.get() || Math.max(size.getX(),Math.max(size.getY(),size.getZ()))>Config.MAX_AXIS.get()) throw new UserMessageException("error.structure_size");
+        boolean external=personal&&parts.stream().allMatch(d->d.id().equals(BlueprintService.ORDINARY)&&d.category().equals("external"));
+        boolean sectional=external&&Placement.sectional(parts);
+        if(sectional) {
+            if((long)blocks*count>com.pureneko.buildswarm.external.ExternalBlueprint.MAX_BLOCKS) throw new UserMessageException("error.structure_size");
+            for(var part:parts) {
+                var span=Voxels.size(part.cells());
+                if(part.cells().size()>Config.MAX_BLOCKS.get()||Math.max(span.getX(),Math.max(span.getY(),span.getZ()))>Config.MAX_AXIS.get())
+                    throw new UserMessageException("error.structure_size");
+            }
+        } else if(blocks>Config.MAX_BLOCKS.get() || Math.max(size.getX(),Math.max(size.getY(),size.getZ()))>Config.MAX_AXIS.get()) throw new UserMessageException("error.structure_size");
         var offset=Placement.anchor(parts);
         List<StructureRecord> records=new ArrayList<>();
         List<List<Material>> costs=new ArrayList<>();
@@ -32,7 +44,7 @@ public final class BuildService {
             if(!def.buildable()) throw new UserMessageException("missing_recipe");
             var start=origin.offset(dx*size.getX()*i,0,dz*size.getZ()*i);
             var cells=Placement.transform(def,offset,start,turns);
-            if(!def.allowSpecial()&&cells.stream().anyMatch(c->c.nbt()!=null)) {
+            if(!def.allowSpecial()&&!external&&cells.stream().anyMatch(c->c.nbt()!=null)) {
                 cells=cells.stream().map(c->c.nbt()==null?c:new Cell(c.pos(),c.state(),WorldSafety.sanitize(c.nbt(),false))).toList();
             }
             var rotation=Placement.rotation(turns);
@@ -52,9 +64,9 @@ public final class BuildService {
             records.add(record); costs.add(def.materials());
         }
         int total=Math.multiplyExact(blocks,count);
-        int drones=Rules.drones(total,Config.FREE_BLOCKS.get(),Config.BLOCKS_PER_DRONE.get());
+        int drones=Rules.drones(sectional?Placement.droneWork(parts,total):total,Config.FREE_BLOCKS.get(),Config.BLOCKS_PER_DRONE.get());
         boolean creative=p.isCreative();
-        var job=new BuildJob(); job.owner=p.getUUID(); job.gun=gun; job.launchTicks=drones>0?24:0;
+        var job=new BuildJob(); job.sectional=sectional; job.owner=p.getUUID(); job.gun=gun; job.launchTicks=drones>0?24:0;
         if(creative) job.virtualDrones=drones;
         else job.drones=drones;
         if(!creative&&GunData.drones(p.getMainHandItem())<drones) throw new InventoryTransaction.MissingMaterials(net.minecraft.network.chat.Component.translatable("buildswarm.missing_drones", drones-GunData.drones(p.getMainHandItem())));
@@ -117,7 +129,10 @@ public final class BuildService {
             }
             for(int n=0;n<allowance;n++) {
                 StructureRecord next=null;
-                for(var r:records) if(r.placed<r.cells.size()&&(next==null||r.cells.get(r.placed).pos().getY()<next.cells.get(next.placed).pos().getY())) next=r;
+                for(var r:records) if(r.placed<r.cells.size()&&(next==null||r.cells.get(r.placed).pos().getY()<next.cells.get(next.placed).pos().getY())) {
+                    next=r;
+                    if(job.sectional) break;
+                }
                 if(next==null) break;
                 var cell=next.cells.get(next.placed);
                 if(!level.getBlockState(cell.pos()).canBeReplaced()||!WorldSafety.placeAllowed(player,level,cell)) { job.paused=true; break; }
@@ -161,14 +176,16 @@ public final class BuildService {
     record Cursor(StructureRecord record,int index,int order) {
         Cell cell() { return record.cells.get(index); }
     }
-    static List<Cell> upcoming(List<StructureRecord> records,int limit) {
+    static List<Cell> upcoming(List<StructureRecord> records,int limit,boolean sectional) {
         List<Cell> result=new ArrayList<>();
-        preview(records,limit,result);
+        preview(records,limit,result,sectional);
         return result;
     }
     // Both the preview and arriving materials must use the same layer and part ordering as tick().
-    static Cursor preview(List<StructureRecord> records,int limit,List<Cell> result) {
-        var queue=new PriorityQueue<Cursor>(Comparator.comparingInt((Cursor c)->c.cell().pos().getY()).thenComparingInt(Cursor::order));
+    static Cursor preview(List<StructureRecord> records,int limit,List<Cell> result,boolean sectional) {
+        var order=Comparator.comparingInt(Cursor::order);
+        if(!sectional) order=Comparator.comparingInt((Cursor c)->c.cell().pos().getY()).thenComparing(order);
+        var queue=new PriorityQueue<Cursor>(order);
         for(int i=0;i<records.size();i++) {
             var record=records.get(i);
             if(record.placed<record.cells.size()) queue.add(new Cursor(record,record.placed,i));

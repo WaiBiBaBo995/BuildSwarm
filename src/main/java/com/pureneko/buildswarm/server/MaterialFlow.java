@@ -85,7 +85,7 @@ final class MaterialFlow {
         if(time>window(duration)||time%gap!=0) return;
         int ticks=(int)Math.min(FLIGHT,duration-time);
         int lookAhead=Math.clamp((ticks-job.launchTicks-1)*speed/20,0,599);
-        var destination=BuildService.preview(records,lookAhead+1,null);
+        var destination=BuildService.preview(records,lookAhead+1,null,job.sectional);
         if(destination==null) return;
         long sequence=time/gap;
         var icon=sample(destination.order(),sequence);

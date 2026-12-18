@@ -14,6 +14,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.block.*;
+import net.minecraft.world.level.block.entity.BannerBlockEntity;
+import net.minecraft.world.level.block.entity.SignBlockEntity;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
 
@@ -42,6 +44,82 @@ public final class PersonalTemplateGameTests {
         try { action.run(); }
         catch(UserMessageException expected) { return; }
         h.fail(message);
+    }
+
+    public static void externalSectionsKeepPairsAndSanitizeSignText(GameTestHelper h) {
+        var p=player(h);
+        try {
+            var tag=new CompoundTag();
+            var data=new CompoundTag();
+            tag.put("External",data);
+            var palette=new ListTag();
+            var left=Blocks.CHEST.defaultBlockState().setValue(ChestBlock.TYPE,net.minecraft.world.level.block.state.properties.ChestType.LEFT);
+            var right=left.setValue(ChestBlock.TYPE,net.minecraft.world.level.block.state.properties.ChestType.RIGHT);
+            var dir=ChestBlock.getConnectedDirection(left);
+            int border=Config.MAX_AXIS.get();
+            var a=new BlockPos(dir.getStepX()>0?border-1:border,0,0);
+            var b=a.relative(dir);
+            for(var state:List.of(Blocks.STONE.defaultBlockState(),left,right,Blocks.OAK_SIGN.defaultBlockState()))
+                palette.add(NbtUtils.writeBlockState(state));
+            data.put("palette",palette);
+            data.putIntArray("blocks",new int[]{0,0,0,0, a.getX(),0,a.getZ(),1, b.getX(),0,b.getZ(),2, 0,1,0,3});
+            var messages=new ListTag();
+            messages.add(StringTag.valueOf("Hello"));
+            var sign=new CompoundTag();
+            sign.putIntArray("pos",new int[]{0,1,0});
+            sign.put("front",messages);
+            sign.putString("Command","never");
+            var decor=new ListTag(); decor.add(sign);
+            data.put("decor",decor);
+            var parts=PersonalTemplate.resolve(p,tag);
+            h.assertTrue(parts.size()==2&&Placement.sectional(parts),"Two sections expected");
+            h.assertTrue(parts.stream().anyMatch(d->d.cells().stream().filter(c->c.state().is(Blocks.CHEST)).count()==2),"No split pair");
+            var shown=parts.stream().flatMap(d->d.cells().stream()).filter(c->c.nbt()!=null).findFirst().orElseThrow().nbt();
+            h.assertTrue(shown.toString().contains("Hello")&&!shown.toString().contains("never"),"Only plain text survives");
+            var restored=Definition.load(parts.getFirst().save(p.registryAccess()),p.registryAccess());
+            h.assertTrue(restored.equals(parts.getFirst()),"Preview cells survive transport");
+            palette.set(0,NbtUtils.writeBlockState(Blocks.COMMAND_BLOCK.defaultBlockState()));
+            reject(h,()->PersonalTemplate.resolve(p,tag),"Command blocks cannot be imported");
+        } finally { p.discard(); }
+        h.succeed();
+    }
+
+    public static void externalDecorLoadsIntoVanillaEntities(GameTestHelper h) {
+        var p=player(h);
+        var level=h.getLevel();
+        var base=h.absolutePos(new BlockPos(2,1,2));
+        try {
+            var template=TagParser.parseCompoundFully("""
+                {External:{
+                    blocks:[I; 0,0,0,0, 1,0,0,0, 0,1,0,1, 1,1,0,2],
+                    decor:[
+                        {pos:[I;0,1,0],front:["Hello"],frontColor:"red",frontGlow:1b,back:["Back"],Command:"forbidden"},
+                        {pos:[I;1,1,0],patterns:[{pattern:"minecraft:cross",color:"blue"}],Items:[{id:"bad"}]}
+                    ]
+                }}
+                """);
+            var palette=new ListTag();
+            for(var block:List.of(Blocks.STONE,Blocks.OAK_SIGN,Blocks.WHITE_BANNER))
+                palette.add(NbtUtils.writeBlockState(block.defaultBlockState()));
+            template.getCompoundOrEmpty("External").put("palette",palette);
+            var parts=PersonalTemplate.resolve(p,template);
+            h.assertTrue(parts.size()==1&&parts.getFirst().materials().size()==3,"Reprice all imported blocks");
+            for(var cell:parts.getFirst().cells())
+                WorldSafety.place(level,new Cell(base.offset(cell.pos()),cell.state(),cell.nbt()));
+            var sign=(SignBlockEntity)level.getBlockEntity(base.above());
+            h.assertTrue(sign.getFrontText().getMessage(0,false).getString().equals("Hello")
+                &&sign.getFrontText().getColor()==DyeColor.RED&&sign.getFrontText().hasGlowingText()
+                &&sign.getBackText().getMessage(0,false).getString().equals("Back"),"Keep sign faces, color and glow");
+            var banner=(BannerBlockEntity)level.getBlockEntity(base.above().east());
+            var layers=banner.getPatterns().layers();
+            h.assertTrue(layers.size()==1&&layers.getFirst().color()==DyeColor.BLUE,"Keep a validated banner pattern");
+        } catch(com.mojang.brigadier.exceptions.CommandSyntaxException ex) {
+            throw new IllegalStateException(ex);
+        } finally {
+            for(var pos:BlockPos.betweenClosed(base,base.above().east())) level.setBlock(pos,Blocks.AIR.defaultBlockState(),18);
+            p.discard();
+        }
+        h.succeed();
     }
 
     public static void mixedPersonalTemplateKeepsBoundariesAndReprices(GameTestHelper h) {

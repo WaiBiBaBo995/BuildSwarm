@@ -111,6 +111,8 @@ final class BlueprintLibrary extends SavedData {
     private Entry store(UUID id,String desired,CompoundTag template,int blocks,CompoundTag icon) {
         String name=availableName(desired,id);
         var bytes=new BlueprintShare(name,template).encode();
+        // A large external source can project directly but must remain decodable as a personal entry.
+        if(template.contains("External")) BlueprintShare.decode(bytes);
         long total=bytes.length;
         for(var entry:entries.values()) if(!entry.id().equals(id)) total+=entry.data().length;
         if(total>16*1024*1024) throw new UserMessageException("personal.full");

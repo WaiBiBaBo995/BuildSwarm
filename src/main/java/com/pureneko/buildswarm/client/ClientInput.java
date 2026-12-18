@@ -72,6 +72,7 @@ public final class ClientInput {
             if(ClientState.leftHeld) { ClientState.leftHeld=false; Network.request(Network.message("demo_stop")); }
             return;
         }
+        if(!mc.player.isSpectator()) QuickWheel.prepare();
         if(ClientState.tick%100==0&&ClientState.catalog.isEmpty()) Network.request(Network.message("sync"));
         while(consume(ClientBootstrap.LOCK)) if(ClientState.mode==ClientState.Mode.BUILD) ClientState.locked=ClientState.locked==null?ClientState.origin:null;
         while(consume(ClientBootstrap.MODE)) if(ClientState.mode==ClientState.Mode.BUILD) mc.setScreen(new ModeScreen());
@@ -213,7 +214,13 @@ public final class ClientInput {
     }
     @SubscribeEvent public static void scroll(InputEvent.MouseScrollingEvent e) {
         if(e.getScrollDeltaY()==0) return;
-        if(holding()&&Minecraft.getInstance().screen==null&&ClientState.mode==ClientState.Mode.BUILD&&!ClientState.parts().isEmpty()) {
+        var mc=Minecraft.getInstance();
+        if(!holding()||mc.screen!=null||ClientState.mode!=ClientState.Mode.BUILD) return;
+        if(mc.hasAltDown()&&!mc.player.isSpectator()) {
+            operated();
+            e.setCanceled(true);
+            if(ClientState.pendingBuild==0) mc.setScreen(new QuickWheel());
+        } else if(!ClientState.parts().isEmpty()) {
             operated();
             ClientState.rotation=Math.floorMod(ClientState.rotation+(e.getScrollDeltaY()>0?-1:1),4);
             updateProjection();

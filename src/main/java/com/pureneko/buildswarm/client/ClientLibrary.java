@@ -65,6 +65,22 @@ final class ClientLibrary {
         message=null;
     }
 
+    java.util.List<CompoundTag> external(String name,CompoundTag source) {
+        var token=UUID.randomUUID();
+        var template=new CompoundTag();
+        template.put("External",source);
+        var packets=new BlueprintShare(name,template).externalFragments(token);
+        pending.put("external",token);
+        return packets;
+    }
+
+    void projectDraft(UUID token,List<Definition> parts) {
+        var packet=request("projectDraft",null);
+        TagIO.putUUID(packet,"token",token);
+        Network.request(packet);
+        ClientState.projectBlueprint(token,parts);
+    }
+
     void importCode(String text) {
         var id=UUID.randomUUID();
         var fragments=BlueprintShare.fragments(text,id);
@@ -75,6 +91,7 @@ final class ClientLibrary {
 
     // Ignore replies from a dismissed dialog, even if the player reopened it.
     void cancelImport() { pending.remove("import"); }
+    void cancelExternal() { pending.remove("external"); }
 
     void export(Identifier key) { Network.request(request("export",key)); }
     void commit(String action,Identifier key,UUID token,String name) {
@@ -105,6 +122,7 @@ final class ClientLibrary {
         }
         return preview==null?row:preview;
     }
+    boolean viewFailed() { return viewFailure!=null; }
     Component viewStatus() { return viewFailure==null?tr("loading"):viewFailure; }
 
     private void notice(Component text,boolean failed) {
@@ -167,6 +185,10 @@ final class ClientLibrary {
                 dialog.retry(reason);
                 return;
             }
+            if(action.equals("external")&&screen instanceof ExternalImport dialog) {
+                dialog.failed(reason);
+                return;
+            }
             if(action.equals("view")) viewFailure=reason;
             if(screen instanceof LibraryEditScreen editor) editor.retry();
             notice(reason,true);
@@ -182,10 +204,12 @@ final class ClientLibrary {
                     parts.stream().flatMap(d->d.assemblies().stream()).toList());
                 priceRevision=t.getLongOr("revision",0L);
             }
-            case "capture","import" -> {
+            case "capture","import","external" -> {
                 message=null;
-                var parent=screen instanceof BlueprintImportScreen dialog?dialog.parent:screen;
-                mc.setScreen(new LibraryEditScreen(parent,this,"save",null,TagIO.getUUID(t,"token"),t.getStringOr("name",""),readParts(t)));
+                var parent=screen instanceof BlueprintImportScreen dialog?dialog.parent:screen instanceof ExternalImport ext?ext.parent:screen;
+                var previewScreen=new LibraryEditScreen(parent,this,"save",null,TagIO.getUUID(t,"token"),t.getStringOr("name",""),readParts(t));
+                previewScreen.projectionOnly=t.getBooleanOr("projectionOnly",false);
+                mc.setScreen(previewScreen);
             }
             case "export" -> {
                 // Only a response to this screen's explicit export click may write the clipboard.

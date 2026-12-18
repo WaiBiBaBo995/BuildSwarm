@@ -25,6 +25,23 @@ class BlueprintShareTest {
         assertThrows(UserMessageException.class,()->upload.accept(parts.getLast(),1));
     }
 
+    @Test void projectionUploadDoesNotRaiseTheShareLimit() {
+        byte[] noise=new byte[1_100_000];
+        new Random(4528).nextBytes(noise);
+        var tag=new CompoundTag();
+        tag.putByteArray("payload",noise);
+        var source=new BlueprintShare("Test",tag);
+        assertThrows(UserMessageException.class,source::encode);
+        var parts=source.externalFragments(UUID.randomUUID());
+        assertThrows(UserMessageException.class,()->new BlueprintShare.Upload().accept(parts.getFirst(),0));
+        var external=new BlueprintShare.Upload(BlueprintShare.EXTERNAL_LIMIT);
+        for(int i=0;i<parts.size()-1;i++) {
+            assertEquals("external",parts.get(i).getStringOr("action",""));
+            assertTrue(external.accept(parts.get(i),i/6).isEmpty());
+        }
+        assertEquals(source,external.accept(parts.getLast(),parts.size()/6).orElseThrow());
+    }
+
     @Test void incompleteMixedAndExpiredTransfersFail() {
         var encoded=BlueprintShare.text(largeCode().encode());
         var parts=BlueprintShare.fragments(encoded,UUID.randomUUID());

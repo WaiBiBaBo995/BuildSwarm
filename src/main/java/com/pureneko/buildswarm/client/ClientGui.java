@@ -92,6 +92,7 @@ public final class ClientGui {
                     hints.add(new Hint(expanded?"Shift+"+right:right,label("menu")));
                 }
                 if(expanded) hints.add(new Hint(label("middle"),label("pick")));
+                if(expanded) hints.add(new Hint("Alt+"+label("wheel"),label("quick")));
             }
             case DEMOLISH -> {
                 int count=ClientState.selection.size();
@@ -160,7 +161,7 @@ public final class ClientGui {
         if(ClientState.mode==ClientState.Mode.BUILD&&!parts.isEmpty()) {
             int count=ClientInput.batchLayout()[2],blocks=0;
             for(var part:parts) blocks+=part.cells().size()*count;
-            int drones=com.pureneko.buildswarm.util.Rules.drones(blocks,Config.FREE_BLOCKS.get(),Config.BLOCKS_PER_DRONE.get());
+            int drones=com.pureneko.buildswarm.util.Rules.drones(com.pureneko.buildswarm.data.Placement.droneWork(parts,blocks),Config.FREE_BLOCKS.get(),Config.BLOCKS_PER_DRONE.get());
             String locked=ClientState.locked==null?"":"  "+label("locked");
             detail=Component.translatable(mc.player.isCreative()?"buildswarm.preview_creative":"buildswarm.preview_status",count,blocks,drones,locked).getString();
         } else if(ClientState.developer) detail=Component.translatable("key.buildswarm.developer").getString();

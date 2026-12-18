@@ -26,7 +26,7 @@ public final class Network {
     }
     public static void register(RegisterPayloadHandlersEvent event) {
         // Both peers must distinguish a review from a projection and support structure picking.
-        var r = event.registrar("10");
+        var r = event.registrar("11");
         r.playToServer(Request.TYPE,Request.CODEC,(packet,ctx) -> ctx.enqueueWork(() -> {
             if(ctx.player() instanceof ServerPlayer player) ServerActions.handle(player,packet.tag());
         }));

@@ -51,7 +51,10 @@ public final class ClientState {
     public static void receive(CompoundTag tag) {
         var mc=Minecraft.getInstance(); if(mc.level==null) { if(queued.size()<2048) queued.add(tag); return; }
         switch(tag.getStringOr("op","")) {
+            case "quick_slots" -> QuickWheel.receive(tag);
             case "library" -> {
+                if(tag.getStringOr("action","").equals("projectDraft")&&tag.contains("error")&&TagIO.hasUUID(tag,"token")
+                    &&TagIO.getUUID(tag,"token").equals(personalProjection)) clearProjection();
                 if(tag.getStringOr("action","").equals("project")&&tag.contains("error")&&TagIO.hasUUID(tag,"id")
                     &&TagIO.getUUID(tag,"id").equals(personalProjection)) clearProjection();
                 if(mc.screen instanceof ClientLibrary.Host host) host.library().receive(tag,mc.screen);
@@ -180,7 +183,7 @@ public final class ClientState {
     static void clearHover() { aimedPos=hoverPos=null; hoverId=null; }
     public static void reset() {
         personalProjection=null;
-        RaySwitch.reset();
+        RaySwitch.reset(); QuickWheel.reset();
         developer=false; serverRevision=0; editorData.clear();
         clearHover();
         mode=Mode.BUILD; catalog.clear(); categories.clear(); catalogRevision++; selection.clear(); structures.clear(); jobs.clear(); upcoming.clear(); queued.clear(); blueprint=List.of(); selected=null; HologramRenderer.reset();

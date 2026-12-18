@@ -97,6 +97,7 @@ public final class ServerActions {
                     if(ModList.get().isLoaded("ae2")) Ae2Integration.transfer(p,t);
                 }
                 case "sync" -> { if(now-s.lastSync>=20) { s.lastSync=now; syncCatalog(p); } }
+                case "quick_slots" -> QuickSlots.handle(p,t);
                 case "library" -> s.library.handle(p,s,t,now);
                 case "pick_structure" -> {
                     if(s.lastPick==now||s.rayDemolition) return;
@@ -147,7 +148,7 @@ public final class ServerActions {
                         }
                         parts=List.of(def);
                     }
-                    BuildService.start(p,parts,pos(t,"origin"),Math.floorMod(t.getIntOr("rotation", 0),4),t.getIntOr("dx", 0),t.getIntOr("dz", 0),t.getIntOr("count", 0));
+                    BuildService.start(p,parts,pos(t,"origin"),Math.floorMod(t.getIntOr("rotation", 0),4),t.getIntOr("dx", 0),t.getIntOr("dz", 0),t.getIntOr("count", 0),s.library.projecting());
                     if(!t.getBooleanOr("continueProjection", false)) {
                         s.selected=null;
                         s.selectedPreview=null;
@@ -481,7 +482,7 @@ public final class ServerActions {
             if(j.owner.equals(p.getUUID())||(bounds!=null&&bounds.distanceToSqr(p.position())<=range*range)) {
                 if(bounds!=null&&bounds.getZsize()>bounds.getXsize()) row.putBoolean("AlongZ",true);
                 if(!j.paused&&j.returnTicks==0&&placed<total) {
-                    var upcoming=BuildService.upcoming(records,Math.min(600,Math.max(1,(BuildService.speed(j)+1)/2)));
+                    var upcoming=BuildService.upcoming(records,Math.min(600,Math.max(1,(BuildService.speed(j)+1)/2)),j.sectional);
                     row.put("Upcoming",Voxels.write(upcoming.stream().map(c->new Cell(c.pos(),c.state(),null)).toList()));
                 }
                 jobs.add(row);
