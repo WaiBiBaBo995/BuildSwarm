@@ -23,6 +23,8 @@ public interface AssemblyAdapter {
     default boolean deferred() { return false; }
     default boolean charge(BlockState state) { return true; }
     default boolean hasContents(ServerLevel level,BlockPos pos) { return false; }
+    /** Whether a confirmed demolition can remove this machine without losing inaccessible items. */
+    default boolean canDismantle(ServerLevel level,Assembly assembly) { return true; }
     /** Return true if the adapter handled all contents, including inaccessible processing slots. */
     default boolean collectDrops(ServerLevel level,Assembly assembly,List<Cell> layout,
                                  java.util.function.Consumer<net.minecraft.world.item.ItemStack> drop) { return false; }

@@ -1,5 +1,6 @@
 package com.pureneko.buildswarm.client;
 
+import com.pureneko.buildswarm.compat.IEDummyAdapter;
 import com.pureneko.buildswarm.data.*;
 import java.util.*;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -34,7 +35,7 @@ final class Projection {
         for(var definition:source) {
             if(definition.cells().isEmpty()) continue;
             var local=turns==0?definition.cells():definition.cells().stream()
-                .map(c->new Cell(c.pos().rotate(rotation),c.state().rotate(rotation),null)).toList();
+                .map(c->new Cell(c.pos().rotate(rotation),IEDummyAdapter.rotate(c.state(),rotation),null)).toList();
             shapes.add(new Part(local,Assembly.transform(definition.assemblies(),BlockPos.ZERO,rotation)));
         }
         parts=List.copyOf(shapes);

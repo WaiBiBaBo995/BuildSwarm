@@ -2,6 +2,8 @@ package com.pureneko.buildswarm.data;
 
 import com.pureneko.buildswarm.BuildSwarm;
 import com.pureneko.buildswarm.compat.MachinePresets;
+import com.pureneko.buildswarm.server.DummyBlueprints;
+import com.pureneko.buildswarm.server.PersonalTemplate;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
 import java.util.*;
@@ -21,11 +23,19 @@ public final class StructureCatalog extends SimplePreparableReloadListener<Struc
     public static volatile Map<ResourceLocation, StructureRecipe> recipesByStructure = Map.of();
     public static volatile Set<ResourceLocation> templateIds = Set.of();
     public static volatile long revision;
-    record Template(List<Cell> cells, List<Assembly> assemblies) {}
+    private static volatile Map<ResourceLocation, byte[]> legacyShapes = Map.of();
+    record Template(List<Cell> cells, List<Assembly> assemblies, byte[] legacyShape) {}
     record Resources(Map<ResourceLocation, Template> structures, List<StructureCategory> categories,
                      Map<ResourceLocation, StructureRecipe> defaults) {}
     private final HolderLookup.Provider lookup;
     private final RecipeManager recipes;
+
+    // Only a template actually upgraded from an old on-disk resource gets a second
+    // digest. A changed footprint or new explicit machine reference still invalidates a share.
+    public static boolean matchesLegacyShape(Definition source, byte[] shape) {
+        return ALL.get(source.id()) == source && shape.length == 32
+            && Arrays.equals(legacyShapes.get(source.id()), shape);
+    }
 
     public static boolean hidden(ResourceLocation id) {
         var recipe = recipesByStructure.get(id);
@@ -43,6 +53,8 @@ public final class StructureCatalog extends SimplePreparableReloadListener<Struc
 
     @Override protected Resources prepare(ResourceManager manager, ProfilerFiller profiler) {
         Map<ResourceLocation, Template> structures = new TreeMap<>();
+        var presets = MachinePresets.catalog(manager,lookup);
+        var ingredients = DummyBlueprints.ingredients(presets);
         manager.listResources(DIRECTORY, id -> id.getPath().endsWith(".nbt")).forEach((path, resource) -> {
             String name = path.getPath().substring(DIRECTORY.length() + 1, path.getPath().length() - 4);
             var id = ResourceLocation.fromNamespaceAndPath(path.getNamespace(), name);
@@ -50,18 +62,21 @@ public final class StructureCatalog extends SimplePreparableReloadListener<Struc
                 var tag = NbtIo.readCompressed(in, NbtAccounter.create(64L * 1024 * 1024));
                 var assemblies = Assembly.read(tag);
                 for (var assembly : assemblies) com.pureneko.buildswarm.compat.Assemblies.adapter(assembly.type());
+                DummyBlueprints.checkPalette(tag, lookup);
                 var cells = Voxels.read(tag, lookup);
                 if (cells.isEmpty() || cells.size() > 1_000_000) throw new IllegalArgumentException("Invalid block count");
-                structures.put(id, new Template(List.copyOf(cells), assemblies));
+                var prepared = DummyBlueprints.prepare(cells, assemblies, ingredients);
+                byte[] oldShape = prepared.inferred() ? PersonalTemplate.fingerprint(cells, assemblies) : null;
+                structures.put(id, new Template(List.copyOf(prepared.cells()), prepared.assemblies(), oldShape));
             } catch (Exception ex) {
                 BuildSwarm.LOG.error("Invalid BuildSwarm structure {}", id, ex);
             }
         });
         var defaults=new HashMap<ResourceLocation,StructureRecipe>();
         var machines=new LinkedHashMap<ResourceLocation,List<ResourceLocation>>();
-        for(var preset:MachinePresets.catalog(manager,lookup)) {
+        for(var preset:presets) {
             var id=preset.id();
-            if(structures.putIfAbsent(id,new Template(preset.cells(),preset.assemblies()))!=null) continue;
+            if(structures.putIfAbsent(id,new Template(preset.cells(),preset.assemblies(),null))!=null) continue;
             defaults.put(id,new StructureRecipe(Optional.of(id),Optional.of(preset.category()),Optional.empty(),false,true,true,false));
             machines.computeIfAbsent(BuildSwarm.id(preset.category()),ignored->new ArrayList<>()).add(id);
         }
@@ -111,6 +126,7 @@ public final class StructureCatalog extends SimplePreparableReloadListener<Struc
             }
         });
         var definitions = new TreeMap<ResourceLocation, Definition>();
+        var upgraded = new HashMap<ResourceLocation, byte[]>();
         structures.forEach((id, template) -> {
             var cells = template.cells();
             var recipe = byStructure.get(id);
@@ -125,9 +141,11 @@ public final class StructureCatalog extends SimplePreparableReloadListener<Struc
                     buildable = false;
                 }
             }
+            if (template.legacyShape() != null) upgraded.put(id, template.legacyShape());
             definitions.put(id, new Definition(id, recipe == null ? "" : recipe.category().orElse(""),
                 cells, materials, buildable, buildable && recipe.allowSpecial(), template.assemblies()));
         });
+        legacyShapes = Map.copyOf(upgraded);
         ALL = Collections.unmodifiableMap(definitions);
         CATEGORIES = resources.categories().stream()
             .map(group -> new StructureCategory(group.id(), group.order(), group.structures().stream().filter(definitions::containsKey).toList()))

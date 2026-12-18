@@ -357,5 +357,8 @@
   "buildswarm.external.skip_fragments": "Skip fragments only",
   "buildswarm.external.recrop": "Adjust crop",
   "buildswarm.external.only_fragments": "Only unpaired blocks remain. Adjust the crop to include complete doors, beds, double chests or tall plants.",
-  "buildswarm.transfer.project_only": "Too large to save"
+  "buildswarm.transfer.project_only": "Too large to save",
+  "buildswarm.external.incomplete_machine": "Machine %s is incomplete or misaligned. Adjust the selection before importing.",
+  "buildswarm.machine.secure_first": "Disconnect wires first. For a loaded machine, confirm removal with the Ray.",
+  "buildswarm.notice.demolition_device": "Items will drop. Stored energy and fluids in these devices will be lost. Release and hold again within 10 seconds to confirm."
 }

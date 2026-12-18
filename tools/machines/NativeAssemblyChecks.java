@@ -42,10 +42,10 @@ public final class NativeAssemblyChecks {
     private static final ResourceLocation OVEN=ResourceLocation.parse("immersiveengineering:multiblocks/coke_oven");
     private static final ResourceLocation BIRCH=ResourceLocation.parse("minecraft:birch_planks");
 
-    private static void check(boolean ok,String message) {
+    static void check(boolean ok,String message) {
         if(!ok) throw new AssertionError(message);
     }
-    private static void reject(Runnable task,String message) {
+    static void reject(Runnable task,String message) {
         try { task.run(); }
         catch(com.pureneko.buildswarm.util.UserMessageException expected) { return; }
         throw new AssertionError(message);
@@ -56,12 +56,12 @@ public final class NativeAssemblyChecks {
         return new Definition(BlueprintService.ORDINARY,"blueprint",cells,StructureMaterials.fromTemplate(cells),true,false,List.of(a));
     }
 
-    private static BuildJob start(ServerPlayer p,List<Definition> parts,BlockPos pos,int turns,int count) {
+    static BuildJob start(ServerPlayer p,List<Definition> parts,BlockPos pos,int turns,int count) {
         BuildService.start(p,parts,pos,turns,1,0,count);
         return SwarmSavedData.get(p.serverLevel()).jobs.stream().filter(j->j.owner.equals(p.getUUID())).findFirst().orElseThrow();
     }
 
-    private static List<StructureRecord> finish(ServerPlayer p,BuildJob job) {
+    static List<StructureRecord> finish(ServerPlayer p,BuildJob job) {
         var level=p.serverLevel();
         var data=SwarmSavedData.get(level);
         for(int tick=0;tick<1000&&data.jobs.contains(job);tick++) BuildService.tick(level);
@@ -75,7 +75,7 @@ public final class NativeAssemblyChecks {
         return records;
     }
 
-    private static List<Definition> exchange(ServerPlayer p,BlockPos min,BlockPos max) {
+    static List<Definition> exchange(ServerPlayer p,BlockPos min,BlockPos max) {
         var blueprint=BlueprintService.capture(p,min,max);
         GunData.blueprint(p.getMainHandItem(),blueprint);
         var captured=BlueprintService.read(p);
@@ -97,7 +97,7 @@ public final class NativeAssemblyChecks {
         return exchange(p,BlockPos.containing(b.minX,b.minY,b.minZ),BlockPos.containing(b.maxX-1,b.maxY-1,b.maxZ-1));
     }
 
-    private static void removed(ServerLevel level,List<StructureRecord> records) {
+    static void removed(ServerLevel level,List<StructureRecord> records) {
         var data=SwarmSavedData.get(level);
         for(var r:records) {
             for(var c:r.cells) check(level.getBlockState(c.pos()).isAir()&&data.at(c.pos())==null,"Residue at "+c.pos()+" "+r.assemblies);

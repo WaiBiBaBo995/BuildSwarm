@@ -1,7 +1,7 @@
 package com.pureneko.buildswarm.server;
 
 import com.pureneko.buildswarm.compat.MachinePresets;
-
+import com.pureneko.buildswarm.compat.IEDummyAdapter;
 import com.pureneko.buildswarm.compat.Assemblies;
 import com.pureneko.buildswarm.util.UserMessageException;
 import com.pureneko.buildswarm.*;
@@ -37,10 +37,14 @@ public final class BlueprintService {
         turns: for(int i=0;i<4;i++) {
             var rotation=Placement.rotation(i);
             var offset=min.subtract(minimum(source.cells(),rotation));
-            if(!Assembly.transform(source.assemblies(),offset,rotation).equals(assemblies)) continue;
+            var expectedRefs=Assembly.transform(source.assemblies(),offset,rotation);
+            // A rotated old capture can enumerate its machines in a different spatial order.
+            if(!expectedRefs.equals(assemblies)&&!(expectedRefs.size()==assemblies.size()
+                &&expectedRefs.stream().anyMatch(ref->IEDummyAdapter.isDummy(ref.type()))
+                &&new HashSet<>(expectedRefs).equals(new HashSet<>(assemblies)))) continue;
             for(var cell:source.cells()) {
                 var state=captured.get(cell.pos().rotate(rotation).offset(offset).asLong());
-                var expected=cell.state().rotate(rotation);
+                var expected=IEDummyAdapter.rotate(cell.state(),rotation);
                 // A captured blueprint may have dried a waterlogged template.
                 if(state!=expected&&state!=dry(expected)) continue turns;
             }
@@ -64,9 +68,22 @@ public final class BlueprintService {
         for(var id:omitted.getAllKeys()) skipped.put(id,omitted.getInt(id));
         for(var entry:entries) {
             for(var ref:Assembly.read((CompoundTag)entry)) Assemblies.adapter(ref.type());
+            DummyBlueprints.checkPalette((CompoundTag)entry,p.registryAccess());
             var part=Definition.load((CompoundTag)entry,p.registryAccess());
+            var prepared=DummyBlueprints.prepare(part.cells(),part.assemblies(),
+                ref->Assemblies.resolve(p.serverLevel(),ref).cells().stream().map(Cell::pos).toList());
+            if(prepared.inferred()) part=new Definition(part.id(),part.category(),prepared.cells(),
+                List.of(),true,false,prepared.assemblies());
             var plans=Assemblies.validate(p.serverLevel(),part.cells(),part.assemblies());
             if(part.id().equals(ORDINARY)) {
+                if(prepared.inferred()) {
+                    // Before single-item IE machines were recognized they shared the ordinary
+                    // part with unrelated blocks. Reprice both portions from their local states.
+                    if(plans.stream().anyMatch(plan->!IEDummyAdapter.isDummy(plan.assembly().type())))
+                        throw Assemblies.invalid();
+                    unpack(part,plans,parts,skipped,false);
+                    continue;
+                }
                 if(!plans.isEmpty()) {
                     if(plans.size()!=1||plans.get(0).cells().size()!=part.cells().size()) throw Assemblies.invalid();
                     part=machine(plans.get(0));
@@ -79,18 +96,7 @@ public final class BlueprintService {
                     && (part.cells().isEmpty() || matchingTurns(current,part.cells(),minimum(part.cells(),Rotation.NONE),part.assemblies())<0))
                     throw new UserMessageException("personal.shape",part.id().toString());
                 if(hidden) {
-                    List<Cell> cells=new ArrayList<>();
-                    var used=new HashSet<BlockPos>();
-                    for(var plan:plans) {
-                        parts.add(machine(plan));
-                        for(var cell:plan.cells()) used.add(cell.pos());
-                    }
-                    for(var cell:part.cells()) {
-                        if(used.contains(cell.pos())) continue;
-                        if(ordinarySupported(cell.state())) cells.add(cell);
-                        else skipped.merge(BuiltInRegistries.BLOCK.getKey(cell.state().getBlock()).toString(),1,Integer::sum);
-                    }
-                    if(!cells.isEmpty()) parts.add(new Definition(ORDINARY,"blueprint",List.copyOf(cells),ordinaryMaterials(cells),true,false));
+                    unpack(part,plans,parts,skipped,true);
                     continue;
                 }
                 part=new Definition(part.id(),part.category(),part.cells(),current.materials(),true,current.allowSpecial(),part.assemblies());
@@ -98,6 +104,28 @@ public final class BlueprintService {
             parts.add(part);
         }
         return new Preview(List.copyOf(parts),Map.copyOf(skipped));
+    }
+
+    private static void unpack(Definition source,List<Assemblies.Plan> plans,List<Definition> parts,
+                               Map<String,Integer> skipped,boolean hidden) {
+        var used=new HashSet<BlockPos>();
+        for(var plan:plans) {
+            parts.add(machine(plan));
+            for(var cell:plan.cells()) used.add(cell.pos());
+        }
+        var cells=new ArrayList<Cell>();
+        for(var cell:source.cells()) {
+            if(used.contains(cell.pos())) continue;
+            if(ordinarySupported(cell.state())) cells.add(cell);
+            else if(hidden) skipped.merge(BuiltInRegistries.BLOCK.getKey(cell.state().getBlock()).toString(),1,Integer::sum);
+            else throw new UserMessageException("error.unsupported_block");
+        }
+        if(cells.isEmpty()) return;
+        if(!hidden) PersonalTemplate.validatePairs(cells);
+        List<Material> costs;
+        try { costs=hidden?ordinaryMaterials(cells):StructureMaterials.fromTemplate(cells); }
+        catch(IllegalArgumentException ex) { throw new UserMessageException("error.unsupported_block"); }
+        parts.add(new Definition(ORDINARY,"blueprint",List.copyOf(cells),costs,true,false));
     }
 
     private static Definition machine(Assemblies.Plan plan) {

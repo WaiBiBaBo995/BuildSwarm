@@ -47,6 +47,11 @@ public final class StructureRecord {
         var index=machineAt.get(pos);
         return index!=null && com.pureneko.buildswarm.compat.MachinePresets.isMek(plans.get(index).assembly().type());
     }
+    boolean isAssemblyCell(ServerLevel level,BlockPos pos) {
+        if(assemblies.isEmpty()) return false;
+        plans(level);
+        return machineAt.containsKey(pos);
+    }
     boolean isFormedCell(ServerLevel level,BlockPos pos) {
         if(formed==0) return false;
         plans(level);

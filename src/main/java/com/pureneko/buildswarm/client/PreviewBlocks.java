@@ -2,6 +2,7 @@ package com.pureneko.buildswarm.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.pureneko.buildswarm.compat.IEDummyAdapter;
 import com.pureneko.buildswarm.data.Cell;
 import com.pureneko.buildswarm.data.Assembly;
 import com.mojang.math.Axis;
@@ -24,8 +25,9 @@ import net.neoforged.neoforge.client.model.pipeline.VertexConsumerWrapper;
 final class PreviewBlocks implements BlockAndTintGetter {
     private final Minecraft mc=Minecraft.getInstance();
     private final List<Cell> cells;
-    private final boolean inWorld;
+    private final boolean inWorld,thumbnail;
     private final Map<BlockPos,Assembly> wheels;
+    private final Map<BlockPos,Assembly> machines;
     private Map<BlockPos,BlockState> states;
     private PreviewSurface surface;
     private final CubePreview cubes=new CubePreview();
@@ -46,9 +48,15 @@ final class PreviewBlocks implements BlockAndTintGetter {
 
     PreviewBlocks(List<Cell> cells,boolean inWorld,List<Assembly> assemblies) {
         wheels=assemblies.isEmpty()?Map.of():new HashMap<>();
-        for(var assembly:assemblies) if(assembly.type().equals(Assembly.WHEEL)) wheels.put(assembly.origin(),assembly);
+        machines=assemblies.isEmpty()?Map.of():new HashMap<>();
+        for(var assembly:assemblies) {
+            if(assembly.type().equals(Assembly.WHEEL)) wheels.put(assembly.origin(),assembly);
+            else if(IEDummyAdapter.isDummy(assembly.type()))
+                for(var part:IEDummyAdapter.preview(assembly)) machines.put(part.pos(),assembly);
+        }
         this.cells=cells;
         this.inWorld=inWorld;
+        thumbnail=!inWorld&&assemblies.isEmpty();
     }
 
     void draw(Cell cell,PoseStack poses,MultiBufferSource buffers) {
@@ -58,6 +66,10 @@ final class PreviewBlocks implements BlockAndTintGetter {
             if(Assembly.WHEEL_PART.equals(BuiltInRegistries.BLOCK.getKey(cell.state().getBlock()))) return;
         }
         var state=cell.state();
+        if(state.hasBlockEntity()&&IEDummyAdapter.isDummy(BuiltInRegistries.BLOCK.getKey(state.getBlock()))) {
+            IEDummyPreview.draw(mc,cell,machines.get(cell.pos()),thumbnail,poses,buffers);
+            return;
+        }
         var renderer=mc.getBlockRenderer();
         renderer.renderSingleBlock(state,poses,buffers,LightTexture.FULL_BRIGHT,OverlayTexture.NO_OVERLAY);
         if(state.getFluidState().isEmpty()) return;

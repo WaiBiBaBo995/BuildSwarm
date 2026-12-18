@@ -1,6 +1,7 @@
 package com.pureneko.buildswarm.client;
 
 import com.pureneko.buildswarm.compat.Assemblies;
+import com.pureneko.buildswarm.compat.IEDummyAdapter;
 import com.pureneko.buildswarm.data.Assembly;
 import com.pureneko.buildswarm.external.ExternalBlueprint;
 import com.pureneko.buildswarm.external.ExternalBlueprint.Region;
@@ -10,6 +11,7 @@ import it.unimi.dsi.fastutil.ints.Int2IntLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import java.util.*;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.*;
@@ -31,6 +33,7 @@ final class ExternalSelection {
     private final Set<List<Integer>> skippedGlue=new HashSet<>();
     private final IntOpenHashSet fragments=new IntOpenHashSet();
     private BlockState[] resolved;
+    private boolean ready;
     private int remaining;
     private final int[] min,max;
     private final String name;
@@ -132,7 +135,7 @@ final class ExternalSelection {
             // A property transferred from a rejected source must not reintroduce a forbidden state.
             state=replacement.defaultBlockState();
         }
-        return state.mirror(region.mirror()).rotate(region.rotation());
+        return IEDummyAdapter.transform(state,region.mirror(),region.rotation());
     }
 
     private static <T extends Comparable<T>> BlockState property(BlockState state,Property<T> prop,String name) {
@@ -140,6 +143,7 @@ final class ExternalSelection {
     }
 
     int count() { return remaining; }
+    boolean ready() { return ready; }
     int fragments() { return fragments.size(); }
     int removedGlue() { return removedGlue+skippedGlue.size(); }
 
@@ -172,8 +176,10 @@ final class ExternalSelection {
     void review() {
         fragments.clear();
         skippedGlue.clear();
+        ready=false;
         if(replacements.size()!=missing.size()) return;
         resolved=new BlockState[entries.size()];
+        var machines=new BitSet(entries.size());
         for(int i=0;i<entries.size();i++) {
             var entry=entries.get(i);
             if(entry.resolved()!=null) resolved[i]=entry.resolved();
@@ -182,7 +188,10 @@ final class ExternalSelection {
                 if(replacement==null) throw new UserMessageException("external.unresolved");
                 if(replacement!=Blocks.AIR) resolved[i]=resolve(entry.region,entry.state,replacement);
             }
+            if(resolved[i]!=null&&IEDummyAdapter.isDummy(BuiltInRegistries.BLOCK.getKey(resolved[i].getBlock())))
+                machines.set(i);
         }
+        if(!machines.isEmpty()) checkMachines(machines);
         remaining=0;
         for(var it=cells.int2IntEntrySet().fastIterator();it.hasNext();) {
             var cell=it.next();
@@ -204,6 +213,28 @@ final class ExternalSelection {
                     if(++count>=2) break outer;
                 }
             if(count<2) skippedGlue.add(box);
+        }
+        ready=true;
+    }
+
+    // An assembly may span several regions. Consume each occupied position once so that
+    // adjacent machines cannot share a slave, and clipped machines fail before upload.
+    private void checkMachines(BitSet machines) {
+        var pending=new LinkedHashMap<BlockPos,BlockState>();
+        for(var it=cells.int2IntEntrySet().fastIterator();it.hasNext();) {
+            var cell=it.next();
+            if(!machines.get(cell.getIntValue())) continue;
+            int k=cell.getIntKey();
+            pending.put(new BlockPos(k>>>18,k>>>9&511,k&511),resolved[cell.getIntValue()]);
+        }
+        while(!pending.isEmpty()) {
+            var first=pending.entrySet().iterator().next();
+            var pos=first.getKey();
+            var state=first.getValue();
+            var ref=IEDummyAdapter.identify(pos,state,pending);
+            if(ref!=null) for(var part:IEDummyAdapter.preview(ref)) pending.remove(part.pos());
+            if(pending.containsKey(pos))
+                throw new UserMessageException("external.incomplete_machine",state.getBlock().getName());
         }
     }
 
@@ -247,7 +278,7 @@ final class ExternalSelection {
     }
 
     CompoundTag encode() {
-        if(resolved==null||replacements.size()!=missing.size()) throw new UserMessageException("external.unresolved");
+        if(!ready||replacements.size()!=missing.size()) throw new UserMessageException("external.unresolved");
         var result=new CompoundTag();
         result.putString("name",name);
         var palette=new ListTag();

@@ -3,11 +3,14 @@ package com.pureneko.buildswarm.server;
 import com.mojang.authlib.GameProfile;
 import com.pureneko.buildswarm.BuildSwarm;
 import com.pureneko.buildswarm.Config;
+import com.pureneko.buildswarm.compat.IEDummyAdapter;
 import com.pureneko.buildswarm.data.*;
 import com.pureneko.buildswarm.item.GunData;
 import com.pureneko.buildswarm.util.UserMessageException;
 import java.util.*;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.gametest.framework.*;
 import net.minecraft.nbt.*;
 import net.minecraft.server.level.ServerPlayer;
@@ -45,6 +48,63 @@ public final class PersonalTemplateGameTests {
         try { action.run(); }
         catch(UserMessageException expected) { return; }
         h.fail(message);
+    }
+
+    @GameTest(template="empty")
+    public static void oldMachineBlueprintsRequireCompleteLocalLayouts(GameTestHelper h) {
+        var id=ResourceLocation.tryParse("immersiveengineering:cloche");
+        if(!IEDummyAdapter.isDummy(id)) { h.succeed(); return; }
+        var p=player(h);
+        try {
+            var first=new Assembly(id,BlockPos.ZERO,Direction.NORTH,false,Optional.empty());
+            var second=new Assembly(id,BlockPos.ZERO.east(),Direction.EAST,false,Optional.empty());
+            var a=IEDummyAdapter.preview(first);
+            var b=IEDummyAdapter.preview(second);
+            var dirty=new CompoundTag();
+            dirty.putInt("dummy",42);
+            dirty.putString("Items","untrusted");
+            var mixed=new ArrayList<Cell>();
+            mixed.add(new Cell(BlockPos.ZERO.south(),Blocks.STONE.defaultBlockState(),null));
+            for(int i=2;i>=0;i--) for(var cells:List.of(a,b)) {
+                var c=cells.get(i);
+                mixed.add(new Cell(c.pos(),c.state(),dirty));
+            }
+            var original=store(p,ordinary(mixed));
+            var parts=BlueprintService.read(p);
+            var costs=parts.stream().flatMap(d->d.materials().stream()).toList();
+            h.assertTrue(parts.size()==3&&parts.stream().flatMap(d->d.cells().stream()).noneMatch(c->c.nbt()!=null)
+                &&costs.stream().filter(m->m.id().equals(id.toString())).mapToInt(Material::count).sum()==2
+                &&costs.stream().filter(m->m.id().equals("minecraft:stone")).mapToInt(Material::count).sum()==1,
+                "Resolve each adjacent device and the remaining blocks at local prices without copying NBT");
+            var personal=PersonalTemplate.capture(p);
+            h.assertTrue(PersonalTemplate.resolve(p,personal).size()==3&&original.equals(GunData.blueprint(p.getMainHandItem())),
+                "Migrating a mixed capture for sharing must leave the original tool untouched");
+
+            store(p,ordinary(a.subList(0,2)));
+            reject(h,()->BlueprintService.read(p),"A partial old tool record cannot be built");
+            store(p,new Definition(BlueprintService.ORDINARY,"blueprint",a,List.of(),true,false,List.of(second)));
+            reject(h,()->BlueprintService.read(p),"An explicit wrong machine reference cannot be repaired from cells");
+
+            var palette=new ListTag();
+            palette.add(NbtUtils.writeBlockState(a.get(0).state()));
+            palette.add(NbtUtils.writeBlockState(a.get(1).state()));
+            var raw=new CompoundTag();
+            raw.put("palette",palette);
+            var list=new ListTag();
+            list.add(raw);
+            var old=new CompoundTag();
+            old.put("Parts",list);
+            var external=new CompoundTag();
+            external.put("External",raw);
+            raw.putIntArray("blocks",new int[]{0,0,0,0,0,1,0,1});
+            reject(h,()->PersonalTemplate.resolve(p,old),"A single slave does not complete a cloche");
+            reject(h,()->PersonalTemplate.resolve(p,external),"External imports must also reject clipped devices");
+            raw.putIntArray("blocks",new int[]{0,0,0,0,0,1,0,1,0,2,0,1});
+            palette.set(1,NbtUtils.writeBlockState(b.get(1).state()));
+            reject(h,()->PersonalTemplate.resolve(p,old),"An incorrect slave facing is not a complete machine");
+            reject(h,()->PersonalTemplate.resolve(p,external),"External matching must check the facing");
+        } finally { p.discard(); }
+        h.succeed();
     }
 
     @GameTest(template="empty")

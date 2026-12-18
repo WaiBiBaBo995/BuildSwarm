@@ -213,6 +213,7 @@ to **1 block** when you reconnect.
 Install the corresponding optional mods on both sides. Tested with NeoForge 21.1.248, Immersive Engineering 12.4.2-194, Mekanism and Mekanism Generators 10.7.19, and Create 6.0.10.
 
 - **Immersive Engineering** machines use the ingredients in the local multiblock template. The swarm builds the ingredients and requests native formation. Neither game mode needs a hammer. Placement permissions and formation events still apply. Rotation preserves mirroring. The new machine starts with empty inventory, tanks, energy storage and processing state.
+- **Garden Cloches and 12 other Immersive Engineering devices** take one item each. Include the entire device in the selection, such as all three blocks of a cloche or all 21 blocks of a watermill. Complete older blueprints work too. Existing builds stay untouched. Disconnect wires before removal. A loaded cloche blocks undo. Confirm demolition with the Ray to drop the contents of all seven slots and discard water and energy.
 - A **Create** large water wheel reserves all nine cells and costs one wheel. It retains the axis and validated plank finish. The new location determines flow, rotation speed and connections.
 
 Select the whole machine. Preview details list skipped machines and counts. Other blocks are still copied. An empty selection of clipped machines leaves the previous blueprint intact. Previews show static models or the materials used for assembly. The server checks machine parameters, footprint and the local template on import.

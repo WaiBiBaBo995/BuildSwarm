@@ -60,7 +60,8 @@ final class ExternalPlan {
         for(var t:raw) {
             var tag=(CompoundTag)t;
             var state=NbtUtils.readBlockState(player.registryAccess().lookupOrThrow(Registries.BLOCK),tag);
-            if(!tag.equals(NbtUtils.writeBlockState(state))) throw invalid();
+            if(!tag.equals(NbtUtils.writeBlockState(state))||!state.getBlock().isEnabled(player.serverLevel().enabledFeatures()))
+                throw invalid();
             // Formed parts must be consumed by a validated adapter before any billing.
             palette.add(Assemblies.owner(state)==null?PersonalTemplate.readState(player,tag):state);
         }

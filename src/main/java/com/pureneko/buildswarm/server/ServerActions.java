@@ -1,6 +1,7 @@
 package com.pureneko.buildswarm.server;
 
 import com.pureneko.buildswarm.compat.MachinePresets;
+import com.pureneko.buildswarm.compat.IEDummyAdapter;
 
 import com.pureneko.buildswarm.util.UserMessageException;
 import com.pureneko.buildswarm.*;
@@ -295,7 +296,9 @@ public final class ServerActions {
         long now=p.serverLevel().getGameTime();
         if(contents&&(!ids.equals(s.warned)||now>s.warningUntil)) {
             s.warned=ids; s.warningUntil=now+200; s.requireRelease=true;
-            notice(p,"notice.demolition_contents"); return;
+            boolean device=ids.stream().map(data.structures::get).flatMap(r->r.assemblies.stream())
+                .anyMatch(a->IEDummyAdapter.isDummy(a.type()));
+            notice(p,device?"notice.demolition_device":"notice.demolition_contents"); return;
         }
         s.confirmedContents=contents; s.demolishing=ids; s.progress=0; s.total=Rules.secondsToTicks(seconds/ids.size()*Config.DEMOLISH_MULTIPLIER.get()); progress(p,s);
     }
@@ -366,8 +369,9 @@ public final class ServerActions {
         for(var c:r.cells) if(!p.serverLevel().hasChunkAt(c.pos())||!WorldSafety.breakAllowed(p,p.serverLevel(),c.pos())) throw new UserMessageException("error.demolition_denied");
         if(r.assemblies.stream().anyMatch(a->MachinePresets.isMek(a.type()))&&!WorldSafety.intact(p.serverLevel(),r,true))
             throw new UserMessageException("variant.empty_first");
-        if(!WorldSafety.copycatsIntact(p.serverLevel(),r)) throw new UserMessageException("error.target_invalid");
+        if(!WorldSafety.demolitionIntact(p.serverLevel(),r)) throw new UserMessageException("error.target_invalid");
         if(!WorldSafety.machinesIntact(p.serverLevel(),r)) throw new UserMessageException("machine.invalid");
+        if(!WorldSafety.canRemoveMachines(p.serverLevel(),r,false)) throw new UserMessageException("machine.secure_first");
     }
     // Vanilla removal events can target a single edge. Check the entire bill before
     // refunding, just as a selection in the demolition UI does.
@@ -379,10 +383,11 @@ public final class ServerActions {
                 validateDemolition(executor,r);
             } else {
                 for(var sample:r.chunkSamples) if(!level.hasChunkAt(sample)) return false;
-                if(!WorldSafety.copycatsIntact(level,r)) return false;
+                if(!WorldSafety.demolitionIntact(level,r)) return false;
                 if(!WorldSafety.machinesIntact(level,r)) return false;
                 if(r.assemblies.stream().anyMatch(a->MachinePresets.isMek(a.type()))&&!WorldSafety.intact(level,r,true)) return false;
             }
+            if(!WorldSafety.canRemoveMachines(level,r,true)) throw new UserMessageException("machine.secure_first");
         } catch(UserMessageException ex) {
             if(executor!=null) report(executor,ex);
             return false;

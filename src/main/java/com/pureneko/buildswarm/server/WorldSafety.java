@@ -127,15 +127,38 @@ public final class WorldSafety {
         }
         return true;
     }
+    static boolean canRemoveMachines(ServerLevel level,StructureRecord r,boolean direct) {
+        if(r.formed==0) return true;
+        var plans=r.plans(level);
+        for(int i=0;i<r.formed;i++) {
+            var plan=plans.get(i);
+            if(!plan.adapter().canDismantle(level,plan.assembly())) return false;
+            // A normal break or explosion has no second hold to confirm a loaded machine.
+            if(direct&&plan.adapter().deferred())
+                for(var cell:plan.cells()) if(hasContents(level,cell.pos())) return false;
+        }
+        return true;
+    }
+
+    // Older records may describe standalone cells where native removal would now
+    // break an entire machine. Never erase cells outside the verified footprint.
+    private static boolean untrackedMachine(ServerLevel level,StructureRecord r,Cell cell,BlockState state) {
+        if(!state.hasBlockEntity()) return false;
+        var adapter=com.pureneko.buildswarm.compat.Assemblies.owner(state);
+        return adapter!=null&&adapter.deferred()&&!r.isAssemblyCell(level,cell.pos());
+    }
+
     // A wrench can return a copycat's paid skin without breaking the host block.
     // Check it independently of inventories, which demolition may otherwise spill.
-    static boolean copycatsIntact(ServerLevel level,StructureRecord r) {
-        for(var cell:r.cells) if(ImportedDecor.copycat(cell.state())&&!ImportedDecor.skinMatches(level,cell))
-            return false;
+    static boolean demolitionIntact(ServerLevel level,StructureRecord r) {
+        for(var cell:r.cells) {
+            if(ImportedDecor.copycat(cell.state())&&!ImportedDecor.skinMatches(level,cell)) return false;
+            if(untrackedMachine(level,r,cell,level.getBlockState(cell.pos()))) return false;
+        }
         return true;
     }
     public static boolean intact(ServerLevel level,StructureRecord r,boolean checkContents) {
-        if(!machinesIntact(level,r)) return false;
+        if(!machinesIntact(level,r)||checkContents&&!canRemoveMachines(level,r,false)) return false;
         if(r.placed==r.cells.size()) {
             for(var sample:r.chunkSamples) if(!level.hasChunkAt(sample)) return false;
         }
@@ -144,7 +167,7 @@ public final class WorldSafety {
             if(r.placed!=r.cells.size() && !level.hasChunkAt(c.pos())) return false;
             if(r.deferred(level,c.pos())) continue;
             var state=level.getBlockState(c.pos());
-            if(checkContents&&hasContents(level,c.pos(),state)) return false;
+            if(checkContents&&(untrackedMachine(level,r,c,state)||hasContents(level,c.pos(),state))) return false;
             if(r.isFormedCell(level,c.pos())) continue;
             if(!state.equals(c.state()) && !(state.is(c.state().getBlock())&&r.isMekCell(level,c.pos()))) return false;
             if(ImportedDecor.copycat(state)) {
