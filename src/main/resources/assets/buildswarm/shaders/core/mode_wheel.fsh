@@ -1,8 +1,9 @@
 #version 330
-flat in vec4 Wheel;
-flat in vec2 Sectors;
-in vec2 wheelPoint;
-out vec4 fragColor;
+#extension GL_ARB_separate_shader_objects : require
+layout(location = 1) flat in vec4 Wheel;
+layout(location = 2) flat in vec2 Sectors;
+layout(location = 0) in vec2 wheelPoint;
+layout(location = 0) out vec4 fragColor;
 
 float stroke(vec2 p, vec2 a, vec2 b, float aa) {
     vec2 d = b - a;

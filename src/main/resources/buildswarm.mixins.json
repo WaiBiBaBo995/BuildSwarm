@@ -3,7 +3,7 @@
   "minVersion": "0.8",
   "package": "com.pureneko.buildswarm.mixin",
   "compatibilityLevel": "JAVA_25",
-  "mixins": ["LevelMixin", "LiquidBlockMixin"],
-  "client": ["HumanoidModelMixin", "ItemInHandRendererMixin", "ItemInHandLayerMixin"],
+  "mixins": ["LevelMixin", "PistonMixin", "ExplosionMixin", "LiquidBlockMixin"],
+  "client": ["ContainerAccess", "ContainerTooltipMixin", "KeyboardMixin", "MouseMixin", "HumanoidModelMixin", "ItemInHandRendererMixin", "ItemInHandLayerMixin"],
   "injectors": {"defaultRequire": 1}
 }

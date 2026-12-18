@@ -12,9 +12,6 @@ import net.minecraft.world.level.saveddata.SavedDataType;
 
 /** One authoritative ledger per dimension. Reserved cells are indexed before construction starts. */
 public final class SwarmSavedData extends SavedData {
-    private static final SavedDataType<SwarmSavedData> TYPE = new SavedDataType<>(BuildSwarm.id("buildswarm"),
-        level -> new SwarmSavedData(), level -> CompoundTag.CODEC.xmap(tag -> load(tag, level.registryAccess()),
-            ledger -> ledger.save(new CompoundTag(), level.registryAccess())));
     private static final Map<ServerLevel,SwarmSavedData> LOADED=Collections.synchronizedMap(new WeakHashMap<>());
     public final Map<UUID,StructureRecord> structures = new LinkedHashMap<>();
     private final ReservationIndex positions = new ReservationIndex();
@@ -25,7 +22,12 @@ public final class SwarmSavedData extends SavedData {
     public final Map<UUID,Integer> pendingDrones = new HashMap<>();
     public long revision;
     public static SwarmSavedData get(ServerLevel level) {
-        var data = level.getDataStorage().computeIfAbsent(TYPE);
+        var loaded=LOADED.get(level);
+        if(loaded!=null) return loaded;
+        var type = new SavedDataType<>(BuildSwarm.id("buildswarm"),SwarmSavedData::new,
+            CompoundTag.CODEC.xmap(tag -> load(tag,level.registryAccess()),
+                ledger -> ledger.save(new CompoundTag(),level.registryAccess())),net.minecraft.util.datafix.DataFixTypes.SAVED_DATA_COMMAND_STORAGE);
+        var data = level.getDataStorage().computeIfAbsent(type);
         LOADED.put(level, data);
         return data;
     }

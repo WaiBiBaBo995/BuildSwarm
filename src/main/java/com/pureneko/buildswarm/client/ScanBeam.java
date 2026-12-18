@@ -1,8 +1,8 @@
 package com.pureneko.buildswarm.client;
 
 import com.mojang.blaze3d.vertex.*;
-import com.mojang.blaze3d.pipeline.*;
-import com.mojang.blaze3d.platform.CompareOp;
+import com.mojang.renderpearl.api.pipeline.*;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
 import com.pureneko.buildswarm.BuildSwarm;
 import net.minecraft.client.renderer.rendertype.*;
 import com.pureneko.buildswarm.data.Cell;
@@ -15,12 +15,14 @@ import org.joml.Matrix4f;
 
 /** One active projector. Rebuild the contact geometry only on a new server preview. */
 final class ScanBeam {
-    static final RenderPipeline PIPELINE=RenderPipeline.builder(RenderPipelines.MATRICES_PROJECTION_SNIPPET)
+    static final RenderPipeline PIPELINE=RenderPipeline.builder()
+        .withBindGroupLayout(net.minecraft.client.renderer.BindGroupLayouts.PROJECTION)
+        .withBindGroupLayout(net.minecraft.client.renderer.BindGroupLayouts.DYNAMIC_TRANSFORMS)
         .withLocation(BuildSwarm.id("pipeline/scan"))
         .withVertexShader(BuildSwarm.id("core/scan_beam"))
         .withFragmentShader(BuildSwarm.id("core/scan_beam"))
-        .withCull(false).withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR,VertexFormat.Mode.TRIANGLES)
-        .withDepthStencilState(new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL,false))
+        .withCull(false).withVertexBinding(0,DefaultVertexFormat.POSITION_TEX_COLOR).withPrimitiveTopology(com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+        .withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL,false))
         .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT)).build();
     static final RenderType LAYER=RenderType.create("buildswarm_scan",RenderSetup.builder(PIPELINE).createRenderSetup());
     private static final int SHEET=0, CONTACT=128, LENS=255;
@@ -28,7 +30,7 @@ final class ScanBeam {
     private ScanSurface surface,previous;
     private long changed;
 
-    void draw(BlockGetter level,PoseStack pose,MultiBufferSource buffers,Camera camera,Vec3 source,
+    void draw(BlockGetter level,PoseStack pose,FrameGeometry buffers,Camera camera,Vec3 source,
               List<Cell> cells,int index,int count,boolean drone,long now,long appeared) {
         if(window!=cells) {
             window=cells;

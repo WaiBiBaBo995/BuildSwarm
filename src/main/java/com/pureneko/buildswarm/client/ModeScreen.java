@@ -6,7 +6,6 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import org.lwjgl.glfw.GLFW;
 
 public final class ModeScreen extends Screen {
     private static final long OPEN_MS=300,CLOSE_MS=150;
@@ -18,11 +17,11 @@ public final class ModeScreen extends Screen {
     public ModeScreen() { super(Component.translatable("buildswarm.mode")); }
     @Override protected void init() {
         var window=minecraft.getWindow();
-        GLFW.glfwSetCursorPos(window.handle(),window.getScreenWidth()/2.0,window.getScreenHeight()/2.0);
+        org.lwjgl.sdl.SDLMouse.SDL_WarpMouseInWindow(window.handle(),window.getScreenWidth()/2f,window.getScreenHeight()/2f);
     }
     @Override public void tick() {
-        var window=minecraft.getWindow(); var key=ClientBootstrap.MODE.getKey();
-        boolean pressed=key.getType()==InputConstants.Type.MOUSE?GLFW.glfwGetMouseButton(window.handle(),key.getValue())==GLFW.GLFW_PRESS:InputConstants.isKeyDown(window,key.getValue());
+        var window=minecraft.getWindow(); var key=net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper.getBoundKeyOf(ClientBootstrap.MODE);
+        boolean pressed=key.getType()==InputConstants.Type.MOUSE?(org.lwjgl.sdl.SDLMouse.nSDL_GetMouseState(0,0)&(1<<(key.getValue()-1)))!=0:InputConstants.isKeyDown(key.getValue());
         if(!pressed&&closing==0) {
             double x=minecraft.mouseHandler.xpos()*width/minecraft.getWindow().getScreenWidth();
             double y=minecraft.mouseHandler.ypos()*height/minecraft.getWindow().getScreenHeight();
@@ -31,7 +30,7 @@ public final class ModeScreen extends Screen {
             if(pick>=0) { ClientState.batch=pick==1; ClientState.batchStart=null; ClientSound.click(); }
             closing=now();
         }
-        if(closing!=0&&now()-closing>=CLOSE_MS) minecraft.setScreen(null);
+        if(closing!=0&&now()-closing>=CLOSE_MS) minecraft.gui.setScreen(null);
     }
     @Override public void extractBackground(GuiGraphicsExtractor g,int mx,int my,float partial) {
         if(com.pureneko.buildswarm.ClientConfig.UI_BLUR.get()) extractBlurredBackground(g);

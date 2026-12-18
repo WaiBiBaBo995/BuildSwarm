@@ -5,23 +5,37 @@ import com.pureneko.buildswarm.*;
 import com.pureneko.buildswarm.item.ConstructorRayItem;
 import com.pureneko.buildswarm.network.Network;
 import net.minecraft.client.*;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
-import net.neoforged.neoforge.client.event.*;
-import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
-import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsEvent;
-import net.neoforged.neoforge.client.settings.*;
-import org.lwjgl.glfw.GLFW;
 
-@EventBusSubscriber(modid=BuildSwarm.ID,value=Dist.CLIENT)
-public final class ClientBootstrap {
-    private static final KeyMapping.Category CATEGORY=new KeyMapping.Category(BuildSwarm.id("controls"));
-    public static final KeyMapping DEVELOPER=key("developer",GLFW.GLFW_KEY_UNKNOWN,false);
-    private static KeyMapping key(String name,int code,boolean control) { return new KeyMapping("key.buildswarm."+name,KeyConflictContext.IN_GAME,control?KeyModifier.CONTROL:KeyModifier.NONE,InputConstants.Type.KEYSYM,code,CATEGORY); }
-    public static final KeyMapping LOCK=key("lock",GLFW.GLFW_KEY_H,false),MODE=key("mode",GLFW.GLFW_KEY_R,false),DEMOLISH=key("demolish",GLFW.GLFW_KEY_X,true),UNDO=key("undo",GLFW.GLFW_KEY_Z,true),COPY=key("copy",GLFW.GLFW_KEY_C,true),PASTE=key("paste",GLFW.GLFW_KEY_V,true);
-    public static final KeyMapping UP=key("up",GLFW.GLFW_KEY_PAGE_UP,false),DOWN=key("down",GLFW.GLFW_KEY_PAGE_DOWN,false),FORWARD=key("forward",GLFW.GLFW_KEY_UP,false),BACK=key("back",GLFW.GLFW_KEY_DOWN,false),LEFT=key("left",GLFW.GLFW_KEY_LEFT,false),RIGHT=key("right",GLFW.GLFW_KEY_RIGHT,false);
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.*;
+import net.fabricmc.fabric.api.client.networking.v1.*;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingContext;
+import net.fabricmc.fabric.api.client.rendering.v1.PictureInPictureRendererRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+
+public final class ClientBootstrap implements ClientModInitializer {
+    private static final KeyMapping.Category CATEGORY=KeyMapping.Category.register(BuildSwarm.id("controls"));
+    private record RayContext(boolean control) implements KeyMappingContext {
+        @Override public boolean isActive(Minecraft mc) {
+            return mc.gui.screen()==null && ClientInput.holding() && (!control || mc.hasControlDown());
+        }
+        @Override public boolean conflicts(KeyMappingContext other) {
+            return other instanceof RayContext || other==KeyMappingContext.IN_GAME || other==KeyMappingContext.ALL;
+        }
+    }
+    private static final java.util.Map<KeyMapping,RayContext> contexts=new java.util.LinkedHashMap<>();
+    public static final KeyMapping DEVELOPER=key("developer",InputConstants.UNKNOWN.getValue(),false);
+    private static KeyMapping key(String name,int code,boolean control) {
+        var binding = new KeyMapping("key.buildswarm."+name,InputConstants.Type.KEYBOARD,code,CATEGORY);
+        contexts.put(binding,new RayContext(control));
+        return binding;
+    }
+    static boolean control(KeyMapping key) { return contexts.get(key).control(); }
+    public static final KeyMapping LOCK=key("lock",InputConstants.KEY_H,false),MODE=key("mode",InputConstants.KEY_R,false),DEMOLISH=key("demolish",InputConstants.KEY_X,true),UNDO=key("undo",InputConstants.KEY_Z,true),COPY=key("copy",InputConstants.KEY_C,true),PASTE=key("paste",InputConstants.KEY_V,true);
+    public static final KeyMapping UP=key("up",InputConstants.KEY_PAGEUP,false),DOWN=key("down",InputConstants.KEY_PAGEDOWN,false),FORWARD=key("forward",InputConstants.KEY_UP,false),BACK=key("back",InputConstants.KEY_DOWN,false),LEFT=key("left",InputConstants.KEY_LEFT,false),RIGHT=key("right",InputConstants.KEY_RIGHT,false);
     private record Demolishing() implements net.minecraft.client.renderer.item.properties.conditional.ConditionalItemModelProperty {
         private static final com.mojang.serialization.MapCodec<Demolishing> CODEC=com.mojang.serialization.MapCodec.unit(new Demolishing());
         @Override public com.mojang.serialization.MapCodec<Demolishing> type() { return CODEC; }
@@ -30,29 +44,25 @@ public final class ClientBootstrap {
             return RaySwitch.redModel(owner,stack);
         }
     }
-    @SubscribeEvent public static void properties(RegisterConditionalItemModelPropertyEvent event) {
-        event.register(BuildSwarm.id("demolish"),Demolishing.CODEC);
-    }
-    @SubscribeEvent public static void pipelines(RegisterRenderPipelinesEvent event) {
-        event.registerPipeline(ModeWheelRender.PIPELINE);
-        event.registerPipeline(ScanBeam.PIPELINE);
-        HologramRenderer.registerPipelines(event);
-    }
-    @SubscribeEvent public static void previews(RegisterPictureInPictureRenderersEvent event) {
-        event.register(ScenePreview.Frame.class,ScenePreview.Renderer::new);
-    }
-    @SubscribeEvent public static void setup(FMLClientSetupEvent event) {
-        event.enqueueWork(()->{
-            Network.clientReceiver=ClientState::receive;
-            ConstructorRayItem.openMenu=()->Minecraft.getInstance().setScreen(new BuildScreen());
-        });
-    }
-    @SubscribeEvent public static void extensions(RegisterClientExtensionsEvent event) {
-        event.registerItem(new RaySwitch(),BuildSwarm.RAY.get());
-    }
-    @SubscribeEvent public static void keys(RegisterKeyMappingsEvent event) { event.registerCategory(CATEGORY); for(var k:new KeyMapping[]{LOCK,MODE,DEMOLISH,UNDO,COPY,PASTE,UP,DOWN,FORWARD,BACK,LEFT,RIGHT,DEVELOPER}) event.register(k); }
-    @SubscribeEvent public static void hud(RegisterGuiLayersEvent event) {
-        event.registerAbove(VanillaGuiLayers.AIR_LEVEL,BuildSwarm.id("tool_status"),ClientGui::status);
-        event.registerAboveAll(BuildSwarm.id("controls"),ClientGui::render);
+    @Override public void onInitializeClient() {
+        ClientConfig.load();
+        HologramRenderer.registerPipelines();
+        Network.clientReceiver=ClientState::receive;
+        Network.sender=ClientPlayNetworking::send;
+        ClientPlayNetworking.registerGlobalReceiver(Network.Update.TYPE,(packet,ctx)->Network.receive(packet));
+        ConstructorRayItem.openMenu=()->Minecraft.getInstance().gui.setScreen(new BuildScreen());
+        contexts.forEach((key,context) -> KeyMappingHelper.registerKeyMapping(key,
+            key==DEVELOPER ? KeyMappingContext.IN_GAME : context));
+        ClientTickEvents.END_CLIENT_TICK.register(mc->ClientInput.tick());
+        ClientPlayConnectionEvents.DISCONNECT.register((handler,mc)->ClientInput.logout());
+        ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register((mc,level)->ClientInput.changedDimension());
+        ClientEntityEvents.ENTITY_UNLOAD.register((entity,level)->ClientInput.stopTracking(entity));
+        ScreenEvents.AFTER_INIT.register((mc,screen,width,height)->ClientGui.install(screen));
+        HudElementRegistry.addLast(BuildSwarm.id("tool_status"),ClientGui::status);
+        HudElementRegistry.addLast(BuildSwarm.id("controls"),ClientGui::render);
+        PictureInPictureRendererRegistry.register(context -> new ScenePreview.Renderer());
+        LevelRenderEvents.COLLECT_SUBMITS.register(HologramRenderer::render);
+        net.minecraft.client.renderer.item.properties.conditional.ConditionalItemModelProperties.ID_MAPPER
+            .put(BuildSwarm.id("demolish"),Demolishing.CODEC);
     }
 }

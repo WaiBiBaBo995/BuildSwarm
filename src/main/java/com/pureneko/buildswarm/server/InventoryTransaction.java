@@ -186,7 +186,7 @@ public final class InventoryTransaction {
     }
     public static void refund(ServerPlayer player,List<ItemStack> stacks) {
         for(var stored : stacks) {
-            var stack = stored.copy(); player.getInventory().add(stack); if(!stack.isEmpty()) player.drop(stack,false);
+            var stack = stored.copy(); player.getInventory().add(stack); if(!stack.isEmpty()) player.drop(stack,false,net.minecraft.util.Prediction.SERVER_ONLY);
         } player.containerMenu.broadcastChanges();
     }
 }

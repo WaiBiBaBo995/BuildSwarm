@@ -1,102 +1,101 @@
 package com.pureneko.buildswarm.server;
 
-import com.pureneko.buildswarm.BuildSwarm;
-import java.util.HashMap;
-import java.util.List;
-import net.minecraft.core.Holder;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.gametest.framework.*;
-import net.minecraft.resources.ResourceKey;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.event.RegisterGameTestsEvent;
-import net.neoforged.neoforge.registries.RegisterEvent;
+import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
 
-@EventBusSubscriber(modid = BuildSwarm.ID)
 public final class SwarmTests {
-    @FunctionalInterface
-    private interface Test {
-        void run(GameTestHelper helper) throws Exception;
-    }
-
-    private record Case(String name, String batch, int timeout, Test test) {
-        void run(GameTestHelper helper) {
-            try {
-                test.run(helper);
-            } catch (RuntimeException ex) {
-                throw ex;
-            } catch (Exception ex) {
-                throw new IllegalStateException(name, ex);
-            }
-        }
-    }
-
-    private static final List<Case> CASES = List.of(
-        new Case("compactstructures", "assemblies", 400, AssemblyGameTests::compactStructures),
-        new Case("assemblyroundtrip", "assemblies", 400, AssemblyGameTests::assemblyRoundTrip),
-        new Case("blueprintexchange", "default", 100, CrossVersionGameTests::blueprintExchange),
-        new Case("librariesareprivateandpersistwithoutthetool", "default", 100, BlueprintLibraryGameTests::librariesArePrivateAndPersistWithoutTheTool),
-        new Case("materialdatareadslegacyandpreservescomponents", "default", 100, EditorGameTests::materialDataReadsLegacyAndPreservesComponents),
-        new Case("hiddenpartsusecopiedblocksandpreserveoriginal", "default", 100, EditorGameTests::hiddenPartsUseCopiedBlocksAndPreserveOriginal),
-        new Case("worldpackroundtrip", "editor_export", 400, EditorGameTests::worldPackRoundTrip),
-        new Case("externaldecor", "default", 100, PersonalTemplateGameTests::externalDecorLoadsIntoVanillaEntities),
-        new Case("externalsections", "default", 100, PersonalTemplateGameTests::externalSectionsKeepPairsAndSanitizeSignText),
-        new Case("quickslots", "default", 100, QuickSlotsGameTests::bookmarksArePrivateAndDoNotReplaceTheProjection),
-        new Case("mixedpersonaltemplatekeepsboundariesandreprices", "default", 100, PersonalTemplateGameTests::mixedPersonalTemplateKeepsBoundariesAndReprices),
-        new Case("personalreferencescheckshapeanduselocalprices", "default", 100, PersonalTemplateGameTests::personalReferencesCheckShapeAndUseLocalPrices),
-        new Case("personalimportsrejectuntrustedfieldsandgeometry", "default", 100, PersonalTemplateGameTests::personalImportsRejectUntrustedFieldsAndGeometry),
-        new Case("switchingfollowsonlytheequippedtool", "default", 100, RayModeGameTests::switchingFollowsOnlyTheEquippedTool),
-        new Case("reviewpreservesselectionuntilexplicitconfirmation", "default", 100, SwarmGameTests::reviewPreservesSelectionUntilExplicitConfirmation),
-        new Case("sametickoverwritechargesonlyactualcapture", "default", 100, SwarmGameTests::sameTickOverwriteChargesOnlyActualCapture),
-        new Case("pickingfindscompletedcatalogpartsatallfourangles", "default", 100, SwarmGameTests::pickingFindsCompletedCatalogPartsAtAllFourAngles),
-        new Case("demolitionstroketogglesonceuntilreleased", "default", 100, SwarmGameTests::demolitionStrokeTogglesOnceUntilReleased),
-        new Case("droneslotclickusesvanillastacksizes", "default", 100, SwarmGameTests::droneSlotClickUsesVanillaStackSizes),
-        new Case("legacydronestorageandindependentslots", "default", 100, SwarmGameTests::legacyDroneStorageAndIndependentSlots),
-        new Case("constructionpreviewfollowsplacementorder", "default", 100, SwarmGameTests::constructionPreviewFollowsPlacementOrder),
-        new Case("protectedgravityblockscannotcreatelooseduplicates", "default", 100, SwarmGameTests::protectedGravityBlocksCannotCreateLooseDuplicates),
-        new Case("largepayloadreassemblesoutoforder", "default", 100, SwarmGameTests::largePayloadReassemblesOutOfOrder),
-        new Case("maximumblueprintusescompresseditemdata", "default", 100, SwarmGameTests::maximumBlueprintUsesCompressedItemData),
-        new Case("copyskipsclippedfixturesandkeepsotherblocks", "default", 100, SwarmGameTests::copySkipsClippedFixturesAndKeepsOtherBlocks),
-        new Case("mixedcapturerepricesclippedrecords", "default", 100, SwarmGameTests::mixedCaptureRepricesClippedRecords),
-        new Case("survivalbuildandundoconservematerialsanddrones", "default", 200, SwarmGameTests::survivalBuildAndUndoConserveMaterialsAndDrones),
-        new Case("creativeflightneverbecomesareservation", "creative_flight", 100, SwarmGameTests::creativeFlightNeverBecomesAReservation),
-        new Case("materialflightsrespectemptyrecipesandrelativeamounts", "default", 100, SwarmGameTests::materialFlightsRespectEmptyRecipesAndRelativeAmounts),
-        new Case("bundledstructurerecipecomesfromrecipemanager", "default", 100, SwarmGameTests::bundledStructureRecipeComesFromRecipeManager),
-        new Case("waterbasinhasmanualcostandcontainedsources", "default", 100, SwarmGameTests::waterBasinHasManualCostAndContainedSources),
-        new Case("basinbuildcopyanddismantle", "basin_build", 180, SwarmGameTests::basinBuildCopyAndDismantle),
-        new Case("ordinarycopyignoreswater", "default", 100, SwarmGameTests::ordinaryCopyIgnoresWater),
-        new Case("structurerecipeflagscontrolwhenmaterialsmaybeomitted", "default", 100, SwarmGameTests::structureRecipeFlagsControlWhenMaterialsMayBeOmitted),
-        new Case("templatematerialscountplacementitemsandrejectpartialfixtures", "default", 100, SwarmGameTests::templateMaterialsCountPlacementItemsAndRejectPartialFixtures),
-        new Case("hiddenrecipeblocksoldblueprintbutpreservesrefund", "default", 100, SwarmGameTests::hiddenRecipeBlocksOldBlueprintButPreservesRefund),
-        new Case("acceptedbuildkeepsselectiononlywithcontinuation", "default", 100, SwarmGameTests::acceptedBuildKeepsSelectionOnlyWithContinuation),
-        new Case("ae2wirelesspaymentandpatterntransfer", "default", 100, SwarmGameTests::ae2WirelessPaymentAndPatternTransfer),
-        new Case("calibrationstationrequiresnamedpaperandhascategory", "default", 100, SwarmGameTests::calibrationStationRequiresNamedPaperAndHasCategory),
-        new Case("mixedinventoryprioritizesmeandrollsbackpartialcharge", "default", 100, SwarmGameTests::mixedInventoryPrioritizesMeAndRollsBackPartialCharge),
-        new Case("missingmaterialsaggregateandkeeptranslationkeys", "default", 100, SwarmGameTests::missingMaterialsAggregateAndKeepTranslationKeys),
-        new Case("materialreservationisatomic", "default", 100, SwarmGameTests::materialReservationIsAtomic),
-        new Case("broadmaterialsdonotstealspecificcomponents", "default", 100, SwarmGameTests::broadMaterialsDoNotStealSpecificComponents),
-        new Case("exactcomponentssurvivepaymentandrefund", "default", 100, SwarmGameTests::exactComponentsSurvivePaymentAndRefund),
-        new Case("saverestoresreservationsandjobs", "default", 100, SwarmGameTests::saveRestoresReservationsAndJobs),
-        new Case("protectionblocksdirectwritesbeforedrops", "default", 100, SwarmGameTests::protectionBlocksDirectWritesBeforeDrops),
-        new Case("containerrequiresreleaseandsecondhold", "default", 100, SwarmGameTests::containerRequiresReleaseAndSecondHold),
-        new Case("batchusesmeanlogarithmicduration", "default", 100, SwarmGameTests::batchUsesMeanLogarithmicDuration)
-    );
-
-    @SubscribeEvent
-    public static void functions(RegisterEvent event) {
-        event.register(Registries.TEST_FUNCTION, registry -> {
-            for (var test : CASES) registry.register(BuildSwarm.id(test.name()), test::run);
-        });
-    }
-
-    @SubscribeEvent
-    public static void instances(RegisterGameTestsEvent event) {
-        var environments = new HashMap<String, Holder<TestEnvironmentDefinition<?>>>();
-        for (var test : CASES) {
-            var id = BuildSwarm.id(test.name());
-            var env = environments.computeIfAbsent(test.batch(), key -> event.registerEnvironment(BuildSwarm.id(key)));
-            var data = new TestData<>(env, BuildSwarm.id("empty"), test.timeout(), 0, true);
-            event.registerTest(id, new FunctionGameTestInstance(ResourceKey.create(Registries.TEST_FUNCTION, id), data));
-        }
-    }
+    @GameTest(structure="buildswarm:empty", maxTicks=400)
+    public void compactStructures(GameTestHelper h) throws Exception { AssemblyGameTests.compactStructures(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=400)
+    public void assemblyRoundTrip(GameTestHelper h) throws Exception { AssemblyGameTests.assemblyRoundTrip(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void blueprintExchange(GameTestHelper h) throws Exception { CrossVersionGameTests.blueprintExchange(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void librariesArePrivateAndPersistWithoutTheTool(GameTestHelper h) throws Exception { BlueprintLibraryGameTests.librariesArePrivateAndPersistWithoutTheTool(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void materialDataReadsLegacyAndPreservesComponents(GameTestHelper h) throws Exception { EditorGameTests.materialDataReadsLegacyAndPreservesComponents(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void hiddenPartsUseCopiedBlocksAndPreserveOriginal(GameTestHelper h) throws Exception { EditorGameTests.hiddenPartsUseCopiedBlocksAndPreserveOriginal(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=400)
+    public void worldPackRoundTrip(GameTestHelper h) throws Exception { EditorGameTests.worldPackRoundTrip(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void externalDecorLoadsIntoVanillaEntities(GameTestHelper h) throws Exception { PersonalTemplateGameTests.externalDecorLoadsIntoVanillaEntities(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void externalSectionsKeepPairsAndSanitizeSignText(GameTestHelper h) throws Exception { PersonalTemplateGameTests.externalSectionsKeepPairsAndSanitizeSignText(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void bookmarksArePrivateAndDoNotReplaceTheProjection(GameTestHelper h) throws Exception { QuickSlotsGameTests.bookmarksArePrivateAndDoNotReplaceTheProjection(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void mixedPersonalTemplateKeepsBoundariesAndReprices(GameTestHelper h) throws Exception { PersonalTemplateGameTests.mixedPersonalTemplateKeepsBoundariesAndReprices(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void personalReferencesCheckShapeAndUseLocalPrices(GameTestHelper h) throws Exception { PersonalTemplateGameTests.personalReferencesCheckShapeAndUseLocalPrices(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void personalImportsRejectUntrustedFieldsAndGeometry(GameTestHelper h) throws Exception { PersonalTemplateGameTests.personalImportsRejectUntrustedFieldsAndGeometry(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void switchingFollowsOnlyTheEquippedTool(GameTestHelper h) throws Exception { RayModeGameTests.switchingFollowsOnlyTheEquippedTool(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void reviewPreservesSelectionUntilExplicitConfirmation(GameTestHelper h) throws Exception { SwarmGameTests.reviewPreservesSelectionUntilExplicitConfirmation(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void sameTickOverwriteChargesOnlyActualCapture(GameTestHelper h) throws Exception { SwarmGameTests.sameTickOverwriteChargesOnlyActualCapture(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void pickingFindsCompletedCatalogPartsAtAllFourAngles(GameTestHelper h) throws Exception { SwarmGameTests.pickingFindsCompletedCatalogPartsAtAllFourAngles(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void demolitionStrokeTogglesOnceUntilReleased(GameTestHelper h) throws Exception { SwarmGameTests.demolitionStrokeTogglesOnceUntilReleased(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void droneSlotClickUsesVanillaStackSizes(GameTestHelper h) throws Exception { SwarmGameTests.droneSlotClickUsesVanillaStackSizes(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void legacyDroneStorageAndIndependentSlots(GameTestHelper h) throws Exception { SwarmGameTests.legacyDroneStorageAndIndependentSlots(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void constructionPreviewFollowsPlacementOrder(GameTestHelper h) throws Exception { SwarmGameTests.constructionPreviewFollowsPlacementOrder(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void protectedGravityBlocksCannotCreateLooseDuplicates(GameTestHelper h) throws Exception { SwarmGameTests.protectedGravityBlocksCannotCreateLooseDuplicates(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void largePayloadReassemblesOutOfOrder(GameTestHelper h) throws Exception { SwarmGameTests.largePayloadReassemblesOutOfOrder(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void maximumBlueprintUsesCompressedItemData(GameTestHelper h) throws Exception { SwarmGameTests.maximumBlueprintUsesCompressedItemData(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void copySkipsClippedFixturesAndKeepsOtherBlocks(GameTestHelper h) throws Exception { SwarmGameTests.copySkipsClippedFixturesAndKeepsOtherBlocks(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void mixedCaptureRepricesClippedRecords(GameTestHelper h) throws Exception { SwarmGameTests.mixedCaptureRepricesClippedRecords(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=200)
+    public void survivalBuildAndUndoConserveMaterialsAndDrones(GameTestHelper h) throws Exception { SwarmGameTests.survivalBuildAndUndoConserveMaterialsAndDrones(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void creativeFlightNeverBecomesAReservation(GameTestHelper h) throws Exception { SwarmGameTests.creativeFlightNeverBecomesAReservation(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void materialFlightsRespectEmptyRecipesAndRelativeAmounts(GameTestHelper h) throws Exception { SwarmGameTests.materialFlightsRespectEmptyRecipesAndRelativeAmounts(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void bundledStructureRecipeComesFromRecipeManager(GameTestHelper h) throws Exception { SwarmGameTests.bundledStructureRecipeComesFromRecipeManager(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void waterBasinHasManualCostAndContainedSources(GameTestHelper h) throws Exception { SwarmGameTests.waterBasinHasManualCostAndContainedSources(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=180)
+    public void basinBuildCopyAndDismantle(GameTestHelper h) throws Exception { SwarmGameTests.basinBuildCopyAndDismantle(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void ordinaryCopyIgnoresWater(GameTestHelper h) throws Exception { SwarmGameTests.ordinaryCopyIgnoresWater(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void structureRecipeFlagsControlWhenMaterialsMayBeOmitted(GameTestHelper h) throws Exception { SwarmGameTests.structureRecipeFlagsControlWhenMaterialsMayBeOmitted(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void templateMaterialsCountPlacementItemsAndRejectPartialFixtures(GameTestHelper h) throws Exception { SwarmGameTests.templateMaterialsCountPlacementItemsAndRejectPartialFixtures(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void hiddenRecipeBlocksOldBlueprintButPreservesRefund(GameTestHelper h) throws Exception { SwarmGameTests.hiddenRecipeBlocksOldBlueprintButPreservesRefund(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void acceptedBuildKeepsSelectionOnlyWithContinuation(GameTestHelper h) throws Exception { SwarmGameTests.acceptedBuildKeepsSelectionOnlyWithContinuation(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void calibrationStationRequiresNamedPaperAndHasCategory(GameTestHelper h) throws Exception { SwarmGameTests.calibrationStationRequiresNamedPaperAndHasCategory(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void mixedInventoryPrioritizesMeAndRollsBackPartialCharge(GameTestHelper h) throws Exception { SwarmGameTests.mixedInventoryPrioritizesMeAndRollsBackPartialCharge(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void missingMaterialsAggregateAndKeepTranslationKeys(GameTestHelper h) throws Exception { SwarmGameTests.missingMaterialsAggregateAndKeepTranslationKeys(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void materialReservationIsAtomic(GameTestHelper h) throws Exception { SwarmGameTests.materialReservationIsAtomic(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void broadMaterialsDoNotStealSpecificComponents(GameTestHelper h) throws Exception { SwarmGameTests.broadMaterialsDoNotStealSpecificComponents(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void exactComponentsSurvivePaymentAndRefund(GameTestHelper h) throws Exception { SwarmGameTests.exactComponentsSurvivePaymentAndRefund(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void saveRestoresReservationsAndJobs(GameTestHelper h) throws Exception { SwarmGameTests.saveRestoresReservationsAndJobs(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void protectionBlocksDirectWritesBeforeDrops(GameTestHelper h) throws Exception { SwarmGameTests.protectionBlocksDirectWritesBeforeDrops(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void containerRequiresReleaseAndSecondHold(GameTestHelper h) throws Exception { SwarmGameTests.containerRequiresReleaseAndSecondHold(h); }
+    @GameTest(structure="buildswarm:empty", maxTicks=100)
+    public void batchUsesMeanLogarithmicDuration(GameTestHelper h) throws Exception { SwarmGameTests.batchUsesMeanLogarithmicDuration(h); }
 }

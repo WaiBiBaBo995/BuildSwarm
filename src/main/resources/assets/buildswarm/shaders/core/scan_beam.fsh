@@ -1,8 +1,9 @@
 #version 330
+#extension GL_ARB_separate_shader_objects : require
 
-in vec2 uv;
-flat in vec4 beam;
-out vec4 fragColor;
+layout(location = 0) in vec2 uv;
+layout(location = 1) flat in vec4 beam;
+layout(location = 0) out vec4 fragColor;
 
 const vec3 amber = vec3(1.0, 0.48, 0.075);
 const vec3 gold = vec3(1.0, 0.75, 0.24);

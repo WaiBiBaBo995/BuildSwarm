@@ -7,7 +7,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
 import static com.pureneko.buildswarm.client.ClientLibrary.tr;
 import static com.pureneko.buildswarm.client.SwarmUi.*;
@@ -94,7 +94,7 @@ final class BlueprintImportScreen extends Screen implements ClientLibrary.Host {
         super.removed();
     }
 
-    @Override public void onClose() { minecraft.setScreen(parent); }
+    @Override public void onClose() { minecraft.gui.setScreen(parent); }
     @Override public boolean isPauseScreen() { return false; }
 
     @Override protected void setInitialFocus() { setInitialFocus(code); }
@@ -109,7 +109,7 @@ final class BlueprintImportScreen extends Screen implements ClientLibrary.Host {
     @Override public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
         int key=event.key();
         if(!busy&&code.isFocused()&&event.isPaste()) { pasteCode(); return true; }
-        if(code.isFocused()&&(key==GLFW.GLFW_KEY_ENTER||key==GLFW.GLFW_KEY_KP_ENTER)) {
+        if(code.isFocused()&&(key==InputConstants.KEY_RETURN||key==InputConstants.KEY_NUMPADENTER)) {
             submit();
             return true;
         }
@@ -132,6 +132,6 @@ final class BlueprintImportScreen extends Screen implements ClientLibrary.Host {
         var lines=font.split(status,w-20);
         for(int i=0;i<Math.min(2,lines.size());i++)
             g.text(font,lines.get(i),x+10,y+71+i*10,error!=null?RED:MUTED,false);
-        for(var widget:renderables) widget.extractRenderState(g,mx,my,partial);
+        super.extractRenderState(g,mx,my,partial);
     }
 }

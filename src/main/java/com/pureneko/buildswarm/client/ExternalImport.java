@@ -19,7 +19,7 @@ final class ExternalImport extends Screen implements ClientLibrary.Host {
 
     static void submit(BuildScreen parent,CompoundTag tag) {
         var screen=new ExternalImport(parent);
-        Minecraft.getInstance().setScreen(screen);
+        Minecraft.getInstance().gui.setScreen(screen);
         try {
             String name=tag.getStringOr("name","").strip().replaceAll("[\\p{Cc}\\p{Cf}§]","");
             if(name.isBlank()) name=ClientLibrary.tr("default_name").getString();
@@ -54,8 +54,8 @@ final class ExternalImport extends Screen implements ClientLibrary.Host {
             g.fill(x+10,y+63,x+w-10,y+67,SwarmUi.LINE);
             g.fill(x+10,y+63,x+10+(w-20)*sent/Math.max(1,packets.size()),y+67,SwarmUi.CYAN);
         }
-        for(var control:renderables) control.extractRenderState(g,mx,my,delta);
+        super.extractRenderState(g,mx,my,delta);
     }
-    @Override public void onClose() { library().cancelExternal(); minecraft.setScreen(parent); }
+    @Override public void onClose() { library().cancelExternal(); minecraft.gui.setScreen(parent); }
     @Override public boolean isPauseScreen() { return false; }
 }

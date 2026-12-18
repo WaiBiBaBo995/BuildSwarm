@@ -24,7 +24,7 @@ import net.minecraft.nbt.NbtIo;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
 import static com.pureneko.buildswarm.client.SwarmUi.*;
 
@@ -146,10 +146,11 @@ public final class StructureEditor extends Screen {
             int y=top+i*ROW_HEIGHT;
             var quantity=input(left+panelWidth-94,y,57,row.quantity,"quantity");
             quantity.setEditable(acceptsItems());
-            quantity.setFilter(value->value.matches("[0-9]{0,7}"));
+            quantity.setMaxLength(7);
             quantity.setTextColor(row.valid()?TEXT:RED);
             if(!auto) {
                 quantity.setResponder(text->{
+                    if(!text.matches("[0-9]*")) { quantity.setValue(row.quantity); return; }
                     row.quantity=text;
                     quantity.setTextColor(row.valid()?TEXT:RED);
                 });
@@ -231,23 +232,23 @@ public final class StructureEditor extends Screen {
     @Override public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
         int key=event.key();
         if(create&&!saving&&categoryInput.isFocused()) {
-            if(key==GLFW.GLFW_KEY_ESCAPE&&categoriesOpen) {
+            if(key==InputConstants.KEY_ESCAPE&&categoriesOpen) {
                 closeCategories();
                 return true;
             }
-            if(key==GLFW.GLFW_KEY_DOWN||key==GLFW.GLFW_KEY_UP) {
+            if(key==InputConstants.KEY_DOWN||key==InputConstants.KEY_UP) {
                 if(!categoriesOpen) showCategories();
                 else {
-                    categoryIndex=Math.clamp(categoryIndex+(key==GLFW.GLFW_KEY_DOWN?1:-1),0,matches.size()-1);
+                    categoryIndex=Math.clamp(categoryIndex+(key==InputConstants.KEY_DOWN?1:-1),0,matches.size()-1);
                     categoryOffset=Math.clamp(categoryOffset,categoryIndex-categoryRows()+1,categoryIndex);
                 }
                 return true;
             }
-            if(categoriesOpen&&(key==GLFW.GLFW_KEY_ENTER||key==GLFW.GLFW_KEY_KP_ENTER)) {
+            if(categoriesOpen&&(key==InputConstants.KEY_RETURN||key==InputConstants.KEY_NUMPADENTER)) {
                 chooseCategory(categoryIndex);
                 return true;
             }
-            if(key==GLFW.GLFW_KEY_TAB) {
+            if(key==InputConstants.KEY_TAB) {
                 String suffix=suggestions.suffix(id,category);
                 if(suffix!=null) categoryInput.setValue(category+suffix);
                 closeCategories();
@@ -302,8 +303,8 @@ public final class StructureEditor extends Screen {
             }
         }
         if(!auto&&manual.isEmpty()&&!confirmFree) {
-            minecraft.setScreen(new ConfirmScreen(yes->{
-                minecraft.setScreen(ClientState.developer?this:null);
+            minecraft.gui.setScreen(new ConfirmScreen(yes->{
+                minecraft.gui.setScreen(ClientState.developer?this:null);
                 if(yes) save(true);
             },tr("confirm_free"),tr("confirm_free_detail")));
             return;
@@ -347,7 +348,7 @@ public final class StructureEditor extends Screen {
     void result(CompoundTag response) {
         saving=false;
         if(response.getBooleanOr("ok",false)) {
-            minecraft.setScreen(parent);
+            minecraft.gui.setScreen(parent);
             return;
         }
         if(response.contains("revision")) revision=response.getLongOr("revision",0L);
@@ -424,7 +425,7 @@ public final class StructureEditor extends Screen {
             g.text(font,text,center-font.width(text)/2,lineY-4,MUTED,false);
         }
         int hoveredCategory=categoryAt(mx,my);
-        for(var widget:renderables) widget.extractRenderState(g,mx,hoveredCategory>=0?-1:my,partial);
+        super.extractRenderState(g,mx,hoveredCategory>=0?-1:my,partial);
         int edge=left+panelWidth/2;
         if(auto) g.fill(left+6,top-7,edge-2,top-5,CYAN);
         if(hidden) g.fill(edge+2,top-7,left+panelWidth-6,top-5,AMBER);
@@ -459,7 +460,7 @@ public final class StructureEditor extends Screen {
     }
 
     @Override public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event,boolean doubleClick) {
-        double x=event.x(),y=event.y(); int button=event.button();
+        double x=event.x(),y=event.y(); int button=ClientInput.buttonIndex(event.button());
         if(create&&!saving) {
             int index=categoryAt(x,y);
             if(index>=0) {
@@ -488,7 +489,7 @@ public final class StructureEditor extends Screen {
     }
 
     @Override public boolean mouseReleased(net.minecraft.client.input.MouseButtonEvent event) {
-        double x=event.x(),y=event.y(); int button=event.button();
+        double x=event.x(),y=event.y(); int button=ClientInput.buttonIndex(event.button());
         if(button==0&&!drag.isEmpty()) {
             if(dropArea().contains((int)x,(int)y)) addItem(drag);
             drag=ItemStack.EMPTY;
@@ -515,6 +516,6 @@ public final class StructureEditor extends Screen {
         return super.mouseScrolled(x,y,dx,dy);
     }
 
-    @Override public void onClose() { if(!saving) minecraft.setScreen(parent); }
+    @Override public void onClose() { if(!saving) minecraft.gui.setScreen(parent); }
     @Override public boolean isPauseScreen() { return false; }
 }

@@ -22,7 +22,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.storage.LevelResource;
-import net.neoforged.neoforge.common.util.FakePlayerFactory;
+import net.fabricmc.fabric.api.entity.FakePlayer;
 
 public final class EditorGameTests {
     public static void materialDataReadsLegacyAndPreservesComponents(GameTestHelper h) {
@@ -49,8 +49,8 @@ public final class EditorGameTests {
     }
 
     public static void hiddenPartsUseCopiedBlocksAndPreserveOriginal(GameTestHelper h) {
-        var player=FakePlayerFactory.get(h.getLevel(),new GameProfile(UUID.randomUUID(),"editor-test"));
-        player.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack());
+        var player=FakePlayer.get(h.getLevel(),new GameProfile(UUID.randomUUID(),"editor-test"));
+        player.setItemSlot(EquipmentSlot.MAINHAND,new net.minecraft.world.item.ItemStack(BuildSwarm.RAY));
         var source=BuildSwarm.id("platform");
         var cells=List.of(new Cell(BlockPos.ZERO,Blocks.COBBLESTONE.defaultBlockState(),null),
             new Cell(BlockPos.ZERO.above(),Blocks.FIRE.defaultBlockState(),null));
@@ -93,7 +93,7 @@ public final class EditorGameTests {
         var connection=new Connection(PacketFlow.SERVERBOUND);
         var channel=new EmbeddedChannel(connection);
         player.connection=new ServerGamePacketListenerImpl(server,connection,player,cookie);
-        player.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack());
+        player.setItemSlot(EquipmentSlot.MAINHAND,new net.minecraft.world.item.ItemStack(BuildSwarm.RAY));
         String fixture="fixture_"+UUID.randomUUID().toString().replace("-","");
         var id=BuildSwarm.id(fixture);
         var root=server.getWorldPath(LevelResource.DATAPACK_DIR).resolve("buildswarm_editor");

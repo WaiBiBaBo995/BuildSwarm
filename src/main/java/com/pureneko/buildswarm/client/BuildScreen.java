@@ -14,7 +14,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.fml.ModList;
 
 import static com.pureneko.buildswarm.client.SwarmUi.*;
 
@@ -22,14 +21,14 @@ public final class BuildScreen extends Screen implements ClientLibrary.Host {
     private final ClientLibrary library;
     private Identifier reveal;
     private Button rename,export,remove,capture;
-    private final ItemStack drone=BuildSwarm.DRONE.toStack();
+    private final ItemStack drone=new net.minecraft.world.item.ItemStack(BuildSwarm.DRONE);
     private EditBox search;
     private Identifier focusedId;
     private Definition displayed;
     private Component dimensions;
     private BuildStructureList structureList;
     private PreviewPane pane;
-    private Button networkToggle,confirm,edit;
+    private Button confirm,edit;
     private int toolbarX,toolbarEnd;
     private int openTicks,x,y,w,h,previewX,previewW,footer;
 
@@ -62,22 +61,8 @@ public final class BuildScreen extends Screen implements ClientLibrary.Host {
         export=addRenderableWidget(button(end-actionW*2-3,bodyY,actionW,18,ClientLibrary.tr("export"),false,b->library.export(focusedId)));
         export.setTooltip(Tooltip.create(ClientLibrary.tr("export_hint")));
         remove=addRenderableWidget(button(end-actionW,bodyY,actionW,18,ClientLibrary.tr("remove"),false,b->manage("remove")));
-        boolean hasAe=ModList.get().isLoaded("ae2");
-        addRenderableWidget(button(left,footer,hasAe?leftWidth-26:leftWidth,20,Component.translatable("buildswarm.tasks"),
-            false,b->minecraft.setScreen(new TaskScreen(this))));
-        networkToggle=null;
-        if(hasAe) {
-            var icon=new ItemStack(BuiltInRegistries.ITEM.getValue(Identifier.fromNamespaceAndPath("ae2","wireless_terminal")));
-            networkToggle=addRenderableWidget(new Button(left+leftWidth-21,footer,21,20,
-                Component.translatable("buildswarm.ae.toggle"),b->toggleNetwork(),t->t.get()) {
-                @Override protected void extractContents(GuiGraphicsExtractor g,int mouseX,int mouseY,float partial) {
-                    face(g,getX(),getY(),21,20,false,active,isHoveredOrFocused());
-                    g.item(icon,getX()+2,getY()+2);
-                    if(ClientState.aeEnabled) g.fill(getX()+14,getY()+3,getX()+18,getY()+7,ClientState.aeConnected?CYAN:AMBER);
-                }
-            });
-            requestNetworkStatus();
-        }
+        addRenderableWidget(button(left,footer,leftWidth,20,Component.translatable("buildswarm.tasks"),
+            false,b->minecraft.gui.setScreen(new TaskScreen(this))));
         int doneWidth=Math.clamp(previewW/3,45,80);
         confirm=addRenderableWidget(button(previewX,footer,previewW-doneWidth-5,20,Component.translatable("buildswarm.build"),true,b->{
             var focused=focused();
@@ -88,7 +73,7 @@ public final class BuildScreen extends Screen implements ClientLibrary.Host {
         if(focusedId==null) focusedId=ClientState.selected;
         edit=addRenderableWidget(new EditorIcon(x+w-28,pane.labelY(),false,b->{
             var entry=focused();
-            if(ClientState.developer&&entry!=null) minecraft.setScreen(new StructureEditor(this,entry));
+            if(ClientState.developer&&entry!=null) minecraft.gui.setScreen(new StructureEditor(this,entry));
         }));
         QuickWheel.menu(library);
         library.list();
@@ -115,16 +100,16 @@ public final class BuildScreen extends Screen implements ClientLibrary.Host {
             ClientLibrary.tr("capture_hint"),labelled,b->library.capture()));
         capture.active=GunData.hasBlueprint(minecraft.player.getMainHandItem());
         var paste=addRenderableWidget(new TerminalAction(capture.getRight()+2,y+3,TerminalAction.Icon.CODE,code,
-            ClientLibrary.tr("import_hint"),labelled,b->minecraft.setScreen(new BlueprintImportScreen(this))));
+            ClientLibrary.tr("import_hint"),labelled,b->minecraft.gui.setScreen(new BlueprintImportScreen(this))));
         var external=addRenderableWidget(new TerminalAction(paste.getRight()+2,y+3,TerminalAction.Icon.FILES,files,
-            QuickWheel.tr("files_hint"),labelled,b->minecraft.setScreen(new ExternalBlueprintScreen(this))));
+            QuickWheel.tr("files_hint"),labelled,b->minecraft.gui.setScreen(new ExternalBlueprintScreen(this))));
         addRenderableWidget(new TerminalAction(external.getRight()+2,y+3,TerminalAction.Icon.WHEEL,wheel,
-            QuickWheel.tr("menu_hint"),labelled,b->minecraft.setScreen(new QuickEditor(this))));
+            QuickWheel.tr("menu_hint"),labelled,b->minecraft.gui.setScreen(new QuickEditor(this))));
     }
 
     private void manage(String operation) {
         var item=library.entries.get(focusedId);
-        if(item!=null) minecraft.setScreen(new LibraryEditScreen(this,library,operation,focusedId,null,item.name(),List.of()));
+        if(item!=null) minecraft.gui.setScreen(new LibraryEditScreen(this,library,operation,focusedId,null,item.name(),List.of()));
     }
 
     private Definition focused() { return ClientState.catalog.get(focusedId); }
@@ -150,17 +135,8 @@ public final class BuildScreen extends Screen implements ClientLibrary.Host {
         confirm.active=entry!=null&&entry.buildable();
     }
 
-    private void toggleNetwork() {
-        var request=Network.message("ae_toggle");
-        request.putBoolean("enabled",!ClientState.aeEnabled);
-        Network.request(request);
-    }
-
-    private void requestNetworkStatus() { Network.request(Network.message("ae_status")); }
-
     @Override public void tick() {
         capture.active=GunData.hasBlueprint(minecraft.player.getMainHandItem());
-        if(networkToggle!=null&&++openTicks%20==0) requestNetworkStatus();
     }
 
     @Override public void extractBackground(GuiGraphicsExtractor g,int mx,int my,float partial) {
@@ -206,18 +182,13 @@ public final class BuildScreen extends Screen implements ClientLibrary.Host {
             g.centeredText(font,Component.translatable(search.getValue().isBlank()?
                 "buildswarm.select_structure":"buildswarm.ui.no_match"),previewX+previewW/2,(y+53+footer)/2-8,MUTED);
         }
-        if(networkToggle!=null) {
-            String status=!ClientState.aeEnabled?"buildswarm.ae.off":ClientState.aeConnected?"buildswarm.ae.connected":"buildswarm.ae.no_connection";
-            networkToggle.setTooltip(Tooltip.create(Component.translatable(status)
-                .append("\n").append(Component.translatable("buildswarm.ae.requires_terminal"))));
-        }
-        for(var widget:renderables) widget.extractRenderState(g,mx,my,partial);
+        super.extractRenderState(g,mx,my,partial);
         library.renderNotice(g,previewX,y+78,previewW);
         QuickWheel.notice(g,previewX,y+56,previewW);
     }
 
     @Override public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event,boolean doubleClick) {
-        double mx=event.x(),my=event.y(); int button=event.button();
+        double mx=event.x(),my=event.y(); int button=ClientInput.buttonIndex(event.button());
         if(button==1) {
             var row=structureList.entryAt(mx,my);
             if(row!=null) { QuickWheel.add(row); return true; }
@@ -234,12 +205,12 @@ public final class BuildScreen extends Screen implements ClientLibrary.Host {
         return super.mouseClicked(event,doubleClick);
     }
     @Override public boolean mouseDragged(net.minecraft.client.input.MouseButtonEvent event,double dx,double dy) {
-        double mx=event.x(),my=event.y(); int button=event.button();
+        double mx=event.x(),my=event.y(); int button=ClientInput.buttonIndex(event.button());
         return button==0&&structureList.drag(my)||displayed!=null&&pane.drag(mx,my,dx,dy,button)
             ||super.mouseDragged(event,dx,dy);
     }
     @Override public boolean mouseReleased(net.minecraft.client.input.MouseButtonEvent event) {
-        double mx=event.x(),my=event.y(); int button=event.button();
+        double mx=event.x(),my=event.y(); int button=ClientInput.buttonIndex(event.button());
         return button==0&&structureList.release()||super.mouseReleased(event);
     }
     @Override public boolean mouseScrolled(double mx,double my,double horizontal,double vertical) {

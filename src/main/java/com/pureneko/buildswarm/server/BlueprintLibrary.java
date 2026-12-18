@@ -29,10 +29,12 @@ final class BlueprintLibrary extends SavedData {
     private final Map<UUID,Entry> entries=new LinkedHashMap<>();
 
     static BlueprintLibrary get(ServerPlayer p) {
-        return p.level().getServer().overworld().getDataStorage().computeIfAbsent(
+        var level = p.level().getServer().overworld();
+        return level.getDataStorage().computeIfAbsent(
             new SavedDataType<>(com.pureneko.buildswarm.BuildSwarm.id("blueprints/" + p.getUUID()),
-                level -> new BlueprintLibrary(), level -> CompoundTag.CODEC.xmap(
-                    tag -> load(tag, level.registryAccess()), library -> library.save(new CompoundTag(), level.registryAccess()))));
+                BlueprintLibrary::new, CompoundTag.CODEC.xmap(
+                    tag -> load(tag, level.registryAccess()), library -> library.save(new CompoundTag(), level.registryAccess())),
+                    net.minecraft.util.datafix.DataFixTypes.SAVED_DATA_COMMAND_STORAGE));
     }
 
     static BlueprintLibrary load(CompoundTag root,HolderLookup.Provider lookup) {

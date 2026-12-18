@@ -2,8 +2,8 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-![Minecraft Java Edition 26.1.2](https://img.shields.io/badge/Minecraft-26.1.2-56852B)
-![NeoForge 26.1.2.71+](https://img.shields.io/badge/NeoForge-26.1.2.71%2B-D86729)
+![Minecraft Java Edition 26.3](https://img.shields.io/badge/Minecraft-26.3-56852B)
+![Fabric Loader 0.20.1+](https://img.shields.io/badge/Fabric%20Loader-0.20.1%2B-D86729)
 ![Java 25](https://img.shields.io/badge/Java-25-376F9B)
 
 Build one span of a bridge by hand. Save it as a blueprint, snap the next span to its edge,
@@ -19,12 +19,12 @@ layer. **Swarm Drones** fly out to help on larger jobs and return when the work 
 
 ## Installation
 
-Use **Minecraft Java Edition 26.1.2**, **Java 25**, and **NeoForge 26.1.2.71+** for that game version.
+Use **Minecraft Java Edition 26.3**, **Java 25**, **Fabric Loader 0.20.1+** and **Fabric API 0.170.0+26.3**.
 Put the BuildSwarm JAR in your instance’s `mods/` folder. For multiplayer, install the **same JAR**
 on the server and every client. Update both sides to [1.1.0](CHANGELOG.md) together.
 Compare the SHA-256 checksums to verify that the files match.
 
-No other mods are required. [JEI, Applied Energistics 2 and Curios](#integrations) are optional.
+Install Fabric API on both sides. [JEI](#integrations) is optional.
 
 ## First build
 
@@ -136,7 +136,7 @@ code. In the construction menu title bar, click **Share code** and type the code
 materials before saving. Press **Esc** to cancel. An invalid code stays in the field for editing.
 Importing leaves the blueprint on the Ray untouched.
 
-**Sharing across game versions.** Forge 1.20.1, NeoForge 1.21.1 and NeoForge 26.1.2 use the same `BuildSwarm:1:` format.
+**Sharing across game versions.** This branch retains the `BuildSwarm:1:` format used by Forge 1.12.2, Forge 1.20.1, NeoForge 1.21.1 and NeoForge 26.1.2. Keep world saves separate.
 
 The destination needs the same blocks and block states. Catalog entries must have matching IDs and geometry. Missing blocks, unavailable states, or changed, hidden or disabled templates cause the import to fail. The receiving world calculates material costs from its own recipes.
 
@@ -212,7 +212,7 @@ Machines and containers keep their original single-operation undo.
 Refunds return the items actually spent to the player performing the action. Excess items
 drop at their feet. Creative builds have no paid materials to refund.
 
-> **Empty storage first.** If the Ray detects items, energy, or fluids, release and hold
+> **Empty storage first.** If the Ray detects items or fluids, release and hold
 > left-click again within 10 seconds to confirm demolition. Items drop at their blocks.
 > Energy and fluids may be lost.
 
@@ -223,32 +223,18 @@ and choose **Construction tasks → Claim returned supplies**.
 
 ## Integrations
 
-These are the minimum versions BuildSwarm accepts for each optional mod.
-Check the requirements of the files you install. For example, JEI 29.54.0.123 requires NeoForge 26.1.2.99 or later.
-With JEI 29.5.0.26, open your inventory once if the recipe viewer has not started yet.
-Install GuideME with AE2. If you use `/reload`, choose Curios 15.0.1 or later to avoid
-[losing slot data on reload](https://github.com/TheIllusiveC4/Curios/pull/670).
-
-- **JEI 29.5.0.26+** (client). Click an ingredient in the construction, blueprint, or
-  import preview to see its recipes. Esc takes you back to the preview.
-- **Applied Energistics 2 26.1.10-beta+** (client and server). Enable **Use ME materials**.
-  Carry a linked, charged Wireless Terminal or Wireless Crafting Terminal within range.
-  BuildSwarm checks the offhand and inventory first. It draws from ME storage
-  first and uses your inventory for the rest. Refunds go to the player.
-- **Curios 15.0.0+** (client and server). With AE2 installed, BuildSwarm also checks accessory slots for a wireless terminal.
-- **JEI with AE2.** Transfer a structure recipe in the Pattern Encoding Terminal to set
-  the processing inputs. This replaces the input list and keeps the outputs and physical
-  pattern. For a tag, the most plentiful matching item in the network takes priority.
+Install **JEI 31.24.0.132** and **MezzConfig 0.7.4** for Fabric 26.3. Click a material in the terminal or a blueprint preview to see its recipes. Press Esc to return.
+All three file importers work independently of the original mods. This branch has no AE2 withdrawals, Curios lookup, machine presets or Create offhand import.
 
 ## Server settings
 
-Edit `config/buildswarm-server.toml` on the server or in the single-player instance.
-A matching `<world>/serverconfig/buildswarm-server.toml` overrides it for that world.
+Edit `config/buildswarm-server.properties` on the server or in the single-player instance.
+A matching `<world>/serverconfig/buildswarm-server.properties` overrides it for that world.
 
 **On shared servers**, the default `PROTECTED` policy blocks ordinary breaking.
 Any player with permission to break the affected blocks can still use the Ray
-to dismantle a structure and receive the refund. Set `ownerOrAdminOnly = true` under
-`[demolition]` to restrict that action to the builder and administrators.
+to dismantle a structure and receive the refund. Set `demolition.ownerOrAdminOnly=true`
+to restrict this to the builder and administrators. Use dotted keys such as `construction.droneSlots=2` and restart the world or server.
 
 <details>
 <summary>Configuration defaults, protection, and backups</summary>
@@ -270,9 +256,11 @@ to dismantle a structure and receive the refund. Set `ownerOrAdminOnly = true` u
 individual drops and ends whole-structure refunds. Test claim and machine mods with your
 server’s settings before relying on them.
 
+Claim mods can register placement and removal checks with `WorldSafety.PERMISSIONS`. The server also checks vanilla permissions and fires Fabric’s `PlayerBlockBreakEvents.BEFORE` before removal. Inventory checks cover vanilla containers and items and fluids exposed via Fabric Transfer API. Private storage and custom energy systems need an adapter.
+
 Back up each dimension’s `data/buildswarm/buildswarm.dat` and the Overworld’s
 `dimensions/minecraft/overworld/data/buildswarm/blueprints/<UUID>.dat` and `dimensions/minecraft/overworld/data/buildswarm/quick_slots/<UUID>.dat` files together with chunks, player data, and data packs.
-The client file `config/buildswarm-client.toml` controls menu blur (`uiShader`), sound effects
+The client file `config/buildswarm-client.properties` controls menu blur (`uiShader`), sound effects
 (`constructionSounds`), and volume (`soundVolume`).
 
 </details>
@@ -354,33 +342,28 @@ data/<namespace>/buildswarm/categories/<group>.json
 
 ## Development
 
-[Assembly adapters and isolated benchmarks](docs/assemblies-and-benchmarks.md)
+[Assembly adapters and game tests](docs/assemblies-and-benchmarks.md)
 
 Use **JDK 25** and the included Gradle wrapper. On macOS or Linux, use `./gradlew`.
 
 ```powershell
 .\gradlew.bat build
 .\gradlew.bat runClient
-.\gradlew.bat runGameTestServer
-.\gradlew.bat runGameTestServer -PwithoutJei
-.\gradlew.bat runGameTestServer -PwithAe2 -PwithCurios
+.\gradlew.bat runGameTest
+.\gradlew.bat runClientTest
+.\gradlew.bat runClientTest -PwithJei
 ```
 
-Find the JAR in `build/libs/buildswarm-26.1.2-neoforge-1.1.0.jar`.
+Find the JAR in `build/libs/buildswarm-26.3-fabric-1.1.0.jar`.
 
-Use `-PwithAe2` to load AE2 and GuideME. Add `-PwithCurios` to test accessory slots.
-The default versions match the minimums above. To test other builds, pass Modrinth version IDs
-with `-PjeiVersion`, `-Pae2Version`, and `-PcuriosVersion`. Use `-PguideMeVersion` to select GuideME
-and `-PmezzConfigVersion` to add MezzConfig when needed.
+Add `-PwithJei` to load JEI and MezzConfig. Client tests use a separate test world.
+See `run-gametest/reports/buildswarm-tests.xml` for game test results. Normal builds exclude the client test entrypoint.
 
 To regenerate just the sample structures and recipes,
 run `node tools/generate-assets.mjs --examples-only`. A normal build does not require Node.js.
 
-When distributing a build, use `-PsourceUrl=<URL>` to link to the corresponding source
-commit from the in-game mod list. The default link points to this branch.
-
 [Build configuration](build.gradle) · [Port validation](VALIDATION.json) ·
-[Mod metadata](src/main/resources/META-INF/neoforge.mods.toml)
+[Mod metadata](src/main/resources/fabric.mod.json)
 
 ## Licensing
 

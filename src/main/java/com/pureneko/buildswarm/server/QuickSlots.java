@@ -25,7 +25,8 @@ final class QuickSlots extends SavedData {
     static QuickSlots get(ServerPlayer player) {
         return player.level().getServer().overworld().getDataStorage().computeIfAbsent(
             new SavedDataType<>(com.pureneko.buildswarm.BuildSwarm.id("quick_slots/"+player.getUUID()),
-                level -> new QuickSlots(), level -> CompoundTag.CODEC.xmap(QuickSlots::load,QuickSlots::save)));
+                QuickSlots::new, CompoundTag.CODEC.xmap(QuickSlots::load,QuickSlots::save),
+                net.minecraft.util.datafix.DataFixTypes.SAVED_DATA_COMMAND_STORAGE));
     }
     static void handle(ServerPlayer player,CompoundTag input) {
         var data=get(player);

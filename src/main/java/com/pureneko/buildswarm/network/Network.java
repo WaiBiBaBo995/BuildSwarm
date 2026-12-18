@@ -8,8 +8,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.*;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.neoforge.network.PacketDistributor;
-import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import net.fabricmc.fabric.api.networking.v1.*;
 
 public final class Network {
     public static Consumer<CompoundTag> clientReceiver = tag -> {};
@@ -24,18 +23,17 @@ public final class Network {
         public static final StreamCodec<RegistryFriendlyByteBuf,Update> CODEC = StreamCodec.composite(ByteBufCodecs.COMPOUND_TAG,Update::tag,Update::new);
         @Override public Type<Update> type() { return TYPE; }
     }
-    public static void register(RegisterPayloadHandlersEvent event) {
-        // Both peers must distinguish a review from a projection and support structure picking.
-        var r = event.registrar("11");
-        r.playToServer(Request.TYPE,Request.CODEC,(packet,ctx) -> ctx.enqueueWork(() -> {
-            if(ctx.player() instanceof ServerPlayer player) ServerActions.handle(player,packet.tag());
-        }));
-        r.playToClient(Update.TYPE,Update.CODEC,(packet,ctx) -> ctx.enqueueWork(() -> REASSEMBLER.accept(packet.tag()).ifPresent(clientReceiver)));
+    public static Consumer<Request> sender;
+    public static void register() {
+        PayloadTypeRegistry.serverboundPlay().register(Request.TYPE,Request.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(Update.TYPE,Update.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(Request.TYPE,(packet,ctx) -> ServerActions.handle(ctx.player(),packet.tag()));
     }
+    public static void receive(Update packet) { REASSEMBLER.accept(packet.tag()).ifPresent(clientReceiver); }
     public static CompoundTag message(String op) { var t = new CompoundTag(); t.putString("op",op); return t; }
-    public static void send(ServerPlayer player,CompoundTag tag) { if(player.connection.hasChannel(Update.TYPE)) for(var part:PacketCompression.encode(tag)) PacketDistributor.sendToPlayer(player,new Update(part)); }
+    public static void send(ServerPlayer player,CompoundTag tag) { if(player.connection!=null && ServerPlayNetworking.canSend(player, Update.TYPE)) for(var part:PacketCompression.encode(tag)) ServerPlayNetworking.send(player,new Update(part)); }
     public static void sendToTracking(ServerPlayer player,CompoundTag tag) {
-        PacketDistributor.sendToPlayersTrackingEntity(player,new Update(tag));
+        for (var observer : PlayerLookup.tracking(player)) send(observer,tag);
     }
-    public static void request(CompoundTag tag) { net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(new Request(tag)); }
+    public static void request(CompoundTag tag) { sender.accept(new Request(tag)); }
 }

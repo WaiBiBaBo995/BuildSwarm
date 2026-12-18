@@ -67,10 +67,10 @@ public record Material(String id, int count, DataComponentPatch components) {
         if (stack.isEmpty()) return false;
         boolean item = id.startsWith("#") ? stack.is(TagKey.create(Registries.ITEM, Identifier.parse(id.substring(1)))) : BuiltInRegistries.ITEM.getKey(stack.getItem()).toString().equals(id);
         if (!item) return false;
-        for (var e : components.entrySet()) {
-            var actual = stack.get(e.getKey());
-            if (e.getValue().isPresent() ? !Objects.equals(actual, e.getValue().get()) : actual != null) return false;
-        }
+        var changes = components.split();
+        for (var added : changes.added())
+            if (!Objects.equals(stack.get(added.type()),added.value())) return false;
+        for (var removed : changes.removed()) if (stack.has(removed)) return false;
         return true;
     }
     public ItemStack icon() {

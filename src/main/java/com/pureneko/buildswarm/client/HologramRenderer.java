@@ -1,15 +1,14 @@
 package com.pureneko.buildswarm.client;
 
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
+
 import com.pureneko.buildswarm.util.TagIO;
 import com.mojang.blaze3d.vertex.*;
-import com.mojang.blaze3d.pipeline.*;
-import com.mojang.blaze3d.platform.CompareOp;
+import com.mojang.renderpearl.api.pipeline.*;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
 import net.minecraft.client.renderer.rendertype.*;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
-import net.minecraft.client.renderer.feature.ItemFeatureRenderer;
-import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
-import net.minecraft.client.renderer.feature.ModelPartFeatureRenderer;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.util.ARGB;
 import com.mojang.math.Axis;
@@ -24,12 +23,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.*;
 import net.minecraft.world.phys.*;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 
-@EventBusSubscriber(modid=BuildSwarm.ID,value=Dist.CLIENT)
 public final class HologramRenderer {
     private static final float SKY_R=0x87/255f, SKY_G=0xCE/255f, SKY_B=0xEB/255f;
     // Show the entire selection, including the back of the box, without changing world depth.
@@ -44,14 +38,13 @@ public final class HologramRenderer {
     private static final RenderPipeline UPCOMING_PIPELINE=RenderPipeline.builder(RenderPipelines.BLOCK_SNIPPET)
         .withLocation(BuildSwarm.id("pipeline/upcoming")).withShaderDefine("ALPHA_CUTOUT",0.01f)
         .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
-        .withDepthStencilState(new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL,false)).build();
+        .withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL,false)).build();
     private static final RenderType UPCOMING=RenderType.create("buildswarm_upcoming",RenderSetup.builder(UPCOMING_PIPELINE)
         .useLightmap().withTexture("Sampler0",TextureAtlas.LOCATION_BLOCKS).sortOnUpload().createRenderSetup());
 
-    static void registerPipelines(net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent event) {
-        event.registerPipeline(FACE_PIPELINE);
-        event.registerPipeline(EDGE_PIPELINE);
-        event.registerPipeline(UPCOMING_PIPELINE);
+    static void registerPipelines() {
+        for(var pipeline:List.of(FACE_PIPELINE,EDGE_PIPELINE,UPCOMING_PIPELINE,ScanBeam.PIPELINE,ModeWheelRender.PIPELINE))
+            RenderPipelines.register(pipeline);
     }
 
     private static final SwarmDroneModel DRONE_MODEL=new SwarmDroneModel();
@@ -85,25 +78,21 @@ public final class HologramRenderer {
     private static Vec3 point(CompoundTag tag,String prefix) {
         return new Vec3(tag.getDoubleOr(prefix+"X",0),tag.getDoubleOr(prefix+"Y",0),tag.getDoubleOr(prefix+"Z",0));
     }
-    @SubscribeEvent public static void highlights(RenderLevelStageEvent.AfterLevel event) {
-        if(ClientState.mode==ClientState.Mode.DEMOLISH&&ClientInput.holding()) demolitionHighlights(event);
-    }
-    @SubscribeEvent public static void render(RenderLevelStageEvent.AfterTranslucentBlocks event) {
+    public static void render(LevelRenderContext event) {
         var mc=Minecraft.getInstance(); if(mc.level==null||mc.player==null) { reset(); return; }
         if(lastLevel!=mc.level) { reset(); lastLevel=mc.level; }
-        var pose=event.getPoseStack(); var buffers=mc.renderBuffers().bufferSource(); var cam=event.getLevelRenderState().cameraRenderState.pos;
+        var pose=event.poseStack(); var buffers=new FrameGeometry(); var cam=event.levelState().cameraRenderState.pos;
         if(ClientInput.holding()) {
             if(ClientState.mode==ClientState.Mode.BUILD&&ClientState.origin!=null&&!ClientState.parts().isEmpty()) {
                 if(ClientState.snap!=null) {
                     // Draw the contact marker before the translucent blocks write depth.
                     highlightSnap(pose,buffers,cam,ClientState.snap);
-                    buffers.endBatch(RenderTypes.lines());
                 }
                 ghost(event,pose,buffers,cam);
             } else Projection.clear();
             if(ClientState.mode==ClientState.Mode.COPY||(ClientState.mode==ClientState.Mode.BUILD&&ClientState.paste)) for(var summary:ClientState.structures) {
                 var box=bounds(summary); boolean chosen=ClientState.selection.contains(TagIO.getUUID(summary,"Id"));
-                if(event.getLevelRenderState().cameraRenderState.cullFrustum.isVisible(box)) line(pose,buffers,box,cam,chosen?1f:0.9f,chosen?0.30f:0.75f,chosen?0.10f:0.32f,0.9f);
+                if(event.levelState().cameraRenderState.cullFrustum.isVisible(box)) line(pose,buffers,box,cam,chosen?1f:0.9f,chosen?0.30f:0.75f,chosen?0.10f:0.32f,0.9f);
             }
             if(ClientState.mode==ClientState.Mode.COPY&&ClientState.cornerA!=null) {
                 var end=ClientState.cornerB==null?ClientState.cornerA:ClientState.cornerB;
@@ -111,21 +100,18 @@ public final class HologramRenderer {
                 line(pose,buffers,box,cam,1,1,1,1);
             }
         }
+        if(ClientState.mode==ClientState.Mode.DEMOLISH&&ClientInput.holding()) demolitionHighlights(event,pose,buffers);
         drones(event,pose,buffers,cam);
         RayEmitter.clear();
-        renderMaterials(pose,buffers,cam);
-        buffers.endLastBatch();
-        buffers.endBatch(RenderTypes.translucentMovingBlock()); buffers.endBatch(RenderTypes.lines());
+        buffers.submit(event.submitNodeCollector());
+        renderMaterials(pose,event.submitNodeCollector(),cam);
     }
-    private static void demolitionHighlights(RenderLevelStageEvent event) {
-        var pose=new PoseStack();
-        pose.mulPose(new org.joml.Matrix4f(event.getModelViewMatrix()));
-        var camera=event.getLevelRenderState().cameraRenderState.pos;
-        var buffers=Minecraft.getInstance().renderBuffers().bufferSource();
+    private static void demolitionHighlights(LevelRenderContext event,PoseStack pose,FrameGeometry buffers) {
+        var camera=event.levelState().cameraRenderState.pos;
         var hovered=ClientState.hoveredStructure();
         for(var summary:ClientState.structures) {
             var box=bounds(summary);
-            if(!event.getLevelRenderState().cameraRenderState.cullFrustum.isVisible(box)) continue;
+            if(!event.levelState().cameraRenderState.cullFrustum.isVisible(box)) continue;
             var id=TagIO.getUUID(summary,"Id");
             boolean chosen=ClientState.selection.contains(id);
             if(!chosen&&!id.equals(hovered)) {
@@ -135,12 +121,9 @@ public final class HologramRenderer {
             var local=box.move(-camera.x,-camera.y,-camera.z);
             float green=chosen?0.16f:0.67f;
             fillBox(pose,buffers.getBuffer(FACES),local,ARGB.colorFromFloat(0.12f,1f,green,0.1f));
-            ShapeRenderer.renderShape(pose,buffers.getBuffer(EDGES),Shapes.create(local),0,0,0,
-                ARGB.colorFromFloat(0.95f,1f,green,0.1f),2f);
+            outline(pose,buffers.getBuffer(EDGES),local,
+                ARGB.colorFromFloat(0.95f,1f,green,0.1f));
         }
-        buffers.endBatch(FACES);
-        buffers.endBatch(EDGES);
-        buffers.endBatch(RenderTypes.lines());
     }
 
     private static final int[] FACES_ORDER={0,1,3,2, 4,6,7,5, 0,4,5,1, 2,3,7,6, 0,2,6,4, 1,5,7,3};
@@ -150,7 +133,7 @@ public final class HologramRenderer {
             (float)((i&4)==0?box.minZ:box.maxZ)).setColor(color);
     }
 
-    private static void highlightSnap(PoseStack pose,MultiBufferSource buffers,Vec3 camera,SnapTarget snap) {
+    private static void highlightSnap(PoseStack pose,FrameGeometry buffers,Vec3 camera,SnapTarget snap) {
         var lines=buffers.getBuffer(RenderTypes.lines());
         var center=Vec3.atCenterOf(snap.block()).relative(snap.surface(),0.506).subtract(camera);
         var normal=Vec3.atLowerCornerOf(snap.surface().getUnitVec3i());
@@ -162,7 +145,7 @@ public final class HologramRenderer {
             edge(lines,pose,middle.subtract(half),middle.add(half),0xFF26FFFF);
         }
     }
-    private static void ghost(RenderLevelStageEvent e,PoseStack pose,MultiBufferSource.BufferSource buffers,Vec3 camera) {
+    private static void ghost(LevelRenderContext e,PoseStack pose,FrameGeometry buffers,Vec3 camera) {
         var mc=Minecraft.getInstance();
         var parts=ClientState.parts();
         var projection=Projection.of(parts,ClientState.rotation);
@@ -171,7 +154,7 @@ public final class HologramRenderer {
             :ClientInput.batchLayout(ClientState.batchStart,ClientState.origin,size,Config.MAX_BATCH.get());
         var origin=(ClientState.batchStart==null?ClientState.origin:ClientState.batchStart).subtract(projection.offset);
         int rendered=0;
-        var frustum=e.getLevelRenderState().cameraRenderState.cullFrustum;
+        var frustum=e.levelState().cameraRenderState.cullFrustum;
         var cursor=new BlockPos.MutableBlockPos();
         for(int i=0;i<layout[2];i++) {
             var start=origin.offset(i*layout[0]*size.getX(),0,i*layout[1]*size.getZ());
@@ -195,7 +178,7 @@ public final class HologramRenderer {
                     if(!frustum.isVisible(new AABB(cursor))) continue;
                     pose.pushPose();
                     pose.translate(cursor.getX()-camera.x,cursor.getY()-camera.y,cursor.getZ()-camera.z);
-                    MultiBufferSource tinted=type->new Tint(buffers.getBuffer(type),
+                    FrameGeometry.Sink tinted=type->new Tint(buffers.getBuffer(type),
                             conflict?1f:SKY_R,conflict?0.10f:SKY_G,conflict?0.18f:SKY_B,0.38f);
                     part.model.draw(c,pose,tinted,faces);
                     pose.popPose();
@@ -205,7 +188,7 @@ public final class HologramRenderer {
             }
         }
     }
-    private static void drones(RenderLevelStageEvent e,PoseStack pose,MultiBufferSource.BufferSource buffers,Vec3 camera) {
+    private static void drones(LevelRenderContext e,PoseStack pose,FrameGeometry buffers,Vec3 camera) {
         var mc=Minecraft.getInstance(); long now=System.nanoTime()/1_000_000; Set<UUID> alive=new HashSet<>();
         for(var job:ClientState.jobs) {
             var id=TagIO.getUUID(job,"Id"); alive.add(id); var old=flights.get(id);
@@ -235,12 +218,11 @@ public final class HologramRenderer {
             boolean scanning=alive.contains(entry.getKey())&&flight.returned()==0&&tag.getIntOr("LaunchTicks",0)==0&&!tag.getBooleanOr("Paused",false)&&!upcoming.isEmpty();
             if(scanning) {
                 var model=new PreviewBlocks(upcoming,true);
-                for(var cell:upcoming) if(e.getLevelRenderState().cameraRenderState.cullFrustum.isVisible(new AABB(cell.pos()))&&mc.level.getBlockState(cell.pos()).canBeReplaced()) {
+                for(var cell:upcoming) if(e.levelState().cameraRenderState.cullFrustum.isVisible(new AABB(cell.pos()))&&mc.level.getBlockState(cell.pos()).canBeReplaced()) {
                     pose.pushPose(); pose.translate(cell.pos().getX()-camera.x,cell.pos().getY()-camera.y,cell.pos().getZ()-camera.z);
                     model.draw(cell,pose,type->new Tint(buffers.getBuffer(type==RenderTypes.translucentMovingBlock()?UPCOMING:type),1,0.68f,0.24f,0.28f));
                     pose.popPose();
                 }
-                buffers.endBatch(UPCOMING);
                 double half=tag.getDoubleOr("Width",0d)/2;
                 line(pose,buffers,new AABB(x-half,y,z-half,x+half,y+height,z+half),camera,1,0.6f,0.12f,0.26f);
             }
@@ -258,12 +240,10 @@ public final class HologramRenderer {
                     ?now-(24-tag.getIntOr("LaunchTicks",0))*50L:flight.appeared();
                 if(!drone.update(home,target,scanning,now,appeared,flight.returned(),open)) continue;
                 var center=drone.center(now,tag.getBooleanOr("Paused",false));
-                if(!e.getLevelRenderState().cameraRenderState.cullFrustum.isVisible(SwarmDroneModel.bounds(center))) continue;
+                if(!e.levelState().cameraRenderState.cullFrustum.isVisible(SwarmDroneModel.bounds(center))) continue;
                 if(vertices==null) vertices=buffers.getBuffer(DRONE_LAYER);
                 DRONE_MODEL.render(pose,vertices,center,camera,drone,now,i);
             }
-            // Finish the opaque batch before switching buffers for translucent scan fans.
-            if(vertices!=null) buffers.endBatch(DRONE_LAYER);
             var beams=flight.beams();
             if(!scanning||(count==0&&(owner==null||!owner.getMainHandItem().is(BuildSwarm.RAY)))) {
                 beams.clear();
@@ -272,9 +252,8 @@ public final class HologramRenderer {
             while(beams.size()<emitters) beams.add(new ScanBeam());
             for(int i=0;i<emitters;i++) {
                 var source=count==0?RayEmitter.position(owner,e):SwarmDroneModel.lens(flight.drones().get(i),now,camera);
-                beams.get(i).draw(mc.level,pose,buffers,mc.gameRenderer.getMainCamera(),source,upcoming,i,emitters,count>0,now,flight.appeared());
+                beams.get(i).draw(mc.level,pose,buffers,mc.gameRenderer.mainCamera(),source,upcoming,i,emitters,count>0,now,flight.appeared());
             }
-            buffers.endBatch(ScanBeam.LAYER);
         }
     }
     private static void edge(VertexConsumer buffer,PoseStack pose,Vec3 a,Vec3 b,int color) {
@@ -282,12 +261,8 @@ public final class HologramRenderer {
         for(var v:List.of(a,b)) buffer.addVertex(pose.last().pose(),(float)v.x,(float)v.y,(float)v.z)
             .setColor(color).setNormal(pose.last(),(float)d.x,(float)d.y,(float)d.z).setLineWidth(2f);
     }
-    private static final ModelFeatureRenderer MODEL_RENDERER=new ModelFeatureRenderer();
-    private static final ModelPartFeatureRenderer PART_RENDERER=new ModelPartFeatureRenderer();
-    private static final ItemFeatureRenderer ITEM_RENDERER=new ItemFeatureRenderer();
-    private static void renderMaterials(PoseStack pose,MultiBufferSource.BufferSource buffers,Vec3 camera) {
+    private static void renderMaterials(PoseStack pose,SubmitNodeCollector nodes,Vec3 camera) {
         if(materials.isEmpty()) return;
-        var nodes=new SubmitNodeStorage();
         var mc=Minecraft.getInstance(); long now=System.nanoTime()/1_000_000;
         for(var iterator=materials.iterator();iterator.hasNext();) {
             var particle=iterator.next(); double t=(now-particle.start())/(double)particle.duration();
@@ -297,28 +272,22 @@ public final class HologramRenderer {
             var pos=path.at(t).subtract(camera);
             var axis=path.axis();
             pose.pushPose(); pose.translate(pos.x,pos.y,pos.z);
-            pose.mulPose(Axis.YP.rotation(path.yaw()));
-            pose.mulPose(new org.joml.Quaternionf().rotationAxis(MaterialMotion.rotation(t),(float)axis.x,(float)axis.y,(float)axis.z));
+            pose.rotate(Axis.YP.rotation(path.yaw()));
+            pose.rotate(new org.joml.Quaternionf().rotationAxis(MaterialMotion.rotation(t),(float)axis.x,(float)axis.y,(float)axis.z));
             float scale=MaterialMotion.scale(t,pos.length()); pose.scale(scale,scale,scale);
             var state=new ItemStackRenderState();
             mc.getItemModelResolver().updateForTopItem(state,particle.item(),ItemDisplayContext.FIXED,mc.level,null,0);
             state.submit(pose,nodes,15728880,OverlayTexture.NO_OVERLAY,0);
             pose.popPose();
         }
-        for(var batch:nodes.getSubmitsPerOrder().values()) {
-            var outlines=mc.renderBuffers().outlineBufferSource();
-            var breaking=mc.renderBuffers().crumblingBufferSource();
-            MODEL_RENDERER.renderSolid(batch,buffers,outlines,breaking);
-            PART_RENDERER.renderSolid(batch,buffers,outlines,breaking);
-            ITEM_RENDERER.renderSolid(batch,buffers,outlines);
-            MODEL_RENDERER.renderTranslucent(batch,buffers,outlines,breaking);
-            PART_RENDERER.renderTranslucent(batch,buffers,outlines,breaking);
-            ITEM_RENDERER.renderTranslucent(batch,buffers,outlines);
-        }
-        buffers.endBatch();
     }
     private static AABB bounds(CompoundTag t) { var min=t.getIntArray("Min").orElseThrow(); var max=t.getIntArray("Max").orElseThrow(); return new AABB(min[0],min[1],min[2],max[0],max[1],max[2]); }
-    private static void line(PoseStack pose,MultiBufferSource buffers,AABB box,Vec3 camera,float r,float g,float b,float a) { ShapeRenderer.renderShape(pose,buffers.getBuffer(RenderTypes.lines()),Shapes.create(box),-camera.x,-camera.y,-camera.z,ARGB.colorFromFloat(a,r,g,b),2f); }
+    private static void line(PoseStack pose,FrameGeometry buffers,AABB box,Vec3 camera,float r,float g,float b,float a) {
+        outline(pose,buffers.getBuffer(RenderTypes.lines()),box.move(-camera.x,-camera.y,-camera.z),ARGB.colorFromFloat(a,r,g,b));
+    }
+    private static void outline(PoseStack pose, VertexConsumer sink, AABB box,int color) {
+        Shapes.create(box).forAllEdges((x,y,z,u,v,w) -> edge(sink,pose,new Vec3(x,y,z),new Vec3(u,v,w),color));
+    }
     private record Tint(VertexConsumer target,float r,float g,float b,float a) implements VertexConsumer {
         @Override public VertexConsumer addVertex(float x,float y,float z) { target.addVertex(x,y,z); return this; }
         @Override public VertexConsumer setColor(int red,int green,int blue,int alpha) { target.setColor((int)(red*r),(int)(green*g),(int)(blue*b),(int)(alpha*a)); return this; }
@@ -327,6 +296,7 @@ public final class HologramRenderer {
         @Override public VertexConsumer setUv(float u,float v) { target.setUv(u,v); return this; }
         @Override public VertexConsumer setUv1(int u,int v) { target.setUv1(u,v); return this; }
         @Override public VertexConsumer setUv2(int u,int v) { target.setUv2(u,v); return this; }
+        @Override public VertexConsumer setUv3(float u,float v) { target.setUv3(u,v); return this; }
         @Override public VertexConsumer setNormal(float x,float y,float z) { target.setNormal(x,y,z); return this; }
     }
 }

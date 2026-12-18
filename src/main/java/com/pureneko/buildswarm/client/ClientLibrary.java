@@ -209,7 +209,7 @@ final class ClientLibrary {
                 var parent=screen instanceof BlueprintImportScreen dialog?dialog.parent:screen instanceof ExternalImport ext?ext.parent:screen;
                 var previewScreen=new LibraryEditScreen(parent,this,"save",null,TagIO.getUUID(t,"token"),t.getStringOr("name",""),readParts(t));
                 previewScreen.projectionOnly=t.getBooleanOr("projectionOnly",false);
-                mc.setScreen(previewScreen);
+                mc.gui.setScreen(previewScreen);
             }
             case "export" -> {
                 // Only a response to this screen's explicit export click may write the clipboard.
@@ -224,7 +224,7 @@ final class ClientLibrary {
                     requested=null;
                     if(TagIO.getUUID(t,"id").equals(ClientState.personalProjection)) ClientState.clearProjection();
                 }
-                mc.setScreen(menu);
+                mc.gui.setScreen(menu);
                 notice(action.equals("remove")?tr("removed"):tr("saved",entries.get(id).name()),false);
             }
         }

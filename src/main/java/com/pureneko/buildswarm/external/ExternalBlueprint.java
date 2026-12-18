@@ -201,11 +201,11 @@ public record ExternalBlueprint(String name,List<Region> regions) {
         var result=new ListTag();
         for(var value:input) {
             if(!(value instanceof CompoundTag state)) throw invalid();
-            String name=state.getStringOr("Name", "");
+            String name=state.getStringOr("Name", state.getStringOr("id", ""));
             if(name.isBlank()||name.length()>256) throw invalid();
             var clean=new CompoundTag();
             clean.putString("Name",name);
-            var props=state.getCompoundOrEmpty("Properties");
+            var props=state.getCompoundOrEmpty(state.contains("Properties")?"Properties":"properties");
             if(props.size()>128) throw invalid();
             for(String key:props.keySet())
                 if(!(props.get(key) instanceof StringTag)||key.length()>128||props.getStringOr(key, "").length()>256) throw invalid();

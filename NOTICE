@@ -13,8 +13,8 @@ This Source Code Form is subject to the terms of the Mozilla Public
 License, v. 2.0. If a copy of the MPL was not distributed with this
 file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-See LICENSE for the full terms. In a JAR, the displayURL field in
-META-INF/neoforge.mods.toml links to the source for that build.
+See LICENSE for the full terms. In a JAR, the contact.sources field in
+fabric.mod.json links to the source for that build.
 
 Artwork (CC-BY-4.0)
 
@@ -26,7 +26,7 @@ relative to src/main/resources/ in the repository or the root of the JAR.
     assets/buildswarm/textures/
 
 In this port, the Constructor Ray demolition selector moved from the model
-overrides to the Minecraft 26.1.2 item definition. Geometry and textures
+overrides to the Minecraft 26.3 item definition. Geometry and textures
 are unchanged.
 
 When sharing this artwork, credit PureNeko, retain the attribution and

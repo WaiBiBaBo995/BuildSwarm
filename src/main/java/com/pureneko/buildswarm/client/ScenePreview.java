@@ -6,7 +6,7 @@ import java.util.*;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.render.pip.PictureInPictureRenderer;
-import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.state.gui.pip.PictureInPictureRenderState;
 import org.joml.Matrix3x2f;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -33,10 +33,10 @@ public final class ScenePreview {
         prepare(parts);
         if(background) g.fill(x,y,x+width,y+height,0xFF121218);
         var matrix=new Matrix3x2f(g.pose());
-        var clip=g.peekScissorStack();
+        var clip=g.scissorStack.peek();
         var area=new ScreenRectangle(x,y,width,height).transformMaxBounds(matrix);
         var visible=clip==null?area:area.intersection(clip);
-        if(visible!=null) g.submitPictureInPictureRenderState(new Frame(x,y,x+width,y+height,matrix,clip,visible,
+        if(visible!=null) g.guiRenderState.addPicturesInPictureState(new Frame(x,y,x+width,y+height,matrix,clip,visible,
             cached,models,bounds,yaw,pitch,zoom,panX,panY));
     }
 
@@ -48,16 +48,17 @@ public final class ScenePreview {
     }
 
     static final class Renderer extends PictureInPictureRenderer<Frame> {
-        Renderer(MultiBufferSource.BufferSource source) { super(source); }
         @Override public Class<Frame> getRenderStateClass() { return Frame.class; }
         @Override protected String getTextureLabel() { return "BuildSwarm structure"; }
         @Override protected float getTranslateY(int height,int guiScale) { return height/2f; }
-        @Override protected void renderToTexture(Frame frame,PoseStack pose) {
-            renderModel(frame,pose,bufferSource);
+        @Override protected void renderToTexture(Frame frame,PoseStack pose,SubmitNodeCollector nodes) {
+            var geometry=new FrameGeometry();
+            renderModel(frame,pose,geometry::getBuffer);
+            geometry.submit(nodes);
         }
     }
 
-    private static void renderModel(Frame frame,PoseStack pose,MultiBufferSource buffers) {
+    private static void renderModel(Frame frame,PoseStack pose,FrameGeometry.Sink buffers) {
         var box=frame.footprint();
         var min=box.min(); var max=box.max(); var anchor=box.anchor();
         int width=frame.x1()-frame.x0(),height=frame.y1()-frame.y0();
@@ -72,7 +73,7 @@ public final class ScenePreview {
         double cp=Math.abs(Math.cos(Math.toRadians(pitch))),sp=Math.abs(Math.sin(Math.toRadians(pitch)));
         double projectedWidth=sx*cy+sz*syaw,projectedHeight=sy*cp+(sx*syaw+sz*cy)*sp;
         float scale=(float)(Math.min(width/projectedWidth,height/projectedHeight)*0.87)*zoom;
-        pose.scale(scale,-scale,-scale); pose.mulPose(Axis.XP.rotationDegrees(pitch)); pose.mulPose(Axis.YP.rotationDegrees(yaw));
+        pose.scale(scale,-scale,-scale); pose.rotate(Axis.XP.rotationDegrees(pitch)); pose.rotate(Axis.YP.rotationDegrees(yaw));
         pose.translate(-anchor.getX()-min.getX()-sx/2,-anchor.getY()-min.getY()-sy/2,-anchor.getZ()-min.getZ()-sz/2);
         double angle=Math.toRadians(yaw);
         int view=PreviewSurface.view(-Math.sin(angle),pitch,Math.cos(angle));

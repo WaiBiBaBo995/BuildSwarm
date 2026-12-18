@@ -1,6 +1,6 @@
 package com.pureneko.buildswarm.client;
 
-import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.blaze3d.vertex.*;
 import com.pureneko.buildswarm.data.Definition;
 import com.pureneko.buildswarm.data.QuickLayout;
@@ -79,7 +79,7 @@ final class QuickDial implements AutoCloseable {
         ModeWheelRender.draw(g,radius,inner,angle,0,0,hover<0?0:1);
         var pose=new Matrix3x2f(g.pose());
         var bounds=new ScreenRectangle(-radius,-radius,radius*2,radius*2).transformMaxBounds(pose);
-        g.submitGuiElementRenderState(new Sectors(pose,radius,inner,hover,bounds));
+        g.guiRenderState.addGuiElement(new Sectors(pose,radius,inner,hover,bounds));
         int mid=(radius+inner)/2;
         for(int i=0;i<QuickLayout.SLOTS;i++) {
             int x=(int)Math.round(Math.sin(i*STEP)*mid);

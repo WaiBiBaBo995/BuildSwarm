@@ -4,7 +4,6 @@ import com.pureneko.buildswarm.util.TagIO;
 import com.pureneko.buildswarm.util.UserMessageException;
 import com.pureneko.buildswarm.*;
 import com.pureneko.buildswarm.data.*;
-import com.pureneko.buildswarm.compat.Ae2Integration;
 import com.pureneko.buildswarm.item.GunData;
 import com.pureneko.buildswarm.network.Network;
 import com.pureneko.buildswarm.util.Rules;
@@ -16,10 +15,8 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.*;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.*;
-import net.neoforged.fml.ModList;
 
 public final class ServerActions {
-    public static final String AE_MATERIALS="BuildSwarmUseMeMaterials";
     public static final Map<UUID,Session> SESSIONS=new HashMap<>();
     public static final class Session {
         public BlockPos cornerA,cornerB;
@@ -35,7 +32,7 @@ public final class ServerActions {
         public final LinkedHashSet<UUID> selection=new LinkedHashSet<>();
         final Set<UUID> stroke=new HashSet<>();
         List<UUID> demolishing=List.of(),warned=List.of();
-        long warningUntil,lastHeartbeat,lastExpensive=-100,lastSync=-100,lastAeStatus=-100,lastAeToggle=-100,packetTick=-1,lastRevision=-1;
+        long warningUntil,lastHeartbeat,lastExpensive=-100,lastSync=-100,packetTick=-1,lastRevision=-1;
         int progress,total,packets;
         boolean requireRelease,confirmedContents,trackingJobs;
     }
@@ -44,7 +41,7 @@ public final class ServerActions {
         if(op.equals("drone_click")) { droneClick(p,t); return; }
         // The tool can leave the hand while an open menu or a paste response exits demolition.
         boolean clearRay=op.equals("ray_mode")&&!t.getBooleanOr("demolish", false);
-        if(!clearRay&&(p.isSpectator()||(!p.getMainHandItem().is(BuildSwarm.RAY)&&!op.equals("ae_transfer")&&!op.equals("developer")))) {
+        if(!clearRay&&(p.isSpectator()||(!p.getMainHandItem().is(BuildSwarm.RAY)&&!op.equals("developer")))) {
             if(op.equals("build")) buildResult(p,t,false);
             if(op.equals("editor_save")) WorldStructurePack.failure(p,new UserMessageException("editor.gun"));
             if(op.equals("library")) LibraryActions.failed(p,t,new UserMessageException("editor.gun"));
@@ -82,20 +79,6 @@ public final class ServerActions {
                     WorldStructurePack.save(p,s,t);
                 }
                 case "demo_hover" -> Network.send(p,demolitionHover(p));
-                case "ae_status" -> {
-                    if(now-s.lastAeStatus>=10) { s.lastAeStatus=now; sendAeStatus(p); }
-                }
-                case "ae_toggle" -> {
-                    if(ModList.get().isLoaded("ae2")&&now-s.lastAeToggle>=3) {
-                        s.lastAeToggle=now;
-                        p.getPersistentData().putBoolean(AE_MATERIALS,t.getBooleanOr("enabled", false));
-                        sendAeStatus(p);
-                    } else sendAeStatus(p);
-                }
-                case "ae_transfer" -> {
-                    expensive(s,now);
-                    if(ModList.get().isLoaded("ae2")) Ae2Integration.transfer(p,t);
-                }
                 case "sync" -> { if(now-s.lastSync>=20) { s.lastSync=now; syncCatalog(p); } }
                 case "quick_slots" -> QuickSlots.handle(p,t);
                 case "library" -> s.library.handle(p,s,t,now);
@@ -196,17 +179,6 @@ public final class ServerActions {
             else report(p,e);
         }
     }
-    static InventoryTransaction.ExternalMaterials meMaterials(ServerPlayer player) {
-        return ModList.get().isLoaded("ae2")&&player.getPersistentData().getBooleanOr(AE_MATERIALS, false)
-            ? Ae2Integration.materials(player) : null;
-    }
-    private static void sendAeStatus(ServerPlayer player) {
-        var status=Network.message("ae_status");
-        boolean enabled=ModList.get().isLoaded("ae2")&&player.getPersistentData().getBooleanOr(AE_MATERIALS, false);
-        status.putBoolean("enabled",enabled);
-        status.putBoolean("connected",enabled&&meMaterials(player)!=null);
-        Network.send(player,status);
-    }
     private static void buildResult(ServerPlayer p,CompoundTag request,boolean accepted) {
         var result=Network.message("build_result"); result.putInt("request",request.getIntOr("request", 0));
         result.putBoolean("accepted",accepted); Network.send(p,result);
@@ -242,7 +214,7 @@ public final class ServerActions {
                 amounts[index]-=insertDrones(p,stored);
             } else if(cursor.isEmpty()&&stored>0) {
                 int n=button==0?stored:(stored+1)/2;
-                amounts[index]-=n; p.containerMenu.setCarried(new net.minecraft.world.item.ItemStack(BuildSwarm.DRONE.get(),n));
+                amounts[index]-=n; p.containerMenu.setCarried(new net.minecraft.world.item.ItemStack(BuildSwarm.DRONE,n));
             } else if(cursor.is(BuildSwarm.DRONE)&&index<Config.DRONE_SLOTS.get()) {
                 int n=Math.min(64-stored,button==0?cursor.getCount():1);
                 amounts[index]+=n; cursor.shrink(n);
@@ -263,7 +235,7 @@ public final class ServerActions {
             if(pass==0&&stack.is(BuildSwarm.DRONE)&&stack.getComponentsPatch().isEmpty()) {
                 int n=Math.min(remaining,64-stack.getCount()); stack.grow(n); remaining-=n;
             } else if(pass==1&&stack.isEmpty()) {
-                inventory.setItem(i,new net.minecraft.world.item.ItemStack(BuildSwarm.DRONE.get(),remaining)); remaining=0;
+                inventory.setItem(i,new net.minecraft.world.item.ItemStack(BuildSwarm.DRONE,remaining)); remaining=0;
             }
         }
         inventory.setChanged(); return count-remaining;
@@ -389,6 +361,7 @@ public final class ServerActions {
         boolean editor=session.developer&&!p.isSpectator()&&p.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER);
         var clear=Network.message("catalog_clear");
         clear.putBoolean("developer",editor);
+        clear.put("config",Config.sync());
         clear.putLong("revision",StructureCatalog.revision);
         Network.send(p,clear);
         for(var def:StructureCatalog.ALL.values()) {

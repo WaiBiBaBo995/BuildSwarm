@@ -34,7 +34,7 @@ import net.minecraft.world.level.block.state.properties.*;
 public final class SwarmGameTests {
     public static void reviewPreservesSelectionUntilExplicitConfirmation(GameTestHelper h) {
         var player=survival(h);
-        var ray=BuildSwarm.RAY.toStack();
+        var ray=new net.minecraft.world.item.ItemStack(BuildSwarm.RAY);
         player.setItemSlot(EquipmentSlot.MAINHAND,ray);
         var source=StructureCatalog.ALL.get(BuildSwarm.id("platform"));
         var select=Network.message("select");
@@ -87,7 +87,7 @@ public final class SwarmGameTests {
 
     public static void sameTickOverwriteChargesOnlyActualCapture(GameTestHelper h) {
         var player=survival(h);
-        var ray=BuildSwarm.RAY.toStack();
+        var ray=new net.minecraft.world.item.ItemStack(BuildSwarm.RAY);
         player.setItemSlot(EquipmentSlot.MAINHAND,ray);
         var level=h.getLevel();
         var pos=h.absolutePos(new BlockPos(3,2,3));
@@ -123,7 +123,7 @@ public final class SwarmGameTests {
 
     public static void pickingFindsCompletedCatalogPartsAtAllFourAngles(GameTestHelper h) {
         var player=survival(h);
-        player.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack());
+        player.setItemSlot(EquipmentSlot.MAINHAND,new net.minecraft.world.item.ItemStack(BuildSwarm.RAY));
         var level=h.getLevel();
         var data=SwarmSavedData.get(level);
         var pos=h.absolutePos(new BlockPos(4,2,4));
@@ -184,7 +184,7 @@ public final class SwarmGameTests {
         var data=SwarmSavedData.get(level);
         data.add(record);
         try {
-            player.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack());
+            player.setItemSlot(EquipmentSlot.MAINHAND,new net.minecraft.world.item.ItemStack(BuildSwarm.RAY));
             player.teleportTo(pos.getX()+0.5,pos.getY()+2,pos.getZ()+0.5); player.setXRot(90);
             var select=Network.message("demo_select"); var stop=Network.message("demo_stop");
             var hover=ServerActions.demolitionHover(player);
@@ -209,14 +209,14 @@ public final class SwarmGameTests {
     public static void droneSlotClickUsesVanillaStackSizes(GameTestHelper h) {
         var player=survival(h);
         try {
-            var ray=BuildSwarm.RAY.toStack();
+            var ray=new net.minecraft.world.item.ItemStack(BuildSwarm.RAY);
             player.getInventory().clearContent(); player.getInventory().setItem(0,ray);
             int menuSlot=player.containerMenu.slots.stream()
                 .filter(slot->slot.getItem()==ray).findFirst().orElseThrow().index;
             var request=Network.message("drone_click");
             request.putInt("menu",player.containerMenu.containerId); request.putInt("slot",menuSlot);
             request.putInt("droneSlot",0);
-            player.containerMenu.setCarried(new ItemStack(BuildSwarm.DRONE.get(),5));
+            player.containerMenu.setCarried(new ItemStack(BuildSwarm.DRONE,5));
             ServerActions.handle(player,request);
             h.assertTrue(player.containerMenu.getCarried().isEmpty(),"Left click places the entire drone stack");
             request.putInt("button",1); ServerActions.handle(player,request);
@@ -225,13 +225,13 @@ public final class SwarmGameTests {
             h.assertTrue(player.containerMenu.getCarried().getCount()==2,"Right click with drones on cursor places one");
             player.containerMenu.setCarried(ItemStack.EMPTY);
             request.putInt("button",0); request.putBoolean("shift",true); ServerActions.handle(player,request);
-            h.assertTrue(player.getInventory().countItem(BuildSwarm.DRONE.get())==3,"Shift click moves the slot's stack directly into the inventory");
+            h.assertTrue(player.getInventory().countItem(BuildSwarm.DRONE)==3,"Shift click moves the slot's stack directly into the inventory");
             h.assertTrue(com.pureneko.buildswarm.item.GunData.drones(ray)==0,"Shift click empties the drone slot");
         } finally { player.discard(); }
         h.succeed();
     }
     public static void legacyDroneStorageAndIndependentSlots(GameTestHelper h) {
-        var ray=BuildSwarm.RAY.toStack();
+        var ray=new net.minecraft.world.item.ItemStack(BuildSwarm.RAY);
         var old=new CompoundTag();
         old.putInt("Drones",87);
         com.pureneko.buildswarm.item.GunData.write(ray,old);
@@ -276,7 +276,7 @@ public final class SwarmGameTests {
     }
     public static void maximumBlueprintUsesCompressedItemData(GameTestHelper h) {
         List<Cell> cells=new ArrayList<>(); for(int x=0;x<32;x++) for(int y=0;y<32;y++) for(int z=0;z<32;z++) cells.add(new Cell(new BlockPos(x,y,z),Blocks.STONE.defaultBlockState(),null));
-        var tag=Voxels.write(cells); var ray=BuildSwarm.RAY.toStack(); com.pureneko.buildswarm.item.GunData.blueprint(ray,tag);
+        var tag=Voxels.write(cells); var ray=new net.minecraft.world.item.ItemStack(BuildSwarm.RAY); com.pureneko.buildswarm.item.GunData.blueprint(ray,tag);
         h.assertTrue(com.pureneko.buildswarm.item.GunData.blueprint(ray).equals(tag),"32,768 block blueprint round-trips without losing states or positions");
         h.assertTrue(com.pureneko.buildswarm.item.GunData.read(ray).getByteArray("BlueprintCompressed").orElseGet(() -> new byte[0]).length<256*1024,"Gun components remain comfortably below packet limits"); h.succeed();
     }
@@ -285,9 +285,9 @@ public final class SwarmGameTests {
         var level=h.getLevel();
         var start=h.absolutePos(new BlockPos(2,2,2));
         player.teleportTo(start.getX()+3,start.getY()+1,start.getZ()+3);
-        player.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack());
+        player.setItemSlot(EquipmentSlot.MAINHAND,new net.minecraft.world.item.ItemStack(BuildSwarm.RAY));
         var door=Blocks.OAK_DOOR.defaultBlockState();
-        var bed=Blocks.WHITE_BED.defaultBlockState().setValue(BedBlock.FACING,Direction.SOUTH);
+        var bed=Blocks.BED.white().defaultBlockState().setValue(BedBlock.FACING,Direction.SOUTH);
         var chest=Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING,Direction.EAST).setValue(ChestBlock.TYPE,ChestType.LEFT);
         var sunflower=Blocks.SUNFLOWER.defaultBlockState();
         var cells=List.of(new Cell(start,door,null),new Cell(start.above(),door.setValue(DoorBlock.HALF,DoubleBlockHalf.UPPER),null),
@@ -330,7 +330,7 @@ public final class SwarmGameTests {
         var data=SwarmSavedData.get(level);
         var origin=h.absolutePos(new BlockPos(1,2,2));
         player.teleportTo(origin.getX()+4,origin.getY()+1,origin.getZ()+3);
-        player.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack());
+        player.setItemSlot(EquipmentSlot.MAINHAND,new net.minecraft.world.item.ItemStack(BuildSwarm.RAY));
         var id=BuildSwarm.id("capture_fixture");
         var glass=Blocks.GLASS.defaultBlockState();
         var stone=Blocks.STONE.defaultBlockState();
@@ -394,16 +394,15 @@ public final class SwarmGameTests {
         }
         h.succeed();
     }
+    private static final Map<net.minecraft.server.level.ServerPlayer,EmbeddedChannel> channels = new WeakHashMap<>();
     static net.minecraft.server.level.ServerPlayer survival(GameTestHelper h) {
         var cookie=net.minecraft.server.network.CommonListenerCookie.createInitial(new com.mojang.authlib.GameProfile(UUID.randomUUID(),"swarm-test"),false);
-        // NeoForge distinguishes test players from real login connections when syncing server configs.
         var player=new net.minecraft.server.level.ServerPlayer(h.getLevel().getServer(),h.getLevel(),cookie.gameProfile(),cookie.clientInformation()) {};
-        var connection=new net.minecraft.network.Connection(net.minecraft.network.protocol.PacketFlow.SERVERBOUND); new EmbeddedChannel(connection);
-        net.neoforged.neoforge.network.registration.NetworkRegistry.configureMockConnection(connection);
+        var connection=new net.minecraft.network.Connection(net.minecraft.network.protocol.PacketFlow.SERVERBOUND); channels.put(player,new EmbeddedChannel(connection));
         h.getLevel().getServer().getPlayerList().placeNewPlayer(connection,player,cookie); player.setGameMode(net.minecraft.world.level.GameType.SURVIVAL); return player;
     }
     public static void survivalBuildAndUndoConserveMaterialsAndDrones(GameTestHelper h) {
-        var p=survival(h); var level=h.getLevel(); var d=SwarmSavedData.get(level); p.getInventory().clearContent(); p.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack()); com.pureneko.buildswarm.item.GunData.drones(p.getMainHandItem(),4); p.getInventory().setItem(1,new ItemStack(Items.IRON_INGOT,3));
+        var p=survival(h); var level=h.getLevel(); var d=SwarmSavedData.get(level); p.getInventory().clearContent(); p.setItemSlot(EquipmentSlot.MAINHAND,new net.minecraft.world.item.ItemStack(BuildSwarm.RAY)); com.pureneko.buildswarm.item.GunData.drones(p.getMainHandItem(),4); p.getInventory().setItem(1,new ItemStack(Items.IRON_INGOT,3));
         var origin=h.absolutePos(new BlockPos(7,2,3)); p.teleportTo(origin.getX(),origin.getY()+2,origin.getZ()+9); List<Cell> cells=new ArrayList<>(); for(int x=0;x<13;x++) for(int z=0;z<5;z++) cells.add(new Cell(new BlockPos(x,0,z),Blocks.STONE.defaultBlockState(),null));
         var def=new Definition(BuildSwarm.id("test"),"test",cells,List.of(new Material("minecraft:iron_ingot",3,net.minecraft.core.component.DataComponentPatch.EMPTY)),true,false);
         try {
@@ -434,7 +433,7 @@ public final class SwarmGameTests {
         var level=h.getLevel();
         var data=SwarmSavedData.get(level);
         var origin=h.absolutePos(new BlockPos(7,2,4));
-        var tool=BuildSwarm.RAY.toStack();
+        var tool=new net.minecraft.world.item.ItemStack(BuildSwarm.RAY);
         player.getInventory().clearContent();
         player.setItemSlot(EquipmentSlot.MAINHAND,tool);
         player.teleportTo(origin.getX(),origin.getY()+2,origin.getZ()+8);
@@ -556,7 +555,7 @@ public final class SwarmGameTests {
         var origin=h.absolutePos(new BlockPos(6,2,6));
         player.teleportTo(origin.getX()+6,origin.getY()+1,origin.getZ()+6);
         player.getInventory().clearContent();
-        player.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack());
+        player.setItemSlot(EquipmentSlot.MAINHAND,new net.minecraft.world.item.ItemStack(BuildSwarm.RAY));
         int slot=1;
         for(var cost:basin.materials()) {
             var stack=cost.icon();
@@ -586,7 +585,7 @@ public final class SwarmGameTests {
                 player.setXRot(90);
                 player.setItemSlot(EquipmentSlot.OFFHAND,new ItemStack(Items.BUCKET,2));
                 player.inventoryMenu.broadcastChanges();
-                var channel=(EmbeddedChannel)player.connection.getConnection().channel();
+                var channel=channels.get(player);
                 channel.flushOutbound();
                 int before=channel.outboundMessages().size();
                 var result=player.gameMode.useItem(player,level,player.getOffhandItem(),InteractionHand.OFF_HAND);
@@ -654,7 +653,7 @@ public final class SwarmGameTests {
 
     public static void templateMaterialsCountPlacementItemsAndRejectPartialFixtures(GameTestHelper h) {
         var door=Blocks.OAK_DOOR.defaultBlockState();
-        var bed=Blocks.RED_BED.defaultBlockState().setValue(BedBlock.PART,BedPart.FOOT).setValue(BedBlock.FACING,Direction.EAST);
+        var bed=Blocks.BED.red().defaultBlockState().setValue(BedBlock.PART,BedPart.FOOT).setValue(BedBlock.FACING,Direction.EAST);
         var slab=Blocks.OAK_SLAB.defaultBlockState();
         var lowerDoor=new Cell(BlockPos.ZERO,door.setValue(DoorBlock.HALF,DoubleBlockHalf.LOWER),null);
         var upperDoor=new Cell(BlockPos.ZERO.above(),door.setValue(DoorBlock.HALF,DoubleBlockHalf.UPPER),null);
@@ -667,7 +666,7 @@ public final class SwarmGameTests {
         var nbt=Voxels.write(cells);
         var automatic=StructureMaterials.fromTemplate(Voxels.read(nbt,h.getLevel().registryAccess()));
         h.assertTrue(automatic.equals(List.of(Material.exact(new ItemStack(Items.OAK_DOOR)),
-            Material.exact(new ItemStack(Items.RED_BED)),Material.exact(new ItemStack(Items.OAK_SLAB,3)))),
+            Material.exact(new ItemStack(Items.BED.red())),Material.exact(new ItemStack(Items.OAK_SLAB,3)))),
             "A door and a bed use one item each, and single and double slabs are counted and grouped");
 
         var water=new Cell(new BlockPos(6,0,0),Blocks.WATER.defaultBlockState(),null);
@@ -686,7 +685,7 @@ public final class SwarmGameTests {
         var level=h.getLevel();
         var data=SwarmSavedData.get(level);
         var player=survival(h);
-        var gun=BuildSwarm.RAY.toStack();
+        var gun=new net.minecraft.world.item.ItemStack(BuildSwarm.RAY);
         player.setItemSlot(EquipmentSlot.MAINHAND,gun);
         var id=BuildSwarm.id("platform");
         var catalog=StructureCatalog.ALL;
@@ -737,7 +736,7 @@ public final class SwarmGameTests {
     public static void acceptedBuildKeepsSelectionOnlyWithContinuation(GameTestHelper h) {
         var player=survival(h);
         player.setGameMode(net.minecraft.world.level.GameType.CREATIVE);
-        player.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack());
+        player.setItemSlot(EquipmentSlot.MAINHAND,new net.minecraft.world.item.ItemStack(BuildSwarm.RAY));
         var location=h.absolutePos(new BlockPos(9,2,10));
         player.teleportTo(location.getX()+0.5,location.getY(),location.getZ()+0.5);
         var select=Network.message("select");
@@ -766,12 +765,6 @@ public final class SwarmGameTests {
                 player.discard();
             }
         });
-    }
-
-    public static void ae2WirelessPaymentAndPatternTransfer(GameTestHelper h) {
-        if(net.neoforged.fml.ModList.get().isLoaded("ae2")) {
-            com.pureneko.buildswarm.compat.Ae2GameTest.test(h,survival(h));
-        } else h.succeed();
     }
 
     public static void calibrationStationRequiresNamedPaperAndHasCategory(GameTestHelper h) {
@@ -865,7 +858,7 @@ public final class SwarmGameTests {
         var p=survival(h); p.getInventory().clearContent(); p.getInventory().setItem(0,new ItemStack(Items.IRON_INGOT,5));
         try { InventoryTransaction.plan(p,List.of(List.of(new Material("minecraft:iron_ingot",3,net.minecraft.core.component.DataComponentPatch.EMPTY)),List.of(new Material("minecraft:diamond",1,net.minecraft.core.component.DataComponentPatch.EMPTY)))); h.fail("Missing second material should reject the entire reservation"); } catch(IllegalArgumentException expected) { }
         h.assertTrue(p.getInventory().getItem(0).getCount()==5,"Planning a failed batch must not consume the first ingredient");
-        p.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack());
+        p.setItemSlot(EquipmentSlot.MAINHAND,new net.minecraft.world.item.ItemStack(BuildSwarm.RAY));
         try { InventoryTransaction.plan(p,List.of(List.of(new Material("buildswarm:constructor_ray",1,net.minecraft.core.component.DataComponentPatch.EMPTY)))); h.fail("The active ray must never consume itself as a recipe ingredient"); } catch(IllegalArgumentException expected) { }
         p.discard(); h.succeed();
     }
@@ -903,7 +896,7 @@ public final class SwarmGameTests {
         } finally { d.remove(r); level.setBlock(pos,Blocks.AIR.defaultBlockState(),3); } h.succeed();
     }
     public static void containerRequiresReleaseAndSecondHold(GameTestHelper h) {
-        var p=survival(h); p.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack()); var pos=h.absolutePos(new BlockPos(3,2,3)); p.teleportTo(pos.getX()+3,pos.getY()+1,pos.getZ()+3);
+        var p=survival(h); p.setItemSlot(EquipmentSlot.MAINHAND,new net.minecraft.world.item.ItemStack(BuildSwarm.RAY)); var pos=h.absolutePos(new BlockPos(3,2,3)); p.teleportTo(pos.getX()+3,pos.getY()+1,pos.getZ()+3);
         var cell=new Cell(pos,Blocks.CHEST.defaultBlockState(),null); WorldSafety.place(h.getLevel(),cell); ((ChestBlockEntity)h.getLevel().getBlockEntity(pos)).setItem(0,new ItemStack(Items.DIAMOND,3));
         var r=new StructureRecord(p.getUUID(),BuildSwarm.id("platform"),List.of(cell)); r.complete=true; r.placed=1; r.paid.add(new ItemStack(Items.COBBLESTONE,5)); var d=SwarmSavedData.get(h.getLevel()); d.add(r);
         var s=new ServerActions.Session(); ServerActions.SESSIONS.put(p.getUUID(),s); s.selection.add(r.id);

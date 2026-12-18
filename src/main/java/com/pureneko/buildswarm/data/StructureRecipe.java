@@ -15,17 +15,9 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.*;
 import net.minecraft.world.level.Level;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.neoforge.registries.DeferredRegister;
-
 public record StructureRecipe(Optional<Identifier> structure, Optional<String> category,
                               Optional<List<Material>> materials, boolean allowSpecial,
                               boolean autoMaterials, boolean enabled, boolean hidden) implements Recipe<RecipeInput> {
-    private static final DeferredRegister<RecipeType<?>> TYPES = DeferredRegister.create(Registries.RECIPE_TYPE, BuildSwarm.ID);
-    private static final DeferredRegister<RecipeSerializer<?>> SERIALIZERS = DeferredRegister.create(Registries.RECIPE_SERIALIZER, BuildSwarm.ID);
-    public static final java.util.function.Supplier<RecipeType<StructureRecipe>> TYPE =
-        TYPES.register("structure", () -> RecipeType.simple(BuildSwarm.id("structure")));
-
     private static final MapCodec<StructureRecipe> CODEC = RecordCodecBuilder.<StructureRecipe>mapCodec(instance -> instance.group(
         Identifier.CODEC.optionalFieldOf("structure").forGetter(StructureRecipe::structure),
         Codec.STRING.optionalFieldOf("category").forGetter(StructureRecipe::category),
@@ -42,12 +34,15 @@ public record StructureRecipe(Optional<Identifier> structure, Optional<String> c
     });
     private static final StreamCodec<RegistryFriendlyByteBuf, StructureRecipe> STREAM_CODEC =
         ByteBufCodecs.fromCodecWithRegistries(CODEC.codec());
-    private static final java.util.function.Supplier<RecipeSerializer<StructureRecipe>> SERIALIZER =
-        SERIALIZERS.register("structure", () -> new RecipeSerializer<>(CODEC, STREAM_CODEC));
+    private static final RecipeType<StructureRecipe> TYPE = new RecipeType<>() {
+        @Override public String toString() { return "buildswarm:structure"; }
+    };
+    private static final RecipeSerializer<StructureRecipe> SERIALIZER = new RecipeSerializer<>(CODEC, STREAM_CODEC);
 
-    public static void register(IEventBus bus) {
-        TYPES.register(bus);
-        SERIALIZERS.register(bus);
+    public static void register() {
+        var id = BuildSwarm.id("structure");
+        net.minecraft.core.Registry.register(net.minecraft.core.registries.BuiltInRegistries.RECIPE_TYPE,id,TYPE);
+        net.minecraft.core.Registry.register(net.minecraft.core.registries.BuiltInRegistries.RECIPE_SERIALIZER,id,SERIALIZER);
     }
 
     // Construction is matched by structure ID in the catalog, independently of crafting grids.
@@ -58,6 +53,6 @@ public record StructureRecipe(Optional<Identifier> structure, Optional<String> c
     @Override public PlacementInfo placementInfo() { return PlacementInfo.NOT_PLACEABLE; }
     @Override public RecipeBookCategory recipeBookCategory() { return RecipeBookCategories.CRAFTING_MISC; }
     @Override public boolean isSpecial() { return true; }
-    @Override public RecipeType<StructureRecipe> getType() { return TYPE.get(); }
-    @Override public RecipeSerializer<StructureRecipe> getSerializer() { return SERIALIZER.get(); }
+    @Override public RecipeType<StructureRecipe> getType() { return TYPE; }
+    @Override public RecipeSerializer<StructureRecipe> getSerializer() { return SERIALIZER; }
 }

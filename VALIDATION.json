@@ -1,63 +1,38 @@
 {
   "mod": "buildswarm",
-  "version": "1.0.0",
-  "networkProtocol": "10",
-  "minecraft": "26.1.2",
-  "minimumNeoForge": "26.1.2.71",
-  "minimumJei": "29.5.0.26",
-  "minimumAe2": "26.1.10-beta",
-  "minimumCurios": "15.0.0",
+  "version": "1.1.0",
+  "minecraft": "26.3",
+  "branch": "fabric-26.3",
+  "testedOn": "2026-12-18",
   "java": 25,
-  "gradle": "9.2.1",
-  "jar": "buildswarm-26.1.2-neoforge-1.0.0.jar",
-  "jarSha256": "cc265658c44cd86b24a167434ae6c919a6212d6fbcdfb60d554bdcf2df493c61",
-  "checks": [
-    {
-      "neoForge": "26.1.2.71",
-      "jei": null,
-      "ae2": null,
-      "curios": null,
-      "passed": 43,
-      "note": "Includes mixed selection, repeat capture, incomplete fixtures, material costs and protection checks."
-    },
-    {
-      "neoForge": "26.1.2.71",
-      "jei": "29.5.0.26",
-      "ae2": "26.1.10-beta",
-      "guideMe": "26.1.11-beta",
-      "curios": "15.0.0+26.1.2",
-      "passed": 43,
-      "note": "GameTest run with the optional integrations at their minimums."
-    }
-  ],
-  "unitTests": [
-    {
-      "neoForge": "26.1.2.71",
-      "jeiApi": "29.5.0.26",
-      "passed": 36,
-      "skipped": 0,
-      "failed": 0
-    }
-  ],
-  "blueprintExchange": {
-    "format": "BuildSwarm:1:",
-    "reference": "Minecraft 1.21.1, NeoForge 21.1.169, BuildSwarm 90d6505c07177cd743a4a03097b61273d6c2a3f4",
-    "examples": [
-      "Stone and oak stairs",
-      "Rotated catalog bridge",
-      "Reflecting pool, rotated bridge and ordinary blocks"
+  "gradle": "9.6.0",
+  "loom": "1.17.21",
+  "fabricLoader": "0.20.1",
+  "fabricApi": "0.170.0+26.3",
+  "jar": "buildswarm-26.3-fabric-1.1.0.jar",
+  "sha256": "d5288e2be0d0efe21c07e2c941227bc5f95c581622391bb52acb9070e4853df4",
+  "tests": {
+    "junitPassed": 47,
+    "serverGameTestsPassed": 48,
+    "failed": 0,
+    "skipped": 0,
+    "freshWorld": true,
+    "client": [
+      "Release JAR and separate Fabric client test entrypoint without JEI",
+      "Development client with JEI 31.24.0.132 and MezzConfig 0.7.4",
+      "Terminal, projection, single platform, Ctrl+Z, batch of three platforms (75 blocks), quick slot, mode wheel, file import screen",
+      "JEI material recipe lookup"
     ],
-    "result": "CrossVersionGameTests compared each imported reference code with a local export and checked the resolved structure, orientation and materials.",
-    "scope": "Share codes only. Missing blocks, incompatible states and changed templates invalidate a design. The destination applies its recipes."
+    "commands": [
+      "gradlew clean build",
+      "gradlew runGameTest -PfreshGameTest",
+      "gradlew runClientTest",
+      "gradlew runClientTest -PwithJei"
+    ]
   },
-  "desktopChecks": [
-    "Opened the import dialog in an isolated client, checked focus and invalid input, imported a reference code, reviewed and saved it, then cancelled a second import before the response arrived.",
-    "The test supplied the clipboard text inside the test instance. It did not change the system clipboard. The test harness is excluded from the JAR.",
-    "Reproduced stale fluid textures by changing the atlas layout while a preview was open. Checked the fix on NeoForge 26.1.2.71 and 26.1.2.130, including water, lava, waterlogged slabs, menu and JEI previews.",
-    "Verified that negative and cross-section coordinates produced the same local vertices. No position error was reproduced with vanilla fluids."
-  ],
-  "limitations": [
-    "No live multiplayer session with two independent clients."
-  ],
-  "previousValidation": "https://github.com/WaiBiBaBo995/BuildSwarm/blob/08b40a35fc2d4c874dbd698c75bb1ac5c7b68afa/VALIDATION.json"
+  "scope": [
+    "No AE2, Curios, native machine presets or Create offhand hooks on this target.",
+    "Share codes depend on compatible blocks, states and referenced templates. Saves are separate.",
+    "No public multiplayer server or large-scale performance benchmarks were used."
+  ]
 }

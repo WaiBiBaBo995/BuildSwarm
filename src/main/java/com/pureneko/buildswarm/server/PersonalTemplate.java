@@ -115,7 +115,7 @@ public final class PersonalTemplate {
             positions[i++]=cell.pos().getY();
             positions[i++]=cell.pos().getZ();
             positions[i++]=indices.computeIfAbsent(cell.state(),state->{
-                palette.add(NbtUtils.writeBlockState(state));
+                palette.add(com.pureneko.buildswarm.data.Voxels.writeState(state));
                 return palette.size()-1;
             });
         }
@@ -196,7 +196,7 @@ public final class PersonalTemplate {
         for(var property:state.getProperties()) {
             state=withProperty(state,property,props.getStringOr(property.getName(), ""));
         }
-        if(!tag.equals(NbtUtils.writeBlockState(state))) throw invalid();
+        if(!tag.equals(com.pureneko.buildswarm.data.Voxels.writeState(state))) throw invalid();
         if(!com.pureneko.buildswarm.external.ImportableBlock.ordinary(state))
             throw unsupported(id);
         return state;
@@ -269,7 +269,7 @@ public final class PersonalTemplate {
         var names=new HashMap<BlockState,byte[]>();
         source.cells().stream().sorted(Comparator.comparing(Cell::pos)).forEach(cell->{
             var pos=cell.pos();
-            byte[] name=names.computeIfAbsent(cell.state(),state->NbtUtils.writeBlockState(state).toString().getBytes(StandardCharsets.UTF_8));
+            byte[] name=names.computeIfAbsent(cell.state(),state->com.pureneko.buildswarm.data.Voxels.writeState(state).toString().getBytes(StandardCharsets.UTF_8));
             hash.putInt(pos.getX()).putInt(pos.getY()).putInt(pos.getZ()).putInt(name.length).putBytes(name);
         });
         source.assemblies().stream().sorted(Comparator.comparing(Assembly::origin)

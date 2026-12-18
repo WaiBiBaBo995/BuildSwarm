@@ -54,7 +54,7 @@ public final class BlueprintScreen extends Screen implements ClientLibrary.Host 
             Network.request(request);
         }));
         gear=addRenderableWidget(new EditorIcon(x+w-28,y+2,true,b->{
-            if(ClientState.developer) minecraft.setScreen(new StructureEditor(this,null,parts));
+            if(ClientState.developer) minecraft.gui.setScreen(new StructureEditor(this,null,parts));
         }));
         gear.visible=ClientState.developer;
         gear.active=paste.active=!parts.isEmpty();
@@ -97,17 +97,17 @@ public final class BlueprintScreen extends Screen implements ClientLibrary.Host 
             g.centeredText(font,StructureEditor.tr("empty"),width/2,y+27+pane.viewHeight()/2,AMBER);
         } else pane.renderScene(g,parts);
         if(!parts.isEmpty()) pane.renderTray(g,mx,my,false,true);
-        for(var widget:renderables) widget.extractRenderState(g,mx,my,partial);
+        super.extractRenderState(g,mx,my,partial);
         library.renderNotice(g,x+8,y+56,w-16);
     }
 
     @Override public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event,boolean doubleClick) {
-        double mx=event.x(),my=event.y(); int button=event.button();
+        double mx=event.x(),my=event.y(); int button=ClientInput.buttonIndex(event.button());
         return button==0&&!parts.isEmpty()&&pane.clickMaterial(mx,my)||super.mouseClicked(event,doubleClick);
     }
 
     @Override public boolean mouseDragged(net.minecraft.client.input.MouseButtonEvent event,double dx,double dy) {
-        double x=event.x(),y=event.y(); int button=event.button();
+        double x=event.x(),y=event.y(); int button=ClientInput.buttonIndex(event.button());
         return !details&&pane.drag(x,y,dx,dy,button)||super.mouseDragged(event,dx,dy);
     }
     @Override public boolean mouseScrolled(double x,double y,double horizontal,double vertical) {

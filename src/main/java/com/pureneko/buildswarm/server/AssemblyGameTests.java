@@ -7,9 +7,6 @@ import com.pureneko.buildswarm.item.GunData;
 import com.pureneko.buildswarm.network.BlueprintShare;
 import com.pureneko.buildswarm.util.UserMessageException;
 import java.util.*;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.level.BlockEvent;
-import net.neoforged.bus.api.SubscribeEvent;
 import net.minecraft.core.*;
 import net.minecraft.gametest.framework.*;
 import net.minecraft.nbt.*;
@@ -21,14 +18,14 @@ import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
 
 public final class AssemblyGameTests {
-    public static final class DenyTuff {
+    public static final class DenyTuff implements WorldSafety.Permission {
         int blocked;
-        @SubscribeEvent public void place(BlockEvent.EntityPlaceEvent event) {
-            if(event.getPlacedBlock().is(Blocks.TUFF) && event.getState().is(Blocks.TUFF)
-                && event.getLevel().getBlockState(event.getPos()).isAir()) {
+        @Override public boolean place(ServerPlayer player, ServerLevel level, Cell cell) {
+            if(cell.state().is(Blocks.TUFF) && level.getBlockState(cell.pos()).isAir()) {
                 blocked++;
-                event.setCanceled(true);
+                return false;
             }
+            return true;
         }
     }
 
@@ -39,13 +36,13 @@ public final class AssemblyGameTests {
         int attempts;
         @Override public boolean accepts(Identifier id) { return id.equals(ID); }
         @Override public boolean owns(BlockState state) {
-            return state.is(Blocks.WAXED_OXIDIZED_COPPER)||state.is(Blocks.WAXED_WEATHERED_COPPER);
+            return state.is(Blocks.COPPER_BLOCK.waxed().oxidized())||state.is(Blocks.COPPER_BLOCK.waxed().weathered());
         }
         @Override public Assembly locate(ServerLevel level,BlockPos pos,BlockState state) {
             for(var facing:Direction.Plane.HORIZONTAL) {
-                var origin=state.is(Blocks.WAXED_OXIDIZED_COPPER)?pos:pos.relative(facing.getOpposite());
-                if(level.getBlockState(origin).is(Blocks.WAXED_OXIDIZED_COPPER)
-                    &&level.getBlockState(origin.relative(facing)).is(Blocks.WAXED_WEATHERED_COPPER))
+                var origin=state.is(Blocks.COPPER_BLOCK.waxed().oxidized())?pos:pos.relative(facing.getOpposite());
+                if(level.getBlockState(origin).is(Blocks.COPPER_BLOCK.waxed().oxidized())
+                    &&level.getBlockState(origin.relative(facing)).is(Blocks.COPPER_BLOCK.waxed().weathered()))
                     return new Assembly(ID,origin,facing,false,Optional.empty());
             }
             return null;
@@ -56,16 +53,16 @@ public final class AssemblyGameTests {
                 new Cell(ref.origin().relative(ref.facing()),Blocks.TUFF.defaultBlockState(),null));
         }
         @Override public boolean matches(ServerLevel level,Assembly ref,Cell c) {
-            return level.getBlockState(c.pos()).is(c.pos().equals(ref.origin())?Blocks.WAXED_OXIDIZED_COPPER:Blocks.WAXED_WEATHERED_COPPER);
+            return level.getBlockState(c.pos()).is(c.pos().equals(ref.origin())?Blocks.COPPER_BLOCK.waxed().oxidized():Blocks.COPPER_BLOCK.waxed().weathered());
         }
         @Override public boolean form(ServerPlayer player,Assembly ref,List<Cell> cells) {
             attempts++;
             var level=player.level();
             return WorldSafety.assemble(level,cells,()->{
-                level.setBlock(ref.origin(),Blocks.WAXED_OXIDIZED_COPPER.defaultBlockState(),18);
+                level.setBlock(ref.origin(),Blocks.COPPER_BLOCK.waxed().oxidized().defaultBlockState(),18);
                 // A partial native failure exercises rollback before retry.
                 if(veto) return false;
-                level.setBlock(ref.origin().relative(ref.facing()),Blocks.WAXED_WEATHERED_COPPER.defaultBlockState(),18);
+                level.setBlock(ref.origin().relative(ref.facing()),Blocks.COPPER_BLOCK.waxed().weathered().defaultBlockState(),18);
                 return true;
             });
         }
@@ -93,7 +90,7 @@ public final class AssemblyGameTests {
             var start=h.absolutePos(new BlockPos(3,4,3));
             p.teleportTo(start.getX()+8,start.getY()+1,start.getZ());
             p.getInventory().clearContent();
-            p.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack());
+            p.setItemSlot(EquipmentSlot.MAINHAND,new net.minecraft.world.item.ItemStack(BuildSwarm.RAY));
             p.getInventory().setItem(1,new ItemStack(Items.ANDESITE,2));
             p.getInventory().setItem(2,new ItemStack(Items.TUFF,2));
             var data=SwarmSavedData.get(level);
@@ -103,12 +100,12 @@ public final class AssemblyGameTests {
                 rejected(()->Assemblies.validate(level,cells.subList(0,1),source.assemblies()));
                 rejected(()->Assemblies.validate(level,cells,List.of(source.assemblies().get(0),source.assemblies().get(0))));
                 var guard=new DenyTuff();
-                NeoForge.EVENT_BUS.register(guard);
+                WorldSafety.PERMISSIONS.add(guard);
                 try {
                     rejected(()->BuildService.start(p,List.of(source),start,1,0,0,1));
                     h.assertTrue(guard.blocked==1&&data.at(start)==null&&p.getInventory().countItem(Items.TUFF)==2,
                         "A protection mod can reject a material while the world and inventory are untouched");
-                } finally { NeoForge.EVENT_BUS.unregister(guard); }
+                } finally { WorldSafety.PERMISSIONS.remove(guard); }
                 adapter.veto=true;
                 BuildService.start(p,List.of(source),start,1,0,0,1);
                 var job=data.jobs.stream().filter(j->j.owner.equals(p.getUUID())).findFirst().orElseThrow();
@@ -186,7 +183,7 @@ public final class AssemblyGameTests {
             StructureMaterials.fromTemplate(cells),true,false,refs);
         p.teleportTo(at.getX()+1,at.getY()+6,at.getZ());
         p.getInventory().clearContent();
-        p.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack());
+        p.setItemSlot(EquipmentSlot.MAINHAND,new net.minecraft.world.item.ItemStack(BuildSwarm.RAY));
         p.getInventory().setItem(1,new ItemStack(Items.ANDESITE,32));
         p.getInventory().setItem(2,new ItemStack(Items.TUFF,32));
         for(boolean cancel:new boolean[]{true,false}) {
@@ -220,14 +217,13 @@ public final class AssemblyGameTests {
         System.out.println("[MACHINES] partial 32-machine catalog save, veto, resume, cancel and undo passed");
     }
 
-    public static final class DenyRemoval {
+    public static final class DenyRemoval implements WorldSafety.Permission {
         BlockPos blocked;
         int count;
-        @SubscribeEvent public void breakBlock(net.neoforged.neoforge.event.level.block.BreakBlockEvent event) {
-            if(event.getPos().equals(blocked)) {
-                count++;
-                event.setCanceled(true);
-            }
+        @Override public boolean destroy(ServerPlayer player, ServerLevel level, BlockPos pos) {
+            if(!pos.equals(blocked)) return true;
+            count++;
+            return false;
         }
     }
 
@@ -237,7 +233,7 @@ public final class AssemblyGameTests {
         var data=SwarmSavedData.get(level);
         p.teleportTo(origin.getX()-2,origin.getY()+1,origin.getZ());
         p.getInventory().clearContent();
-        p.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack());
+        p.setItemSlot(EquipmentSlot.MAINHAND,new net.minecraft.world.item.ItemStack(BuildSwarm.RAY));
         var cells=new ArrayList<Cell>();
         for(int i=0;i<=32768;i++) {
             var cell=new Cell(origin.offset(i&31,i>>10,(i>>5)&31),Blocks.STONE_BRICKS.defaultBlockState(),null);
@@ -252,7 +248,7 @@ public final class AssemblyGameTests {
         data.add(record);
         data.undo.put(p.getUUID(),List.of(record.id));
         var guard=new DenyRemoval();
-        NeoForge.EVENT_BUS.register(guard);
+        WorldSafety.PERMISSIONS.add(guard);
         try {
             guard.blocked=cells.get(32768).pos();
             BuildService.undo(p);
@@ -293,7 +289,7 @@ public final class AssemblyGameTests {
                 "Restore the world, release reservations, refund once and keep newer undo history");
             data.undo.remove(p.getUUID());
             System.out.println("[MACHINES] large undo 32769: last veto, mid-removal veto, restart and one refund passed");
-        } finally { NeoForge.EVENT_BUS.unregister(guard); }
+        } finally { WorldSafety.PERMISSIONS.remove(guard); }
     }
 
     private static void malformed(Runnable action) {

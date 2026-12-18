@@ -6,11 +6,11 @@ import com.pureneko.buildswarm.network.Network;
 import java.util.UUID;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.common.util.FakePlayerFactory;
+import net.fabricmc.fabric.api.entity.FakePlayer;
 
 public final class RayModeGameTests {
     public static void switchingFollowsOnlyTheEquippedTool(GameTestHelper helper) {
-        var player=FakePlayerFactory.get(helper.getLevel(),new GameProfile(UUID.randomUUID(),"ray-test"));
+        var player=FakePlayer.get(helper.getLevel(),new GameProfile(UUID.randomUUID(),"ray-test"));
         var inventory=player.getInventory();
         var request=Network.message("ray_mode");
         request.putBoolean("demolish",true);
@@ -19,8 +19,8 @@ public final class RayModeGameTests {
             ServerActions.handle(player,request);
             helper.assertTrue(!ServerActions.SESSIONS.containsKey(player.getUUID()),"No visual activation with an empty hand");
             inventory.setSelectedSlot(0);
-            inventory.setItem(0,BuildSwarm.RAY.toStack());
-            inventory.setItem(1,BuildSwarm.RAY.toStack());
+            inventory.setItem(0,new net.minecraft.world.item.ItemStack(BuildSwarm.RAY));
+            inventory.setItem(1,new net.minecraft.world.item.ItemStack(BuildSwarm.RAY));
             ServerActions.handle(player,request);
             var session=ServerActions.SESSIONS.get(player.getUUID());
             helper.assertTrue(session.rayDemolition&&session.visibleRaySlot==0,"A held tool activates the demolition appearance");
@@ -36,8 +36,8 @@ public final class RayModeGameTests {
             request.putBoolean("demolish",false);
             ServerActions.handle(player,request);
             helper.assertTrue(!session.rayDemolition&&session.visibleRaySlot==-1,"Exiting demolition resets the appearance");
-            helper.assertTrue(ItemStack.matches(inventory.getItem(0),BuildSwarm.RAY.toStack())
-                &&ItemStack.matches(inventory.getItem(1),BuildSwarm.RAY.toStack()),"Mode changes must not rewrite item data");
+            helper.assertTrue(ItemStack.matches(inventory.getItem(0),new net.minecraft.world.item.ItemStack(BuildSwarm.RAY))
+                &&ItemStack.matches(inventory.getItem(1),new net.minecraft.world.item.ItemStack(BuildSwarm.RAY)),"Mode changes must not rewrite item data");
         } finally {
             ServerActions.SESSIONS.remove(player.getUUID());
             player.discard();

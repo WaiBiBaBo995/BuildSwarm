@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "buildswarm",
+  "version": "${mod_version}",
+  "name": "BuildSwarm",
+  "description": "Build, copy and dismantle structures with a Constructor Ray and a swarm of drones.",
+  "authors": ["PureNeko"],
+  "contact": { "sources": "https://github.com/WaiBiBaBo995/BuildSwarm/tree/fabric-26.3" },
+  "license": "MPL-2.0 AND CC-BY-4.0",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["com.pureneko.buildswarm.BuildSwarm"],
+    "client": ["com.pureneko.buildswarm.client.ClientBootstrap"],
+    "fabric-client-gametest": ["com.pureneko.buildswarm.client.ClientSmoke"],
+    "fabric-gametest": ["com.pureneko.buildswarm.server.SwarmTests"],
+    "jei_mod_plugin": ["com.pureneko.buildswarm.compat.JeiIntegration"]
+  },
+  "accessWidener": "buildswarm.classtweaker",
+  "mixins": ["buildswarm.mixins.json"],
+  "depends": {
+    "minecraft": "26.3",
+    "fabricloader": ">=0.20.1",
+    "java": ">=25",
+    "fabric-api": ">=0.170.0"
+  },
+  "suggests": { "jei": ">=31.24.0.132" }
+}

@@ -8,7 +8,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
-import net.neoforged.fml.ModList;
+import net.fabricmc.loader.api.FabricLoader;
 
 import static com.pureneko.buildswarm.client.SwarmUi.*;
 
@@ -114,7 +114,7 @@ final class PreviewPane {
         return index<materials.size()?index:-1;
     }
 
-    private static boolean hasJei() { return ModList.get().isLoaded("jei")&&JeiIntegration.available(); }
+    private static boolean hasJei() { return FabricLoader.getInstance().isModLoaded("jei")&&JeiIntegration.available(); }
     boolean clickMaterial(double mx,double my) {
         int index=materialAt(mx,my);
         if(index<0||!hasJei()) return false;

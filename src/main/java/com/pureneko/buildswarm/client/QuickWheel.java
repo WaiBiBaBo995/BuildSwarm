@@ -9,7 +9,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
 /** Selection stays local until Alt is released. In particular, hovering a bookmark never replaces a projection. */
 public final class QuickWheel extends Screen implements ClientLibrary.Host {
@@ -136,7 +136,7 @@ public final class QuickWheel extends Screen implements ClientLibrary.Host {
         if(dial!=null) dial.close();
         dial=QuickDial.overlay(width,height);
         var window=minecraft.getWindow();
-        GLFW.glfwSetCursorPos(window.handle(),window.getScreenWidth()/2.0,window.getScreenHeight()/2.0);
+        org.lwjgl.sdl.SDLMouse.SDL_WarpMouseInWindow(window.handle(),window.getScreenWidth()/2f,window.getScreenHeight()/2f);
         prepare();
         index.resolve(null);
         index.list();
@@ -150,15 +150,15 @@ public final class QuickWheel extends Screen implements ClientLibrary.Host {
         return true;
     }
     @Override public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event,boolean doubleClick) {
-        double x=event.x(),y=event.y(); int button=event.button();
+        double x=event.x(),y=event.y(); int button=ClientInput.buttonIndex(event.button());
         int target=dial.tab(x,y);
         if(waiting==null&&button==0&&target>=0) { page(target); hover=-1; }
         return true;
     }
     @Override public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
         int key=event.key();
-        if(waiting==null&&key>=GLFW.GLFW_KEY_1&&key<=GLFW.GLFW_KEY_4) {
-            page(key-GLFW.GLFW_KEY_1);
+        if(waiting==null&&key>=InputConstants.KEY_1&&key<=InputConstants.KEY_4) {
+            page(key-InputConstants.KEY_1);
             hover=-1;
             return true;
         }
@@ -187,7 +187,7 @@ public final class QuickWheel extends Screen implements ClientLibrary.Host {
             index.project(waiting);
             ClientSound.click();
         } else if(row==null||index.viewFailed()||ClientState.tick>deadline) {
-            minecraft.gui.setOverlayMessage(index.viewFailed()?index.viewStatus():tr("missing"),false);
+            minecraft.gui.hud.setOverlayMessage(index.viewFailed()?index.viewStatus():tr("missing"),false);
             onClose();
         }
     }

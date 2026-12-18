@@ -19,8 +19,8 @@ public final class QuickSlotsGameTests {
         var library=BlueprintLibrary.get(alice);
         var entry=library.add("Home",new CompoundTag(),1,new CompoundTag());
         try {
-            alice.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack());
-            bob.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack());
+            alice.setItemSlot(EquipmentSlot.MAINHAND,new net.minecraft.world.item.ItemStack(BuildSwarm.RAY));
+            bob.setItemSlot(EquipmentSlot.MAINHAND,new net.minecraft.world.item.ItemStack(BuildSwarm.RAY));
             var platform=BuildSwarm.id("platform");
             var select=Network.message("select");
             select.putString("id",platform.toString());
@@ -42,7 +42,7 @@ public final class QuickSlotsGameTests {
             edit.putString("action","page");
             edit.putInt("page",3);
             ServerActions.handle(alice,edit);
-            alice.setItemSlot(EquipmentSlot.MAINHAND,BuildSwarm.RAY.toStack());
+            alice.setItemSlot(EquipmentSlot.MAINHAND,new net.minecraft.world.item.ItemStack(BuildSwarm.RAY));
             var wheel=saved(alice);
             h.assertTrue(wheel.page()==3&&personal.equals(wheel.get(30))&&platform.equals(wheel.get(31)),
                 "The page and swapped IDs must survive a tool change and save/load");

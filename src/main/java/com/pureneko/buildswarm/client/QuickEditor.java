@@ -6,7 +6,7 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
 import static com.pureneko.buildswarm.client.SwarmUi.*;
 import static com.pureneko.buildswarm.client.QuickWheel.*;
@@ -45,9 +45,9 @@ final class QuickEditor extends Screen implements ClientLibrary.Host {
         addRenderableWidget(button(x+w-8-done,footer,done,20,Component.translatable("gui.done"),true,b->onClose()));
         addRenderableWidget(button(x+8,footer,Math.min(110,left),20,tr("clear"),false,b->{
             int page=layout.page();
-            minecraft.setScreen(new ConfirmScreen(yes->{
+            minecraft.gui.setScreen(new ConfirmScreen(yes->{
                 if(yes&&page==layout.page()) clearPage();
-                minecraft.setScreen(this);
+                minecraft.gui.setScreen(this);
             },tr("clear_confirm",page+1),tr("clear_detail")));
         }));
         dragging=null;
@@ -73,7 +73,7 @@ final class QuickEditor extends Screen implements ClientLibrary.Host {
         var help=font.split(tr("edit_hint"),remaining);
         for(int i=0;i<Math.min(2,help.size());i++)
             g.text(font,help.get(i),left,y+h-(help.size()==1?21:26)+10*i,MUTED,false);
-        for(var widget:renderables) widget.extractRenderState(g,mx,my,partial);
+        super.extractRenderState(g,mx,my,partial);
         if(dragging!=null&&Math.hypot(mx-grabX,my-grabY)>3) {
             g.pose().pushMatrix();
             g.nextStratum();
@@ -84,7 +84,7 @@ final class QuickEditor extends Screen implements ClientLibrary.Host {
         library().renderNotice(g,x+8,y+h-40,w-16);
     }
     @Override public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event,boolean doubleClick) {
-        double mx=event.x(),my=event.y(); int button=event.button();
+        double mx=event.x(),my=event.y(); int button=ClientInput.buttonIndex(event.button());
         int tab=dial.tab(mx,my);
         if(tab>=0&&button==0) { page(tab); setFocused(null); return true; }
         int sector=dial.sector(mx,my,true);
@@ -111,7 +111,7 @@ final class QuickEditor extends Screen implements ClientLibrary.Host {
         return super.mouseClicked(event,doubleClick);
     }
     @Override public boolean mouseReleased(net.minecraft.client.input.MouseButtonEvent event) {
-        double mx=event.x(),my=event.y(); int button=event.button();
+        double mx=event.x(),my=event.y(); int button=ClientInput.buttonIndex(event.button());
         if(button==0) {
             boolean used=list.release();
             int sector=dial.sector(mx,my,true);
@@ -129,7 +129,7 @@ final class QuickEditor extends Screen implements ClientLibrary.Host {
         return super.mouseReleased(event);
     }
     @Override public boolean mouseDragged(net.minecraft.client.input.MouseButtonEvent event,double dx,double dy) {
-        double mx=event.x(),my=event.y(); int button=event.button();
+        double mx=event.x(),my=event.y(); int button=ClientInput.buttonIndex(event.button());
         return button==0&&(list.drag(my)||dragging!=null||from>=0)||super.mouseDragged(event,dx,dy);
     }
     @Override public boolean mouseScrolled(double mx,double my,double horizontal,double vertical) {
@@ -137,8 +137,8 @@ final class QuickEditor extends Screen implements ClientLibrary.Host {
     }
     @Override public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
         int key=event.key();
-        if(!search.isFocused()&&key>=GLFW.GLFW_KEY_1&&key<=GLFW.GLFW_KEY_4) {
-            page(key-GLFW.GLFW_KEY_1);
+        if(!search.isFocused()&&key>=InputConstants.KEY_1&&key<=InputConstants.KEY_4) {
+            page(key-InputConstants.KEY_1);
             return true;
         }
         return super.keyPressed(event);
@@ -147,6 +147,6 @@ final class QuickEditor extends Screen implements ClientLibrary.Host {
         if(dial!=null) dial.close();
         releaseIndex(library());
     }
-    @Override public void onClose() { minecraft.setScreen(parent); }
+    @Override public void onClose() { minecraft.gui.setScreen(parent); }
     @Override public boolean isPauseScreen() { return false; }
 }

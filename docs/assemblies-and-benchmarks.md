@@ -1,6 +1,6 @@
 # 复制多方块机器与巨构压测
 
-**Minecraft 26.1.2 · NeoForge**　[返回使用说明](../README.zh-CN.md)
+**Minecraft 26.3 · Fabric**　[返回使用说明](../README.zh-CN.md)
 
 本版提供通用多方块接口。通过测试适配器验证建造、撤销、目录和持久化，没有内置沉浸工程或机械动力适配。本版的测试数据只代表通用功能。
 
@@ -20,44 +20,21 @@
 1. `accepts(Identifier)` 只接受实现支持的模板。用 `owns` 声明成品方块，再通过 `locate` 从任一部件还原同一个 [Assembly](../src/main/java/com/pureneko/buildswarm/data/Assembly.java)。描述只包括类型、模板原点、方向、镜像和可选外观。未接入的模组不会自动获得成型逻辑。
 2. `layout` 用本地可信模板生成完整占位，包含真实用料或由核心物品生成的从属方块。不要传入方块实体 NBT。对方向、镜像、材质和模板版本做校验。服务器拒绝重复、越界、额外或缺失的占位，不接受从普通调色板伪造的机器。
 3. 一件物品会生成多个方块时，用 `charge` 排除无需另计的从属方块，同一方块状态的计费应保持一致，用 `deferred` 推迟实际写入。其他结构会按层搭建原材料。`matches` 逐格验证最终结构、主从关系和朝向，忽略新环境决定的运行状态。
-4. 放置预检事件中的 `getPlacedBlock()` 和 `getState()` 返回拟放置的原料，快照提供原状。`form` 应先触发目标模组的可取消事件，并将原生写入限制在 `WorldSafety.assemble(level, layout, action)` 内。失败会暂停并重试。会尝试附带组装邻机的类型可用 `formsNeighbors` 延后成型。用 `afterAssembly` 复核相邻结构关系。每个任务每刻最多完成 16 台，约 6 毫秒后让出，单台成型不拆开。实际进度随存档保存。
-5. 通过 `hasContents` 检查通用容器接口无法看到的内部物资。拆除时 `collectDrops` 只处理机器内容，`prepareRemoval` 防止模组原本的拆解流程重复返还结构材料。普通物品、运行 NBT 或回调都不应来自分享码。
+4. 领地保护可注册 `WorldSafety.PERMISSIONS`，用 `place` 检查每格拟放置的方块，用 `destroy` 检查拆除。拆除还会调用 Fabric 的 `PlayerBlockBreakEvents.BEFORE`。`form` 应先触发目标模组的可取消事件，并将原生写入限制在 `WorldSafety.assemble(level, layout, action)` 内。失败会暂停并重试。会尝试附带组装邻机的类型可用 `formsNeighbors` 延后成型。用 `afterAssembly` 复核相邻结构关系。每个任务每刻最多完成 16 台，约 6 毫秒后让出，单台成型不拆开。实际进度随存档保存。
+5. 通过 `hasContents` 检查原版容器和 Fabric Transfer API 无法看到的内部物资，包括独立能源缓存。拆除时 `collectDrops` 只处理机器内容，`prepareRemoval` 防止模组原本的拆解流程重复返还结构材料。普通物品、运行 NBT 或回调都不应来自分享码。
 6. 参考 [通用测试](../src/main/java/com/pureneko/buildswarm/server/AssemblyGameTests.java) 验证部分成型失败、重载、重试、旋转、缺失适配器、独立拆除和整次撤销。目录测试在 [EditorGameTests](../src/main/java/com/pureneko/buildswarm/server/EditorGameTests.java)。
 
 ## 在隔离世界复测
 
-[本版性能对照和测试结果](benchmark-results.md)
-
-使用 JDK 25。默认加载器为 NeoForge 26.1.2.71。在项目根目录执行以下 PowerShell 命令。常规构建无需测试参数。测试脚本创建新目录，配置和存档均与玩家实例隔离。
+使用 JDK 25 和本仓库的 Gradle Wrapper。以下命令在独立目录中启动服务端或客户端测试，客户端需要图形环境。
 
 ```powershell
 .\gradlew.bat build
-.\gradlew.bat -I tools/gametest.gradle -PwithoutJei runGameTestServer
+.\gradlew.bat runGameTest
+.\gradlew.bat runClientTest
+.\gradlew.bat runClientTest -PwithJei
 ```
 
-### 压测入口
-
-```powershell
-.\gradlew.bat -I tools/benchmark.gradle -PwithoutJei runGameTestServer
-.\gradlew.bat -I tools/benchmark.gradle -PwithoutJei -PbenchScreens runClient
-.\gradlew.bat -I tools/benchmark.gradle -PwithoutJei -PbenchLive runClient
-.\gradlew.bat -I tools/benchmark.gradle -PwithoutJei -PbenchGround -PbenchChecks "-PbenchFilter=creative,100k,1m" runClient
-```
-
-- 压测脚本将 [测试代码](../tools/benchmark) 加到本次运行，工作区位于 `run-benchmark/<时间戳>`。客户端使用 1280×720 的隐藏窗口，真实渲染需要可用图形环境。`-PbenchScreens` 把截图写入该次测试的 `client/screenshots`。常规构建不带这些参数。
-- 计时前预热 4,096 格。空闲客户端先稳定 5 秒，记录约 3 秒。每个预览阶段先稳定 1 秒，再记录至少 3 秒且不少于 40 帧。首帧另列。`-PbenchGround` 将投影底部和相机一起下移 60 格，落在超平坦地表。`-PbenchChecks` 在计时结束后额外检查 4 种旋转、16 种平移下的空洞、内部阻挡和边角。
-- 服务端逐例生成结构，计算材料并通过真实施工服务放置。逐格核对后再框选、读取枪内蓝图、压缩和重组数据包、生成个人模板、分享并撤销。另在相同位置临时移除本次测试的施工记录，测量普通手搭建筑的框选，随后恢复记录。撤销后再次检查方块和占位。网络数据是本地编码和重组，不包含广域网传输延迟。`undo_ms` 计到整次撤销完成，`undoTicks` 为调用后的额外刻数，`undoPeakMs` 是撤销调用和后续各清场刻的最大值。`over50WithGc` 表示服务端超过 50 毫秒且 JVM 回收计时同步增加的施工刻数，仅说明二者同时发生。
-- `-PbenchLive` 另跑单人实机。和平世界中仍可能有蝙蝠飞进后续场景，因此脚本仅在这个临时世界中关闭自然刷怪，保留正常的碰撞检查。脚本为内置服务器的测试玩家准备枪和材料，再请求预览、确认粘贴、开工和撤销。百万格通过生成的结构启动，用同一套施工逻辑测实际帧时间。单人测试使用固定相机，请与 `-PbenchGround` 分开运行。结束标记为 `LIVE PASS`。`undoMs` 从请求到清账，`undoFrame95` 和 `undoFrameMax` 含清场后 1.2 秒的客户端帧。
-- 输出以 `[SWARM_BENCH]` 开头。检查最后的 `SERVER PASS` 或 `CLIENT PASS`。GameTest 服务器尽快推进刻数，吞吐量表示实验环境的处理能力。按正常 20 TPS 游戏时间估算请用施工刻数除以 20。服务端刻耗时不含单独计时的开工和撤销。内存为 JVM 已用堆的采样峰值，采样间隔约 10 毫秒。
-- 复测旧版本时可用 `-I <本次工作树>/tools/benchmark.gradle` 并传 `"-PbenchSources=<本次工作树>/tools/benchmark"`。旧版不启用 `-PbenchChecks`。两边使用相同的 JDK、加载器、游戏配置、脚本和场景，串行交替运行以减轻先后次序的影响。
-
-| 场景 | 实际方块 | 边界和用途 |
-| --- | ---: | --- |
-| `sparse` | 8,192 | 扫过 64³ 的稀疏选区 |
-| `survival` | 16,448 | 生存模式 64 架无人机。统计真实材料后以一枚铁锭的固定配方隔离背包容量 |
-| `creative` | 32,768 | 默认单份蓝图数量上限 |
-| `batch` | 32,768 | 512 格 × 64 份，菜单看单份，投影和施工看整批 |
-| `100k` | 100,000 | 50×40×50，在独立测试配置中放宽数量上限后实际框选 |
-| `1m` | 1,000,000 | 100³，实际施工。两角距离超限后改用生成数据测读写，单独记录分享限制 |
-
-极限档只在隔离进程中把边长上限设为 100，方块上限设为 100 万，基础与最高速度均设为 32,768 格每秒。正常框选仍要求两角分别距玩家不超过 64 格。压缩分享数据仍限 1 MiB。场景由石砖与磨制安山岩组成，无法据此推断同体积、高密度方块实体或着色器环境的性能。表面剔除只用于显示，碰撞、计费和建造使用完整占位。
+- 服务端报告位于 `run-gametest/reports/buildswarm-tests.xml`。使用 `runGameTest -PfreshGameTest` 会改在 `run-integration/<时间戳>/gameTestServer/` 下新建世界并生成报告。
+- 客户端测试脚本位于 [tools/clienttest](../tools/clienttest)，覆盖终端、投影、建造、撤销、批量施工和两个轮盘。安装 JEI 时还会检查配方跳转。截图位于 `run-client-test/screenshots/`。
+- [旧版压测记录](https://github.com/WaiBiBaBo995/BuildSwarm/blob/neoforge-26.1.2/docs/benchmark-results.md) 和 `tools/benchmark.gradle` 等压测工具仅适用于原 NeoForge 26.1.2 分支。Fabric 26.3 的验证范围见 [VALIDATION.json](../VALIDATION.json)。

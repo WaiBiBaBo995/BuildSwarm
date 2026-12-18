@@ -2,8 +2,8 @@
 
 [English](README.md) · **简体中文**
 
-![Minecraft Java 版 26.1.2](https://img.shields.io/badge/Minecraft-26.1.2-56852B)
-![NeoForge 26.1.2.71+](https://img.shields.io/badge/NeoForge-26.1.2.71%2B-D86729)
+![Minecraft Java 版 26.3](https://img.shields.io/badge/Minecraft-26.3-56852B)
+![Fabric Loader 0.20.1+](https://img.shields.io/badge/Fabric%20Loader-0.20.1%2B-D86729)
 ![Java 25](https://img.shields.io/badge/Java-25-376F9B)
 
 搭好一段桥，连同栏杆和灯笼一起存成蓝图。把投影对齐桥头，朝对岸拉出一整排桥段。
@@ -16,11 +16,11 @@
 
 ## 安装
 
-使用 **Minecraft Java 版 26.1.2** 和 **Java 25**，安装适配该游戏版本的 **NeoForge 26.1.2.71 或更高版本**。
+使用 **Minecraft Java 版 26.3** 和 **Java 25**，安装 **Fabric Loader 0.20.1 或更高版本** 和对应的 **Fabric API 0.170.0+26.3**。
 将模组 JAR 放进实例的 `mods/` 文件夹。联机时，服务端和所有客户端都要使用**同一个 JAR 文件**。
 升级到 [1.1.0](CHANGELOG.md) 时，请同步更新客户端和服务端。请比对 SHA-256 校验值，确认文件一致。
 
-无需安装其他前置模组。[JEI、应用能源 2 和 Curios](#可选联动) 均为可选联动。
+[JEI](#可选联动) 为可选联动。客户端和服务端都需要安装 Fabric API。
 
 ## 第一次建造
 
@@ -111,7 +111,7 @@
 按 **Enter** 或点击「导入」查看模型和所需材料，确认后再保存。按 **Esc** 可取消，输入有误时可以直接修改。
 导入不会覆盖枪内蓝图。
 
-**跨版本分享**支持 Forge 1.20.1、NeoForge 1.21.1 和 NeoForge 26.1.2。三个版本使用同一套分享码。
+**跨版本分享**沿用 `BuildSwarm:1:` 格式，可以与 Forge 1.12.2、Forge 1.20.1、NeoForge 1.21.1 和 NeoForge 26.1.2 交换兼容的蓝图。各版本使用独立存档。
 
 目标世界必须具备相同的方块和方块状态。引用目录结构时，结构 ID 与形状也必须一致。若缺少模组方块，或模板已变更、被隐藏或被禁用，接收端会拒绝导入。材料按接收端当前配方计算。
 
@@ -169,7 +169,7 @@
 
 返还的建材以实际扣除的物品为准，进入执行操作的玩家背包，装不下的掉在脚边。创造模式未扣除的物资不会返还。
 
-> **拆除前请先清空容器和机器。** 检测到物品、能量或流体时，需松开左键，在 10 秒内对同一组目标再次长按才会拆除。
+> **拆除前请先清空容器和机器。** 检测到物品或流体时，需松开左键，在 10 秒内对同一组目标再次长按才会拆除。
 > 容器里的物品会掉在原处，能量和流体可能损失。
 
 **施工暂停时**，请回到施工所在维度，让施工区块保持加载，移开阻挡施工的方块或生物，并检查建造权限。
@@ -178,26 +178,17 @@
 
 ## 可选联动
 
-以下是 BuildSwarm 允许的最低版本。安装时还要满足各联动模组自身的依赖要求。
-例如，JEI 29.54.0.123 需要 NeoForge 26.1.2.99 或更高版本。使用 JEI 29.5.0.26 时，如果进世界后无法查看配方，请先打开一次背包。
-安装 AE2 时请一并安装 GuideME。
-如果需要使用 `/reload`，建议安装 Curios 15.0.1 或更高版本，以免[重载后丢失槽位数据](https://github.com/TheIllusiveC4/Curios/pull/670)。
-
-- **JEI 29.5.0.26+**（客户端）。在建造终端、蓝图预览或导入预览中，左键点击材料即可查看获取配方。按 Esc 返回原预览。
-- **应用能源 2（AE2）26.1.10-beta+**（双端）。携带已绑定、有电且处于连接范围内的无线终端或无线合成终端，在建造终端开启「使用 ME 网络材料」。
-  模组依次检查副手和物品栏。优先从 ME 库存取料，缺额由背包补足。返还物资交给玩家。
-- **Curios 15.0.0+**（双端）。与 AE2 一起安装后，模组还会在饰品栏中查找无线终端。
-- **同时安装 JEI 和 AE2** 时，可在样板编码终端转移结构配方。终端会切换到处理样板模式，替换输入清单，保留输出和实体样板。
-  标签材料优先选取网络中库存最多的匹配物品。
+安装 **JEI 31.24.0.132** 及其依赖 **MezzConfig 0.7.4** 后，可在建造终端、蓝图预览或导入预览中左键点击材料查看配方。按 Esc 返回原预览。
+本分支保留三种文件导入。没有适配 AE2 无线取料、Curios 饰品栏、机器预设或机械动力副手导入。
 
 ## 服务器设置
 
-服务端或单人游戏实例的默认配置位于 `config/buildswarm-server.toml`。
-若某个世界有 `<world>/serverconfig/buildswarm-server.toml`，该世界优先使用这份配置。
+服务端或单人游戏实例的默认配置位于 `config/buildswarm-server.properties`。
+若某个世界有 `<world>/serverconfig/buildswarm-server.properties`，该世界优先使用这份配置。
 
 **多人服请留意拆除权限。** 默认的 `PROTECTED` 会阻止普通破坏。
 但只要通过相应方块的破坏权限检查，其他玩家也能用射线枪拆除建筑并获得返还的建材。
-如需仅允许建造者和管理员拆除，请在 `[demolition]` 下设置 `ownerOrAdminOnly = true`。
+如需仅允许建造者和管理员拆除，请设置 `demolition.ownerOrAdminOnly=true`。属性名用点号分隔，例如 `construction.droneSlots=2`。重启世界或服务器即可生效。
 
 <details>
 <summary>配置默认值、保护策略与备份</summary>
@@ -218,8 +209,10 @@
 将 `externalBreakPolicy` 设为 `WHOLE_REFUND`，允许的外部破坏会触发整座拆除并返还材料。
 设为 `VANILLA` 则按普通方块掉落，整座建筑失去配方返还资格。涉及领地保护或机器存储时，请在实际整合包中验证兼容性。
 
+领地保护模组可通过 `WorldSafety.PERMISSIONS` 审核放置、拆除。服务端也会检查原版权限，并在拆除前调用 Fabric 的 `PlayerBlockBreakEvents.BEFORE`。物资检测支持原版容器和 Fabric Transfer API 对外暴露的物品、流体。专用能源或私有缓存需单独适配。
+
 备份时，请将各维度的 `data/buildswarm/buildswarm.dat`、主世界的 `dimensions/minecraft/overworld/data/buildswarm/blueprints/<UUID>.dat` 和轮盘 `dimensions/minecraft/overworld/data/buildswarm/quick_slots/<UUID>.dat` 与区块、玩家数据和数据包一起保存。
-客户端文件 `config/buildswarm-client.toml` 可调整菜单背景模糊（`uiShader`）、模组音效（`constructionSounds`）和音量（`soundVolume`）。
+客户端文件 `config/buildswarm-client.properties` 可调整菜单背景模糊（`uiShader`）、模组音效（`constructionSounds`）和音量（`soundVolume`）。
 
 </details>
 
@@ -290,31 +283,27 @@ data/<namespace>/buildswarm/categories/<group>.json
 
 ## 构建与测试
 
-[多方块适配接口与隔离压测说明](docs/assemblies-and-benchmarks.md)
+[多方块适配接口与游戏测试](docs/assemblies-and-benchmarks.md)
 
 使用 **JDK 25** 和项目自带的 Gradle Wrapper。macOS 或 Linux 下使用 `./gradlew`。
 
 ```powershell
 .\gradlew.bat build
 .\gradlew.bat runClient
-.\gradlew.bat runGameTestServer
-.\gradlew.bat runGameTestServer -PwithoutJei
-.\gradlew.bat runGameTestServer -PwithAe2 -PwithCurios
+.\gradlew.bat runGameTest
+.\gradlew.bat runClientTest
+.\gradlew.bat runClientTest -PwithJei
 ```
 
-成品位于 `build/libs/buildswarm-26.1.2-neoforge-1.1.0.jar`。
+成品位于 `build/libs/buildswarm-26.3-fabric-1.1.0.jar`。
 
-启动开发环境时可加 `-PwithAe2` 加载 AE2 和 GuideME，再加 `-PwithCurios` 检查饰品栏联动。
-默认使用上面列出的最低版本。测试其他组合时，可用 `-PjeiVersion`、`-Pae2Version`、`-PcuriosVersion` 指定对应的 Modrinth 版本 ID。
-用 `-PguideMeVersion` 指定 GuideME 版本，如需加载 MezzConfig，可用 `-PmezzConfigVersion` 指定版本 ID。
+使用 `-PwithJei` 加载 JEI 和 MezzConfig。客户端自动化测试使用单独的测试世界。
+测试报告位于 `run-gametest/reports/buildswarm-tests.xml`。发布 JAR 不含客户端和服务端测试入口。
 
 仅需重新生成内置示例和配方时，可运行 `node tools/generate-assets.mjs --examples-only`。普通构建无需 Node.js。
 
-分发构建时，可用 `-PsourceUrl=<URL>` 将游戏内模组列表中的链接指向本次构建对应的源码提交。
-默认链接指向本分支。
-
 [构建配置](build.gradle) · [本分支验证记录](VALIDATION.json) ·
-[模组元数据](src/main/resources/META-INF/neoforge.mods.toml)
+[模组元数据](src/main/resources/fabric.mod.json)
 
 ## 开源协议
 

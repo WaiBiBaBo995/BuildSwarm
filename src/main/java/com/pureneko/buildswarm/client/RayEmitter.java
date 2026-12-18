@@ -1,5 +1,7 @@
 package com.pureneko.buildswarm.client;
 
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
+
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
@@ -14,7 +16,6 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
@@ -30,33 +31,37 @@ final class RayEmitter {
         // Resolve the actual display transform, including any resource-pack overrides.
         var state=new ItemStackRenderState();
         mc.getItemModelResolver().updateForLiving(state,stack,context,player);
-        var nodes=new SubmitNodeStorage();
+        var point=new Vector3f();
+        var nodes=new SubmitNodeStorage() {
+            @Override public void submitItem(PoseStack transform,ItemDisplayContext display,int light,int overlay,
+                    int outline,int[] tint,net.minecraft.client.resources.model.geometry.ItemQuads quads,ItemStackRenderState.FoilType foil) {
+                transform.last().pose().transformPosition(-0.5f,14.5f/16,0.5f,point);
+            }
+        };
         state.submit(pose,nodes,15728880,0,0);
-        var items=nodes.order(0).getItemSubmits();
-        if(items.isEmpty()) return;
-        var point=items.getFirst().pose().pose().transformPosition(-0.5f,14.5f/16,0.5f,new Vector3f());
+        if(point.lengthSquared()==0) return;
         if(context.firstPerson()) {
             // The hand renders after the world with its own FOV. Keep its screen position
             // for the next world pass, so turning the camera cannot drag the beam behind it.
-            RenderSystem.getModelViewMatrix().transformPosition(point);
+            RenderSystem.getModelViewStack().transformPosition(point);
             if(point.z<-0.05f) {
                 var projection=new Projection();
-                projection.setupPerspective(0.05f,100,mc.gameRenderer.getGameRenderState().levelRenderState.cameraRenderState.hudFov,
+                projection.setupPerspective(0.05f,100,mc.gameRenderer.gameRenderState().levelRenderState.cameraRenderState.hudFov,
                     mc.getWindow().getWidth(),mc.getWindow().getHeight());
                 hand=projection.getMatrix(new Matrix4f()).transformProject(point);
             }
         } else {
-            world.put(player.getUUID(),mc.gameRenderer.getMainCamera().position().add(point.x,point.y,point.z));
+            world.put(player.getUUID(),mc.gameRenderer.mainCamera().position().add(point.x,point.y,point.z));
         }
     }
 
-    static Vec3 position(Player player,RenderLevelStageEvent event) {
-        var camera=Minecraft.getInstance().gameRenderer.getMainCamera();
+    static Vec3 position(Player player,LevelRenderContext event) {
+        var camera=Minecraft.getInstance().gameRenderer.mainCamera();
         int side=player.getMainArm()==HumanoidArm.RIGHT?1:-1;
         if(camera.entity()==player&&!camera.isDetached()) {
             // The first scan frame can precede the first hand render.
             var p=hand==null?new Vector3f(0.46f*side,-0.296f,-1.127f):new Vector3f(hand);
-            if(hand!=null) new Matrix4f(event.getLevelRenderState().cameraRenderState.projectionMatrix).invert().transformProject(p);
+            if(hand!=null) new Matrix4f(event.levelState().cameraRenderState.projectionMatrix).invert().transformProject(p);
             p.rotate(camera.rotation());
             return camera.position().add(p.x,p.y,p.z);
         }

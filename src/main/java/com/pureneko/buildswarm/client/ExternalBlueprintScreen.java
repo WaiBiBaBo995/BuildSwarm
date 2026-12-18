@@ -18,8 +18,9 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.*;
-import org.lwjgl.system.MemoryStack;
-import org.lwjgl.util.tinyfd.TinyFileDialogs;
+import org.lwjgl.sdl.SDLDialog;
+import org.lwjgl.sdl.SDL_DialogFileCallback;
+import org.lwjgl.system.MemoryUtil;
 
 import static com.pureneko.buildswarm.client.SwarmUi.*;
 
@@ -133,15 +134,28 @@ final class ExternalBlueprintScreen extends Screen {
         refresh();
     }
 
+    // SDL owns the file list only during the callback, which may run off the client thread.
+    private static ExternalBlueprintScreen chooser;
+    private static final SDL_DialogFileCallback SELECT_FILE=SDL_DialogFileCallback.create((user,files,filter)->{
+        String path=files==0 ? null : MemoryUtil.memUTF8Safe(MemoryUtil.memGetAddress(files));
+        var mc=net.minecraft.client.Minecraft.getInstance();
+        mc.execute(()->{
+            var screen=chooser;
+            chooser=null;
+            if(screen==null||mc.gui.screen()!=screen||screen.busy||screen.page!=Page.FILES) return;
+            if(files==0) screen.error=tr("scan_failed");
+            else if(path!=null) {
+                try { screen.read(Path.of(path)); }
+                catch(InvalidPathException e) { screen.error=tr("invalid"); }
+            }
+        });
+    });
     private void browse() {
-        try(var stack=MemoryStack.stackPush()) {
-            var extensions=stack.pointers(stack.UTF8("*.litematic"),stack.UTF8("*.nbt"),stack.UTF8("*.json"));
-            String path=TinyFileDialogs.tinyfd_openFileDialog(title.getString(),folder.toAbsolutePath()+java.io.File.separator,
-                extensions,"Litematica / Create / Building Gadgets 2",false);
-            if(path!=null) read(Path.of(path));
-        } catch(RuntimeException ex) { error=tr("invalid"); }
+        if(chooser!=null) return;
+        chooser=this;
+        SDLDialog.SDL_ShowOpenFileDialog(SELECT_FILE,0,minecraft.getWindow().handle(),null,
+            folder.toAbsolutePath().toString(),false);
     }
-
     @Override public void onFilesDrop(List<Path> files) {
         if(page==Page.FILES&&!busy&&!files.isEmpty()) read(files.getFirst());
     }
@@ -166,7 +180,7 @@ final class ExternalBlueprintScreen extends Screen {
             try { return task.get(); }
             catch(IOException e) { throw new UserMessageException("external.invalid"); }
         },Util.ioPool()).whenCompleteAsync((file,failure)->{
-            if(minecraft.screen!=this||!request.equals(pending)) return;
+            if(minecraft.gui.screen()!=this||!request.equals(pending)) return;
             if(failure==null) loaded(file);
             else retry(failure.getCause() instanceof UserMessageException e?e.component():tr("invalid"));
         },minecraft);
@@ -217,9 +231,8 @@ final class ExternalBlueprintScreen extends Screen {
             var box=control(input(font,left+label+(i%3)*(field+4),bottom+16+(i/3)*22,field,18,
                 Component.literal("XYZ".substring(i%3,i%3+1))));
             box.setMaxLength(9);
-            box.setFilter(s->s.chars().allMatch(Character::isDigit));
             box.setValue(crop[i]);
-            box.setResponder(s->{crop[k]=s;error=null;});
+            box.setResponder(s->{if(!s.matches("[0-9]*")) { box.setValue(crop[k]); return; } crop[k]=s;error=null;});
             box.setTooltip(Tooltip.create(tr("crop_tip")));
         }
     }
@@ -306,19 +319,19 @@ final class ExternalBlueprintScreen extends Screen {
             return;
         }
         if(selection.count()==0) throw new UserMessageException("external.only_fragments");
-        minecraft.setScreen(new ConfirmScreen(skip->{
+        minecraft.gui.setScreen(new ConfirmScreen(skip->{
             if(skip) ExternalImport.submit(parent,selection.encode());
             else {
                 page=Page.REGIONS;
                 offset=otherOffset=0;
                 error=null;
-                minecraft.setScreen(this);
+                minecraft.gui.setScreen(this);
             }
         },tr("fragments_title",selection.fragments()),tr("fragments_explain",selection.count()),
             tr("skip_fragments"),tr("recrop")));
     }
     @Override public void onClose() {
-        if(page==Page.FILES) { pending=null; minecraft.setScreen(parent); }
+        if(page==Page.FILES) { pending=null; minecraft.gui.setScreen(parent); }
         else page(page==Page.REGIONS?Page.FILES:Page.REGIONS);
     }
     @Override public boolean isPauseScreen() { return false; }
@@ -333,7 +346,7 @@ final class ExternalBlueprintScreen extends Screen {
     }
     private boolean inside(double mx,double my) { return !busy&&mx>=left&&mx<right&&my>=top+2&&my<top+2+rows()*18; }
     @Override public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event,boolean doubleClick) {
-        double mx=event.x(),my=event.y(); int button=event.button();
+        double mx=event.x(),my=event.y(); int button=ClientInput.buttonIndex(event.button());
         if(button==0&&inside(mx,my)) {
             boolean options=page==Page.REPLACE&&mx>=split&&!unresolved.isEmpty();
             int i=(options?otherOffset:offset)+(int)(my-top-2)/18;
@@ -402,7 +415,7 @@ final class ExternalBlueprintScreen extends Screen {
         }
         var lines=font.split(error!=null?error:busy?ClientLibrary.tr("loading"):hint,right-left);
         for(int i=0;i<Math.min(2,lines.size());i++) g.text(font,lines.get(i),left,footer-22+i*10,error!=null?RED:MUTED,false);
-        for(var control:renderables) control.extractRenderState(g,mx,my,delta);
+        super.extractRenderState(g,mx,my,delta);
     }
 
     private void highlight(GuiGraphicsExtractor g,String type) {

@@ -11,11 +11,10 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.neoforged.neoforge.capabilities.Capabilities;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.common.util.BlockSnapshot;
-import net.neoforged.neoforge.event.level.BlockEvent;
-import net.neoforged.neoforge.transfer.transaction.Transaction;
+import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
+import net.fabricmc.fabric.api.transfer.v1.item.ItemStorage;
+import net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage;
+import net.fabricmc.fabric.api.transfer.v1.transaction.Transaction;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.level.storage.TagValueInput;
 
@@ -50,28 +49,22 @@ public final class WorldSafety {
         for(String key : List.of("id","CustomName","color","Patterns","patterns","SkullOwner","profile")) if(original.contains(key)) result.put(key,original.get(key).copy());
         return result;
     }
-    /** Before payment the destination is untouched. The loader's default place event reads
-     * its proposed block from the world, which at this point is usually air. Keep the original
-     * snapshot for protection rules, and expose the proposed state through both event getters. */
-    public static final class PlannedPlaceEvent extends BlockEvent.EntityPlaceEvent {
-        private final BlockState proposed;
-        private PlannedPlaceEvent(ServerPlayer player,ServerLevel level,Cell cell) {
-            super(BlockSnapshot.create(level.dimension(),level,cell.pos()),level.getBlockState(cell.pos().below()),player);
-            proposed=cell.state();
-        }
-        @Override public BlockState getPlacedBlock() { return proposed==null?super.getPlacedBlock():proposed; }
-        @Override public BlockState getState() { return proposed==null?super.getState():proposed; }
+    /** Optional protection hooks see proposed blocks before any inventory or world changes. */
+    public interface Permission {
+        default boolean place(ServerPlayer player, ServerLevel level, Cell cell) { return true; }
+        default boolean destroy(ServerPlayer player, ServerLevel level, BlockPos pos) { return true; }
     }
+    public static final List<Permission> PERMISSIONS = new java.util.concurrent.CopyOnWriteArrayList<>();
     public static boolean placeAllowed(ServerPlayer p,ServerLevel level,Cell cell) {
         if(!level.mayInteract(p,cell.pos()) || !p.mayBuild()) return false;
-        boolean before = internal; internal = true;
-        try { return !NeoForge.EVENT_BUS.post(new PlannedPlaceEvent(p,level,cell)).isCanceled(); }
-        finally { internal = before; }
+        for(var hook:PERMISSIONS) if(!hook.place(p,level,cell)) return false;
+        return true;
     }
     public static boolean breakAllowed(ServerPlayer p,ServerLevel level,BlockPos pos) {
         if(!level.mayInteract(p,pos) || !p.mayBuild()) return false;
+        for(var hook:PERMISSIONS) if(!hook.destroy(p,level,pos)) return false;
         boolean before = internal; internal = true;
-        try { return !NeoForge.EVENT_BUS.post(new net.neoforged.neoforge.event.level.block.BreakBlockEvent(level,pos,level.getBlockState(pos),p)).isCanceled(); }
+        try { return PlayerBlockBreakEvents.BEFORE.invoker().beforeBlockBreak(level,p,pos,level.getBlockState(pos),level.getBlockEntity(pos)); }
         finally { internal = before; }
     }
     public static boolean hasContents(ServerLevel level,BlockPos pos) {
@@ -84,12 +77,12 @@ public final class WorldSafety {
             var adapter=com.pureneko.buildswarm.compat.Assemblies.owner(be.getBlockState());
             if(adapter!=null && adapter.hasContents(level,pos)) return true;
         }
-        var items = level.getCapability(Capabilities.Item.BLOCK,pos,state,be,null);
-        if(items != null) for(int i=0;i<items.size();i++) if(items.getAmountAsLong(i) > 0) return true;
-        var energy = level.getCapability(Capabilities.Energy.BLOCK,pos,state,be,null);
-        if(energy != null && energy.getAmountAsLong() > 0) return true;
-        var fluid = level.getCapability(Capabilities.Fluid.BLOCK,pos,state,be,null);
-        if(fluid != null) for(int i=0;i<fluid.size();i++) if(fluid.getAmountAsLong(i) > 0) return true;
+        if(be!=null) {
+            var items = ItemStorage.SIDED.find(level,pos,state,be,null);
+            if(items != null) for(var view:items) if(view.getAmount()>0) return true;
+            var fluid = FluidStorage.SIDED.find(level,pos,state,be,null);
+            if(fluid != null) for(var view:fluid) if(view.getAmount()>0) return true;
+        }
         return false;
     }
     public static void spill(ServerLevel level,BlockPos pos) {
@@ -98,16 +91,20 @@ public final class WorldSafety {
             for(int i=0;i<c.getContainerSize();i++) { var stack = c.removeItemNoUpdate(i); if(!stack.isEmpty()) drop(level,pos,stack); }
             c.setChanged();
         } else {
-            var items = level.getCapability(Capabilities.Item.BLOCK,pos,null);
-            if(items != null) for(int i=0;i<items.size();i++) {
-                var resource = items.getResource(i);
-                if (resource.isEmpty()) continue;
-                int extracted;
-                try (var transaction = Transaction.openRoot()) {
-                    extracted = items.extract(i, resource, Integer.MAX_VALUE, transaction);
+            var items = ItemStorage.SIDED.find(level,pos,null);
+            if(items != null) for(var view:items) {
+                var resource = view.getResource();
+                if (resource.isBlank()) continue;
+                long extracted;
+                try (var transaction = Transaction.openOuter()) {
+                    extracted = view.extract(resource,Integer.MAX_VALUE,transaction);
                     transaction.commit();
                 }
-                if (extracted > 0) drop(level, pos, resource.toStack(extracted));
+                while(extracted>0) {
+                    int n=(int)Math.min(resource.getItem().getDefaultMaxStackSize(),extracted);
+                    drop(level,pos,resource.toStack(n));
+                    extracted-=n;
+                }
             }
         }
     }

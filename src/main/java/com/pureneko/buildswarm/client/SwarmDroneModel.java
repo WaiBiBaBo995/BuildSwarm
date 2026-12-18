@@ -52,9 +52,9 @@ final class SwarmDroneModel {
 
         pose.pushPose();
         pose.translate(center.x - camera.x, center.y - camera.y, center.z - camera.z);
-        pose.mulPose(Axis.YP.rotation((float)drone.yaw));
-        pose.mulPose(Axis.XP.rotation((float)drone.pitch));
-        pose.mulPose(Axis.ZP.rotation((float)drone.roll));
+        pose.rotate(Axis.YP.rotation((float)drone.yaw));
+        pose.rotate(Axis.XP.rotation((float)drone.pitch));
+        pose.rotate(Axis.ZP.rotation((float)drone.roll));
         // ModelPart uses down-positive Y and a -Z nose. Flight yaw starts at +Z.
         float scale=SCALE*proximity(center,camera);
         pose.scale(scale, -scale, -scale);

@@ -15,9 +15,8 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.client.extensions.common.IClientItemExtensions;
 
-public final class RaySwitch implements IClientItemExtensions {
+public final class RaySwitch {
     private static final Map<UUID,SwitchMotion> motions=new HashMap<>();
     private static final Map<UUID,EquipMotion> equips=new HashMap<>();
     private static final Set<UUID> remoteRed=new HashSet<>();
@@ -86,7 +85,7 @@ public final class RaySwitch implements IClientItemExtensions {
         return player==Minecraft.getInstance().player ? ClientState.mode==ClientState.Mode.DEMOLISH : remoteRed.contains(player.getUUID());
     }
 
-    @Override public boolean applyForgeHandTransform(PoseStack pose,LocalPlayer player,HumanoidArm arm,
+    public static boolean applyHandTransform(PoseStack pose,LocalPlayer player,HumanoidArm arm,
                                                      ItemStack stack,float partialTick,float equip,float swing) {
         if(arm!=player.getMainArm()||stack!=player.getMainHandItem()||localSlot!=player.getInventory().getSelectedSlot()) return false;
         float side=arm==HumanoidArm.RIGHT?1:-1;
@@ -105,9 +104,9 @@ public final class RaySwitch implements IClientItemExtensions {
         if(motion==null) return false;
         var frame=motion.pose(System.nanoTime());
         pose.translate(x-side*0.095f*frame.lift(),y-0.086f*frame.dip(),z+0.048f*frame.lift());
-        pose.mulPose(Axis.ZP.rotationDegrees(32*side*frame.turn()));
-        pose.mulPose(Axis.YP.rotationDegrees(12*side*frame.turn()));
-        pose.mulPose(Axis.XP.rotationDegrees(-13*frame.dip()));
+        pose.rotate(Axis.ZP.rotationDegrees(32*side*frame.turn()));
+        pose.rotate(Axis.YP.rotationDegrees(12*side*frame.turn()));
+        pose.rotate(Axis.XP.rotationDegrees(-13*frame.dip()));
         pose.translate(-x,-y,-z);
         return false;
     }

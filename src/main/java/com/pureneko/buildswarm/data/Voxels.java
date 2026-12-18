@@ -9,10 +9,33 @@ import net.minecraft.world.level.block.state.BlockState;
 
 /** Vanilla structure NBT, also used for compact palettes in saved jobs and blueprints. */
 public final class Voxels {
+    // The v1 clipboard and bundled templates use the pre-26.3 palette field names.
+    public static CompoundTag writeState(BlockState state) {
+        var vanilla = NbtUtils.writeBlockState(state);
+        var tag = new CompoundTag();
+        tag.putString("Name",vanilla.getStringOr("id",""));
+        if (vanilla.contains("properties")) tag.put("Properties",vanilla.getCompoundOrEmpty("properties"));
+        return tag;
+    }
+
+    private static BlockState readState(CompoundTag tag, HolderLookup.Provider lookup) {
+        if (tag.contains("Name")) {
+            var vanilla = new CompoundTag();
+            vanilla.putString("id",tag.getStringOr("Name",""));
+            if(tag.contains("Properties")) vanilla.put("properties",tag.getCompoundOrEmpty("Properties"));
+            tag=vanilla;
+        }
+        var state=NbtUtils.readBlockState(lookup.lookupOrThrow(Registries.BLOCK),tag);
+        if (state.isAir() && !net.minecraft.core.registries.BuiltInRegistries.BLOCK.containsKey(
+                net.minecraft.resources.Identifier.parse(tag.getStringOr("id",""))))
+            throw new IllegalArgumentException("Unknown structure block");
+        return state;
+    }
+
     public static List<Cell> read(CompoundTag tag, HolderLookup.Provider lookup) {
         var palette = tag.getListOrEmpty("palette");
         List<BlockState> states = new ArrayList<>();
-        for (var entry : palette) states.add(NbtUtils.readBlockState(lookup.lookupOrThrow(Registries.BLOCK), (CompoundTag)entry));
+        for (var entry : palette) states.add(readState((CompoundTag)entry,lookup));
         if (states.isEmpty()) throw new IllegalArgumentException("Missing or empty structure palette");
         if (tag.contains("BuildSwarmDeltas")) {
             if (tag.contains("blocks")) throw new IllegalArgumentException("Ambiguous structure block data");
@@ -66,7 +89,7 @@ public final class Voxels {
             if(index==null) {
                 index=indices.size();
                 indices.put(cell.state(),index);
-                palette.add(NbtUtils.writeBlockState(cell.state()));
+                palette.add(writeState(cell.state()));
             }
             data[i++]=index;
         }
@@ -79,7 +102,7 @@ public final class Voxels {
         var tag = new CompoundTag(); var palette = new ListTag(); var blocks = new ListTag();
         Map<BlockState, Integer> indices = new LinkedHashMap<>();
         for (var cell : cells) {
-            int index = indices.computeIfAbsent(cell.state(), state -> { palette.add(NbtUtils.writeBlockState(state)); return indices.size(); });
+            int index = indices.computeIfAbsent(cell.state(), state -> { palette.add(writeState(state)); return indices.size(); });
             var b = new CompoundTag(); var pos = new ListTag();
             pos.add(IntTag.valueOf(cell.pos().getX())); pos.add(IntTag.valueOf(cell.pos().getY())); pos.add(IntTag.valueOf(cell.pos().getZ()));
             b.put("pos", pos); b.putInt("state", index); if (cell.nbt() != null) b.put("nbt", cell.nbt().copy()); blocks.add(b);

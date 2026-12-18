@@ -70,7 +70,7 @@ public final class BuildService {
         if(creative) job.virtualDrones=drones;
         else job.drones=drones;
         if(!creative&&GunData.drones(p.getMainHandItem())<drones) throw new InventoryTransaction.MissingMaterials(net.minecraft.network.chat.Component.translatable("buildswarm.missing_drones", drones-GunData.drones(p.getMainHandItem())));
-        var payment=creative?null:InventoryTransaction.plan(p,costs,ServerActions.meMaterials(p));
+        var payment=creative?null:InventoryTransaction.plan(p,costs,null);
         job.materials=MaterialFlow.create(p.registryAccess(),costs,payment,total,speed(job),job.launchTicks);
         // No world or inventory mutations occur before the entire request passes validation.
         if(payment!=null) InventoryTransaction.commit(p,payment);
@@ -146,7 +146,7 @@ public final class BuildService {
                 next.placed++;
                 changed=true;
                 if(n==0&&level.getGameTime()%3==0) {
-                    var sound=cell.state().getSoundType(level,cell.pos(),player);
+                    var sound=cell.state().getSoundType();
                     BuildEffects.sound(level,net.minecraft.world.phys.Vec3.atCenterOf(cell.pos()),sound.getPlaceSound(),0.45f,sound.getPitch());
                 }
             }

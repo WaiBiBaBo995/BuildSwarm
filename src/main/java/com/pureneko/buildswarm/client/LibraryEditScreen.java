@@ -10,7 +10,7 @@ import net.minecraft.client.gui.components.*;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
 import static com.pureneko.buildswarm.client.ClientLibrary.tr;
 import static com.pureneko.buildswarm.client.SwarmUi.*;
@@ -84,7 +84,7 @@ final class LibraryEditScreen extends Screen implements ClientLibrary.Host {
         library.commit(action,id,token,name==null?"":name.getValue());
     }
     void retry() { busy=false; update(); }
-    @Override public void onClose() { minecraft.setScreen(parent); }
+    @Override public void onClose() { minecraft.gui.setScreen(parent); }
 
     @Override public void extractBackground(GuiGraphicsExtractor g,int mx,int my,float partial) {
         if(com.pureneko.buildswarm.ClientConfig.UI_BLUR.get()) extractBlurredBackground(g);
@@ -99,24 +99,24 @@ final class LibraryEditScreen extends Screen implements ClientLibrary.Host {
             pane.renderScene(g,parts);
             pane.renderTray(g,mx,my,false,true);
         }
-        for(var widget:renderables) widget.extractRenderState(g,mx,my,partial);
+        super.extractRenderState(g,mx,my,partial);
         library.renderNotice(g,x+8,pane==null?footer-2:y+80,w-16);
     }
 
     @Override public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
         int key=event.key();
-        if(name!=null&&(key==GLFW.GLFW_KEY_ENTER||key==GLFW.GLFW_KEY_KP_ENTER)) { submit(); return true; }
+        if(name!=null&&(key==InputConstants.KEY_RETURN||key==InputConstants.KEY_NUMPADENTER)) { submit(); return true; }
         return super.keyPressed(event);
     }
     @Override public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event,boolean doubleClick) {
-        double mx=event.x(),my=event.y(); int button=event.button();
+        double mx=event.x(),my=event.y(); int button=ClientInput.buttonIndex(event.button());
         return !busy&&pane!=null&&button==0&&pane.clickMaterial(mx,my)||super.mouseClicked(event,doubleClick);
     }
     @Override public boolean mouseScrolled(double mx,double my,double horizontal,double vertical) {
         return pane!=null&&pane.scroll(mx,my,vertical)||super.mouseScrolled(mx,my,horizontal,vertical);
     }
     @Override public boolean mouseDragged(net.minecraft.client.input.MouseButtonEvent event,double dx,double dy) {
-        double mx=event.x(),my=event.y(); int button=event.button();
+        double mx=event.x(),my=event.y(); int button=ClientInput.buttonIndex(event.button());
         return pane!=null&&pane.drag(mx,my,dx,dy,button)||super.mouseDragged(event,dx,dy);
     }
     @Override public boolean isPauseScreen() { return false; }

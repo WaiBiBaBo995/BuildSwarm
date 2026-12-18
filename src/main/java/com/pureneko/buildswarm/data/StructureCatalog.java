@@ -9,9 +9,9 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.*;
 import net.minecraft.util.profiling.ProfilerFiller;
 import net.minecraft.world.item.crafting.RecipeManager;
-import net.neoforged.neoforge.event.AddServerReloadListenersEvent;
+import net.minecraft.server.MinecraftServer;
 
-public final class StructureCatalog extends SimplePreparableReloadListener<StructureCatalog.Resources> {
+public final class StructureCatalog {
     private static final String DIRECTORY = "buildswarm/structures";
     private static final String CATEGORY_DIRECTORY = "buildswarm/categories";
     public static volatile Map<Identifier, Definition> ALL = Map.of();
@@ -21,22 +21,18 @@ public final class StructureCatalog extends SimplePreparableReloadListener<Struc
     public static volatile long revision;
     record Template(List<Cell> cells, List<Assembly> assemblies) {}
     record Resources(Map<Identifier, Template> structures, List<StructureCategory> categories) {}
-    private final RecipeManager recipes;
-
     public static boolean hidden(Identifier id) {
         var recipe = recipesByStructure.get(id);
         return recipe != null && recipe.enabled() && recipe.hidden();
     }
 
-    private StructureCatalog(RecipeManager recipes) {
-        this.recipes = recipes;
+    public static void reload(MinecraftServer server) {
+        var manager = server.getResourceManager();
+        var resources = prepare(manager,server.registryAccess());
+        apply(resources, server.getRecipeManager());
     }
 
-    public static void reload(AddServerReloadListenersEvent event) {
-        event.addListener(BuildSwarm.id("catalog"), new StructureCatalog(event.getServerResources().getRecipeManager()));
-    }
-
-    @Override protected Resources prepare(ResourceManager manager, ProfilerFiller profiler) {
+    private static Resources prepare(ResourceManager manager, net.minecraft.core.HolderLookup.Provider lookup) {
         Map<Identifier, Template> structures = new TreeMap<>();
         manager.listResources(DIRECTORY, id -> id.getPath().endsWith(".nbt")).forEach((path, resource) -> {
             String name = path.getPath().substring(DIRECTORY.length() + 1, path.getPath().length() - 4);
@@ -45,7 +41,7 @@ public final class StructureCatalog extends SimplePreparableReloadListener<Struc
                 var tag = NbtIo.readCompressed(in, NbtAccounter.create(64L * 1024 * 1024));
                 var assemblies = Assembly.read(tag);
                 for (var assembly : assemblies) com.pureneko.buildswarm.compat.Assemblies.adapter(assembly.type());
-                var cells = Voxels.read(tag, getRegistryLookup());
+                var cells = Voxels.read(tag, lookup);
                 if (cells.isEmpty() || cells.size() > 1_000_000) throw new IllegalArgumentException("Invalid block count");
                 structures.put(id, new Template(List.copyOf(cells), assemblies));
             } catch (Exception ex) {
@@ -71,9 +67,9 @@ public final class StructureCatalog extends SimplePreparableReloadListener<Struc
         return new Resources(structures, categories);
     }
 
-    @Override protected void apply(Resources resources, ResourceManager manager, ProfilerFiller profiler) {
+    private static void apply(Resources resources, RecipeManager recipes) {
         var structures = resources.structures();
-        // Vanilla's recipe listener applies before listeners added via AddServerReloadListenersEvent.
+        // Read the registry only after vanilla completed the data pack reload.
         var indexed = new TreeMap<Identifier, List<Identifier>>();
         var byStructure = new HashMap<Identifier, StructureRecipe>();
         for (var holder : recipes.getRecipes()) {

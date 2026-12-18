@@ -24,12 +24,12 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.level.material.FluidState;
-import net.neoforged.neoforge.client.model.pipeline.VertexConsumerWrapper;
 
 /** Give the fluid tessellator the template's actual neighbors instead of the terrain behind it. */
 final class PreviewBlocks implements BlockAndTintGetter {
     private final Minecraft mc=Minecraft.getInstance();
     private final ModelBlockRenderer renderer=new ModelBlockRenderer(false,false,mc.getBlockColors());
+    private final BlockModelResolver resolver=new BlockModelResolver(mc.getModelManager());
     private final BlockModelRenderState blockModel=new BlockModelRenderState();
     private FluidStateModelSet fluidModels;
     private FluidRenderer fluidRenderer;
@@ -39,7 +39,7 @@ final class PreviewBlocks implements BlockAndTintGetter {
     private PreviewSurface surface;
     private final CubePreview cubes=new CubePreview();
 
-    void draw(Cell cell,PoseStack poses,MultiBufferSource buffers,int faces) {
+    void draw(Cell cell,PoseStack poses,FrameGeometry.Sink buffers,int faces) {
         if(faces>0 && cubes.draw(cell.state(),poses,buffers,faces)) return;
         draw(cell,poses,buffers);
     }
@@ -56,7 +56,7 @@ final class PreviewBlocks implements BlockAndTintGetter {
         this.inWorld=inWorld;
     }
 
-    void draw(Cell cell,PoseStack poses,MultiBufferSource buffers) {
+    void draw(Cell cell,PoseStack poses,FrameGeometry.Sink buffers) {
         var state=cell.state();
         if(states==null) {
             states=HashMap.newHashMap(cells.size());
@@ -79,7 +79,7 @@ final class PreviewBlocks implements BlockAndTintGetter {
         }
         // A chest or bed has a separate model. Keep its own atlas and the preview tint.
         if(state.hasBlockEntity()) {
-            mc.getBlockModelResolver().update(blockModel,state,DisplayRenderer.BLOCK_DISPLAY_CONTEXT);
+            resolver.update(blockModel,state,DisplayRenderer.BLOCK_DISPLAY_CONTEXT);
             if(!blockModel.isEmpty()) blockModel.submit(poses,new SpecialModels(buffers),LightCoordsUtil.FULL_BRIGHT,OverlayTexture.NO_OVERLAY,0);
         }
         var fluid=state.getFluidState();
@@ -92,7 +92,7 @@ final class PreviewBlocks implements BlockAndTintGetter {
         }
         var fluidVertices=buffers.getBuffer(RenderTypes.translucentMovingBlock());
         var pos=cell.pos();
-        var sink=new VertexConsumerWrapper(fluidVertices) {
+        var sink=new FrameGeometry.Forwarding(fluidVertices) {
             @Override public VertexConsumer addVertex(float x,float y,float z) {
                 // FluidRenderer emits section-local positions. The pose already includes the block position.
                 parent.addVertex(pose.pose(),x-(pos.getX()&15),y-(pos.getY()&15),z-(pos.getZ()&15));
@@ -104,31 +104,19 @@ final class PreviewBlocks implements BlockAndTintGetter {
             }
         };
         FluidRenderer.Output output=layer->sink;
-        var custom=fluidModels.get(fluid).customRenderer();
-        if(custom==null||!custom.renderFluid(fluidRenderer,fluid,this,pos,output,state)) {
-            fluidRenderer.tesselate(this,pos,output,state,fluid);
-        }
+        fluidRenderer.tesselate(this,pos,output,state,fluid);
     }
 
-    // Standard quads were tessellated above. Only consume additional models and model parts here.
+    // Block-entity models can use a separate atlas. Keep their UV remapping and the preview tint.
     private static final class SpecialModels extends SubmitNodeStorage {
-        private final MultiBufferSource buffers;
-        SpecialModels(MultiBufferSource buffers) { this.buffers=buffers; }
-
-        private VertexConsumer vertices(RenderType type,TextureAtlasSprite sprite) {
-            return sprite==null ? buffers.getBuffer(type)
-                : sprite.wrap(buffers.getBuffer(RenderTypes.entityTranslucent(sprite.atlasLocation())));
-        }
+        private final FrameGeometry.Sink buffers;
+        SpecialModels(FrameGeometry.Sink buffers) { this.buffers=buffers; }
 
         @Override public <S> void submitModel(Model<? super S> model,S state,PoseStack pose,RenderType type,
-                int light,int overlay,int color,TextureAtlasSprite sprite,int outline,CrumblingOverlay cracks) {
+                int light,int overlay,int color,net.minecraft.client.renderer.texture.UvMapping uv,int outline) {
             model.setupAnim(state);
-            model.renderToBuffer(pose,vertices(type,sprite),light,overlay,color);
-        }
-
-        @Override public void submitModelPart(ModelPart part,PoseStack pose,RenderType type,int light,int overlay,
-                TextureAtlasSprite sprite,boolean sheeted,boolean foil,int color,CrumblingOverlay cracks,int outline) {
-            part.render(pose,vertices(type,sprite),light,overlay,color);
+            var vertices=buffers.getBuffer(type);
+            model.renderToBuffer(pose,uv==null?vertices:uv.wrap(vertices),light,overlay,color);
         }
     }
 

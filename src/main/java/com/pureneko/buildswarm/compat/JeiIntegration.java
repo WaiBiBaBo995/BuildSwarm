@@ -54,10 +54,7 @@ public final class JeiIntegration implements IModPlugin {
         });
     }
     @Override public void registerRecipes(IRecipeRegistration r) { registered=ClientState.catalog.values().stream().filter(Definition::buildable).toList(); r.addRecipes(TYPE,registered); }
-    @Override public void registerRecipeCatalysts(IRecipeCatalystRegistration r) { r.addRecipeCatalysts(TYPE,BuildSwarm.RAY.get()); }
-    @Override public void registerRecipeTransferHandlers(IRecipeTransferRegistration registration) {
-        if(net.neoforged.fml.ModList.get().isLoaded("ae2")) Ae2JeiTransfer.register(registration);
-    }
+    @Override public void registerRecipeCatalysts(IRecipeCatalystRegistration r) { r.addCraftingStation(TYPE,BuildSwarm.RAY); }
     @Override public void onRuntimeAvailable(IJeiRuntime r) { runtime=r; refresh(); }
     @Override public void onRuntimeUnavailable() { runtime=null; registered=List.of(); }
     public static boolean available() { return runtime!=null; }
@@ -72,9 +69,9 @@ public final class JeiIntegration implements IModPlugin {
         }
         if(outputs.isEmpty()) return false;
         // JEI records the current screen as its parent and restores it on Escape.
-        var parent=Minecraft.getInstance().screen;
-        runtime.getRecipesGui().show(outputs);
-        return Minecraft.getInstance().screen!=parent;
+        var parent=Minecraft.getInstance().gui.screen();
+        runtime.getGuiRuntime().getRecipesGui().show(outputs);
+        return Minecraft.getInstance().gui.screen()!=parent;
     }
 
     public static void refresh() {
@@ -85,7 +82,7 @@ public final class JeiIntegration implements IModPlugin {
     }
     private static final class Category implements IRecipeCategory<Definition> {
         private final IDrawable icon;
-        Category(IGuiHelper gui) { icon=gui.createDrawableItemStack(BuildSwarm.RAY.toStack()); }
+        Category(IGuiHelper gui) { icon=gui.createDrawableItemStack(new net.minecraft.world.item.ItemStack(BuildSwarm.RAY)); }
         @Override public IRecipeType<Definition> getRecipeType() { return TYPE; }
         @Override public Component getTitle() { return Component.translatable("buildswarm.jei"); }
         @Override public IDrawable getIcon() { return icon; }

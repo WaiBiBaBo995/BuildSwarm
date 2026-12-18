@@ -1,34 +1,33 @@
 package com.pureneko.buildswarm;
 
-import net.neoforged.neoforge.common.ModConfigSpec;
+import java.nio.file.*;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.level.storage.LevelResource;
 
 public final class Config {
     public enum BreakPolicy { WHOLE_REFUND, PROTECTED, VANILLA }
-    public static final ModConfigSpec SPEC;
-    public static final ModConfigSpec.IntValue DRONE_SLOTS, FREE_BLOCKS, BLOCKS_PER_DRONE, MAX_AXIS, MAX_BLOCKS, MAX_BATCH, MAX_DEMOLITION, RANGE, HIGHLIGHT_RANGE, BASE_SPEED, DRONE_SPEED, MAX_SPEED;
-    public static final ModConfigSpec.DoubleValue DEMOLISH_BASE, DEMOLISH_MULTIPLIER;
-    public static final ModConfigSpec.BooleanValue OWNER_ONLY;
-    public static final ModConfigSpec.EnumValue<BreakPolicy> BREAK_POLICY;
-    static {
-        var b = new ModConfigSpec.Builder();
-        b.push("construction");
-        DRONE_SLOTS = b.comment("Drone slots per Constructor Ray. Each slot holds 64 drones.").defineInRange("droneSlots", 1, 1, 16);
-        FREE_BLOCKS = b.defineInRange("freeBlocks", 64, 0, 1000000);
-        BLOCKS_PER_DRONE = b.defineInRange("blocksPerDrone", 256, 1, 1000000);
-        MAX_AXIS = b.defineInRange("maxStructureAxis", 64, 1, 256);
-        MAX_BLOCKS = b.defineInRange("maxStructureBlocks", 32768, 1, 1000000);
-        MAX_BATCH = b.defineInRange("maxBuildBatch", 64, 1, 256);
-        RANGE = b.defineInRange("interactionRange", 32, 1, 128);
-        HIGHLIGHT_RANGE = b.defineInRange("highlightRange", 64, 1, 256);
-        BASE_SPEED = b.defineInRange("baseBlocksPerSecond", 64, 1, 100000);
-        DRONE_SPEED = b.defineInRange("additionalBlocksPerDronePerSecond", 64, 0, 100000);
-        MAX_SPEED = b.defineInRange("maxBlocksPerSecond", 1024, 1, 100000);
-        b.pop().push("demolition");
-        DEMOLISH_BASE = b.defineInRange("baseSeconds", 2.0, 0.1, 3600.0);
-        DEMOLISH_MULTIPLIER = b.defineInRange("durationMultiplier", 0.25, 0.01, 10.0);
-        MAX_DEMOLITION = b.defineInRange("maxSelected", 16, 1, 256);
-        OWNER_ONLY = b.define("ownerOrAdminOnly", false);
-        BREAK_POLICY = b.comment("PROTECTED: deny external break; WHOLE_REFUND: dismantle once; VANILLA: individual drops and invalidate refund.").defineEnum("externalBreakPolicy", BreakPolicy.PROTECTED);
-        b.pop(); SPEC = b.build();
+    private static final Settings SETTINGS = new Settings();
+    public static final Settings.Value<Integer> DRONE_SLOTS = SETTINGS.add("construction.droneSlots", 1, 1, 16);
+    public static final Settings.Value<Integer> FREE_BLOCKS = SETTINGS.add("construction.freeBlocks", 64, 0, 1000000);
+    public static final Settings.Value<Integer> BLOCKS_PER_DRONE = SETTINGS.add("construction.blocksPerDrone", 256, 1, 1000000);
+    public static final Settings.Value<Integer> MAX_AXIS = SETTINGS.add("construction.maxStructureAxis", 64, 1, 256);
+    public static final Settings.Value<Integer> MAX_BLOCKS = SETTINGS.add("construction.maxStructureBlocks", 32768, 1, 1000000);
+    public static final Settings.Value<Integer> MAX_BATCH = SETTINGS.add("construction.maxBuildBatch", 64, 1, 256);
+    public static final Settings.Value<Integer> RANGE = SETTINGS.add("construction.interactionRange", 32, 1, 128);
+    public static final Settings.Value<Integer> HIGHLIGHT_RANGE = SETTINGS.add("construction.highlightRange", 64, 1, 256);
+    public static final Settings.Value<Integer> BASE_SPEED = SETTINGS.add("construction.baseBlocksPerSecond", 64, 1, 100000);
+    public static final Settings.Value<Integer> DRONE_SPEED = SETTINGS.add("construction.additionalBlocksPerDronePerSecond", 64, 0, 100000);
+    public static final Settings.Value<Integer> MAX_SPEED = SETTINGS.add("construction.maxBlocksPerSecond", 1024, 1, 100000);
+    public static final Settings.Value<Double> DEMOLISH_BASE = SETTINGS.add("demolition.baseSeconds", 2.0, 0.1, 3600.0);
+    public static final Settings.Value<Double> DEMOLISH_MULTIPLIER = SETTINGS.add("demolition.durationMultiplier", 0.25, 0.01, 10.0);
+    public static final Settings.Value<Integer> MAX_DEMOLITION = SETTINGS.add("demolition.maxSelected", 16, 1, 256);
+    public static final Settings.Value<Boolean> OWNER_ONLY = SETTINGS.add("demolition.ownerOrAdminOnly", false);
+    public static final Settings.Value<BreakPolicy> BREAK_POLICY = SETTINGS.add("demolition.externalBreakPolicy", BreakPolicy.PROTECTED);
+    public static void load(MinecraftServer server) {
+        var override = server.getWorldPath(LevelResource.ROOT).resolve("serverconfig/buildswarm-server.properties");
+        SETTINGS.load(Files.exists(override) ? override : Settings.path("server"));
     }
+    public static CompoundTag sync() { return SETTINGS.sync(); }
+    public static void receive(CompoundTag tag) { SETTINGS.receive(tag); }
 }

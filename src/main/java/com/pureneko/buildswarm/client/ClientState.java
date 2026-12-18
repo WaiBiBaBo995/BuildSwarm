@@ -9,7 +9,7 @@ import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.*;
 import net.minecraft.resources.Identifier;
-import net.neoforged.fml.ModList;
+import net.fabricmc.loader.api.FabricLoader;
 
 public final class ClientState {
     public enum Mode { BUILD, DEMOLISH, COPY }
@@ -47,7 +47,7 @@ public final class ClientState {
     public static long progressReceived;
     public static float displayedProgress;
     public static int buildRequest, pendingBuild;
-    public static boolean continueProjection,aeEnabled,aeConnected;
+    public static boolean continueProjection;
     public static void receive(CompoundTag tag) {
         var mc=Minecraft.getInstance(); if(mc.level==null) { if(queued.size()<2048) queued.add(tag); return; }
         switch(tag.getStringOr("op","")) {
@@ -57,15 +57,16 @@ public final class ClientState {
                     &&TagIO.getUUID(tag,"token").equals(personalProjection)) clearProjection();
                 if(tag.getStringOr("action","").equals("project")&&tag.contains("error")&&TagIO.hasUUID(tag,"id")
                     &&TagIO.getUUID(tag,"id").equals(personalProjection)) clearProjection();
-                if(mc.screen instanceof ClientLibrary.Host host) host.library().receive(tag,mc.screen);
+                if(mc.gui.screen() instanceof ClientLibrary.Host host) host.library().receive(tag,mc.gui.screen());
             }
             case "ray_mode" -> RaySwitch.receive(tag);
             case "pick_structure" -> ClientInput.picked(tag);
             case "catalog_clear" -> {
+                com.pureneko.buildswarm.Config.receive(tag.getCompoundOrEmpty("config"));
                 developer=tag.getBooleanOr("developer",false);
                 serverRevision=tag.getLongOr("revision",0L);
                 editorData.clear(); catalog.clear(); categories.clear(); catalogRevision++;
-                if(!developer&&mc.screen instanceof StructureEditor) mc.setScreen(null);
+                if(!developer&&mc.gui.screen() instanceof StructureEditor) mc.gui.setScreen(null);
             }
             case "catalog_entry" -> {
                 var d=Definition.load(tag.getCompoundOrEmpty("definition"),mc.level.registryAccess());
@@ -83,12 +84,12 @@ public final class ClientState {
                     if(!paste) { origin=locked=batchStart=null; snap=null; }
                 }
                 catalogRevision++;
-                if(ModList.get().isLoaded("jei")) com.pureneko.buildswarm.compat.JeiIntegration.refresh();
+                if(FabricLoader.getInstance().isModLoaded("jei")) com.pureneko.buildswarm.compat.JeiIntegration.refresh();
             }
             case "editor_result" -> {
-                if(mc.screen instanceof StructureEditor screen) screen.result(tag);
+                if(mc.gui.screen() instanceof StructureEditor screen) screen.result(tag);
             }
-            case "review_structure" -> mc.setScreen(new BuildScreen());
+            case "review_structure" -> mc.gui.setScreen(new BuildScreen());
             case "demo_hover" -> {
                 if(aimedPos==null||!tag.getStringOr("Dimension","").equals(mc.level.dimension().identifier().toString())) return;
                 hoverPos=tag.contains("pos")?BlockPos.of(tag.getLongOr("pos",0L)):null;
@@ -108,7 +109,6 @@ public final class ClientState {
                 }
                 pendingDrones=tag.getIntOr("PendingDrones",0);
             }
-            case "ae_status" -> { aeEnabled=tag.getBooleanOr("enabled",false); aeConnected=tag.getBooleanOr("connected",false); }
             case "material_flight" -> HologramRenderer.materials(tag,mc.level);
             case "swarm_sound" -> ClientSound.receive(tag);
             case "corners" -> { if(tag.contains("a")) cornerA=BlockPos.of(tag.getLongOr("a",0L)); if(tag.contains("b")) cornerB=BlockPos.of(tag.getLongOr("b",0L)); }
@@ -139,12 +139,12 @@ public final class ClientState {
                     mc.player.containerMenu.setCarried(TagIO.parseOptional(mc.level.registryAccess(),tag.getCompoundOrEmpty("cursor")));
                 }
             }
-            case "confirm_overwrite" -> mc.setScreen(new ConfirmScreen(yes->{ mc.setScreen(null); if(yes) { var out=Network.message("copy"); out.putBoolean("overwrite",true); Network.request(out); } },net.minecraft.network.chat.Component.translatable("buildswarm.overwrite"),net.minecraft.network.chat.Component.translatable("buildswarm.overwrite_detail")));
+            case "confirm_overwrite" -> mc.gui.setScreen(new ConfirmScreen(yes->{ mc.gui.setScreen(null); if(yes) { var out=Network.message("copy"); out.putBoolean("overwrite",true); Network.request(out); } },net.minecraft.network.chat.Component.translatable("buildswarm.overwrite"),net.minecraft.network.chat.Component.translatable("buildswarm.overwrite_detail")));
             case "blueprint" -> {
                 var parts=new ArrayList<Definition>();
                 for(var e:tag.getListOrEmpty("Parts")) parts.add(Definition.load((CompoundTag)e,mc.level.registryAccess()));
                 if(tag.getBooleanOr("paste",false)) projectBlueprint(null,List.copyOf(parts));
-                else mc.setScreen(new BlueprintScreen(List.copyOf(parts),tag.getCompoundOrEmpty("skipped")));
+                else mc.gui.setScreen(new BlueprintScreen(List.copyOf(parts),tag.getCompoundOrEmpty("skipped")));
             }
             default -> { }
         }
@@ -168,7 +168,7 @@ public final class ClientState {
         origin=locked=batchStart=null;
         snap=null;
         Network.request(Network.message("demo_clear"));
-        Minecraft.getInstance().setScreen(null);
+        Minecraft.getInstance().gui.setScreen(null);
     }
     static void previewBlueprint() {
         if(leftHeld) { leftHeld=selectionStroke=false; Network.request(Network.message("demo_stop")); }
@@ -188,6 +188,6 @@ public final class ClientState {
         clearHover();
         mode=Mode.BUILD; catalog.clear(); categories.clear(); catalogRevision++; selection.clear(); structures.clear(); jobs.clear(); upcoming.clear(); queued.clear(); blueprint=List.of(); selected=null; HologramRenderer.reset();
         origin=locked=batchStart=cornerA=cornerB=null; batch=paste=leftHeld=selectionStroke=false; rotation=progress=total=demolitionCount=0;
-        pendingBuild=0; aeEnabled=aeConnected=false; snap=null;
+        pendingBuild=0; snap=null;
     }
 }

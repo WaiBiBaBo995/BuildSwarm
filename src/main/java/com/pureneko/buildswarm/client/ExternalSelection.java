@@ -229,7 +229,7 @@ final class ExternalSelection {
             blocks[n++]=k>>>18;
             blocks[n++]=k>>>9&511;
             blocks[n++]=k&511;
-            blocks[n++]=indices.computeIfAbsent(state,s->{palette.add(NbtUtils.writeBlockState(s));return palette.size()-1;});
+            blocks[n++]=indices.computeIfAbsent(state,s->{palette.add(com.pureneko.buildswarm.data.Voxels.writeState(s));return palette.size()-1;});
             var data=decorations.get(k);
             if(data!=null&&decorative(state,data)) {
                 var copy=data.copy();

@@ -15,7 +15,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.block.Blocks;
-import net.neoforged.neoforge.common.util.FakePlayerFactory;
+import net.fabricmc.fabric.api.entity.FakePlayer;
 
 public final class CrossVersionGameTests {
     // Clipboard exports from the 1.21.1 reference implementation (90d6505).
@@ -43,10 +43,10 @@ public final class CrossVersionGameTests {
     }
 
     public static void blueprintExchange(GameTestHelper h) {
-        var player = FakePlayerFactory.get(h.getLevel(), new GameProfile(UUID.randomUUID(), "code-exchange"));
+        var player = FakePlayer.get(h.getLevel(), new GameProfile(UUID.randomUUID(), "code-exchange"));
         var original = StructureCatalog.ALL;
         try {
-            player.setItemSlot(EquipmentSlot.MAINHAND, BuildSwarm.RAY.toStack());
+            player.setItemSlot(EquipmentSlot.MAINHAND, new net.minecraft.world.item.ItemStack(BuildSwarm.RAY));
             var id = BuildSwarm.id("test_bridge");
             var stairs = Blocks.OAK_STAIRS.defaultBlockState();
             var source = new Definition(id, "", List.of(new Cell(BlockPos.ZERO, stairs, null),

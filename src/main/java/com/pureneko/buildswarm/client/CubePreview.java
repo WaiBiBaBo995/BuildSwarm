@@ -4,7 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.QuadInstance;
 import java.util.*;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.block.dispatch.*;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
@@ -24,7 +24,7 @@ final class CubePreview {
     private final QuadInstance attributes=new QuadInstance();
     private record Cube(BlockStateModel model,BakedQuad[] quads) {}
 
-    boolean draw(BlockState state,PoseStack pose,MultiBufferSource buffers,int faces) {
+    boolean draw(BlockState state,PoseStack pose,FrameGeometry.Sink buffers,int faces) {
         if(state.getRenderShape()!=RenderShape.MODEL) return false;
         var model=Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(state);
         var cube=cache.get(state);
@@ -37,7 +37,7 @@ final class CubePreview {
         var lighting=CardinalLighting.DEFAULT;
         for(int bits=faces;bits!=0;bits&=bits-1) {
             var quad=cube.quads()[Integer.numberOfTrailingZeros(bits)];
-            attributes.setColor(ARGB.gray(quad.materialInfo().shade()?lighting.byFace(quad.direction()):lighting.up()));
+            attributes.setColor(ARGB.gray(lighting.byFace(quad.direction())));
             sink.putBakedQuad(pose.last(),quad,attributes);
         }
         return true;

@@ -11,7 +11,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
 import static com.pureneko.buildswarm.client.SwarmUi.*;
 
@@ -116,7 +116,7 @@ public final class TaskScreen extends Screen {
         }
         g.text(font,Component.translatable("buildswarm.pending",ClientState.pendingDrones),
             left+8,top+panelHeight-43,ClientState.pendingDrones>0?CYAN:MUTED,false);
-        for(var widget:renderables) widget.extractRenderState(g,mx,my,partial);
+        super.extractRenderState(g,mx,my,partial);
     }
 
     private void scroll(int delta) {
@@ -132,12 +132,12 @@ public final class TaskScreen extends Screen {
     }
     @Override public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
         int key=event.key();
-        if(key==GLFW.GLFW_KEY_PAGE_UP||key==GLFW.GLFW_KEY_PAGE_DOWN) {
-            scroll(key==GLFW.GLFW_KEY_PAGE_UP?-rows:rows);
+        if(key==InputConstants.KEY_PAGEUP||key==InputConstants.KEY_PAGEDOWN) {
+            scroll(key==InputConstants.KEY_PAGEUP?-rows:rows);
             return true;
         }
         return super.keyPressed(event);
     }
-    @Override public void onClose() { minecraft.setScreen(parent); }
+    @Override public void onClose() { minecraft.gui.setScreen(parent); }
     @Override public boolean isPauseScreen() { return false; }
 }

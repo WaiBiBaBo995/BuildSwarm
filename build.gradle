@@ -1,71 +1,79 @@
 plugins {
-    id 'java-library'
-    id 'net.neoforged.moddev' version '2.0.149'
+    id 'net.fabricmc.fabric-loom' version '1.17.21'
 }
+
 version = mod_version
 group = 'com.pureneko.buildswarm'
-base { archivesName = 'buildswarm-26.1.2-neoforge' }
+base { archivesName = 'buildswarm-26.3-fabric' }
 java.toolchain.languageVersion = JavaLanguageVersion.of(25)
+
 repositories {
-    mavenCentral()
     exclusiveContent {
         forRepository { maven { url = 'https://api.modrinth.com/maven' } }
         filter { includeGroup 'maven.modrinth' }
     }
-}
-def neoVersion = providers.gradleProperty('neoVersion').getOrElse('26.1.2.71')
-def jeiVersion = providers.gradleProperty('jeiVersion').getOrElse('XkrFsbih')
-def ae2Version = providers.gradleProperty('ae2Version').getOrElse('pK0VDmDU')
-def guideMeVersion = providers.gradleProperty('guideMeVersion').getOrElse('wiNQW8T5')
-def curiosVersion = providers.gradleProperty('curiosVersion').getOrElse('dRnRThvD')
-configurations { runtimeClasspath.extendsFrom localRuntime }
-neoForge {
-    version = neoVersion
-    addModdingDependenciesTo sourceSets.test
-    runs {
-        client {
-            client(); gameDirectory = project.file('run-client'); jvmArgument '-Xmx3G'
-            if (project.hasProperty('smokeWorld')) programArguments.addAll('--quickPlaySingleplayer', project.property('smokeWorld').toString())
-        }
-        server { server(); gameDirectory = project.file('run-server'); programArgument '--nogui' }
-        gameTestServer { type = 'gameTestServer'; programArguments.addAll('--tests', 'buildswarm:*'); gameDirectory = project.file('run-gametest'); systemProperty 'neoforge.enabledGameTestNamespaces', 'buildswarm' }
-    }
-    mods { buildswarm { sourceSet(sourceSets.main) } }
+    mavenCentral()
 }
 dependencies {
-    compileOnly "maven.modrinth:jei:$jeiVersion"
-    if (!project.hasProperty('withoutJei')) {
-        localRuntime "maven.modrinth:jei:$jeiVersion"
-        if (project.hasProperty('mezzConfigVersion')) localRuntime "maven.modrinth:mezzconfig:$mezzConfigVersion"
+    minecraft 'com.mojang:minecraft:26.3'
+    implementation 'net.fabricmc:fabric-loader:0.20.1'
+    implementation 'net.fabricmc.fabric-api:fabric-api:0.170.0+26.3'
+    compileOnly 'maven.modrinth:jei:s5IfQyC6'
+    if (project.hasProperty('withJei')) {
+        runtimeOnly 'maven.modrinth:jei:s5IfQyC6'
+        runtimeOnly 'maven.modrinth:mezzconfig:nz9emnwA'
     }
-    compileOnly "maven.modrinth:ae2:$ae2Version"
-    if (project.hasProperty('withAe2')) {
-        localRuntime "maven.modrinth:ae2:$ae2Version"
-        localRuntime "maven.modrinth:guideme:$guideMeVersion"
-    }
-    compileOnly "maven.modrinth:curios:$curiosVersion"
-    if (project.hasProperty('withCurios')) localRuntime "maven.modrinth:curios:$curiosVersion"
     testImplementation platform('org.junit:junit-bom:5.11.4')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
-tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
-tasks.withType(Test).configureEach { useJUnitPlatform() }
-
-tasks.named('processResources', ProcessResources) {
-    def metadata = [
-        mod_version: mod_version,
-        source_url: providers.gradleProperty('sourceUrl').getOrElse('https://github.com/WaiBiBaBo995/BuildSwarm/tree/neoforge-26.1.2')
-    ]
-    inputs.properties(metadata)
-    filesMatching('META-INF/neoforge.mods.toml') { expand(metadata) }
+def serverTestDir = project.hasProperty('freshGameTest') ? "run-integration/${System.currentTimeMillis()}/gameTestServer" : 'run-gametest'
+loom {
+    accessWidenerPath = file("src/main/resources/buildswarm.classtweaker")
+    runs {
+        client {
+            runDir 'run-client'
+            if (project.hasProperty('smokeWorld')) programArgs '--quickPlaySingleplayer', project.property('smokeWorld').toString()
+        }
+        clientTest {
+            inherit client
+            runDir 'run-client-test'
+            vmArg '-XX:ActiveProcessorCount=4'
+            vmArg '-Xmx2G'
+            vmArg '-Dfabric.client.gametest'
+            vmArg '-Dfabric.client.gametest.modid=buildswarm'
+        }
+        server { runDir 'run-server' }
+        gameTest {
+            inherit server
+            runDir serverTestDir.toString()
+            vmArg '-XX:ActiveProcessorCount=4'
+            vmArg '-Xmx1700m'
+            vmArg '-Dfabric-api.gametest'
+            vmArg '-Dfabric-api.gametest.report-file=reports/buildswarm-tests.xml'
+        }
+    }
 }
-
-tasks.named('jar', Jar) {
+def clientSmoke = gradle.startParameter.taskNames.any { it.tokenize(':').last() == 'runClientTest' }
+if (clientSmoke) sourceSets.main.java.srcDir('tools/clienttest')
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.compilerArgs += ['-Xmaxerrs', '1000']
+}
+tasks.withType(Test).configureEach { useJUnitPlatform() }
+processResources {
+    inputs.property 'mod_version', mod_version
+    inputs.property 'clientSmoke', clientSmoke
+    filesMatching('fabric.mod.json') {
+        expand(mod_version: mod_version)
+        filter { line -> !clientSmoke && line.contains('"fabric-client-gametest"') ? null : line }
+    }
+}
+jar {
+    exclude '**/ClientSmoke*.class', '**/*GameTests*.class', '**/SwarmTests*.class', 'data/buildswarm/structure/empty.nbt'
+    filesMatching('fabric.mod.json') {
+        filter { line -> line.contains('"fabric-gametest"') || line.contains('"fabric-client-gametest"') ? null : line }
+    }
     from(['LICENSE', 'NOTICE']) { into 'META-INF' }
     from('LICENSES') { into 'META-INF/LICENSES' }
-}
-
-tasks.named('downloadAssets').configure {
-    javaExecutable = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }.map { it.executablePath.asFile.absolutePath }
 }

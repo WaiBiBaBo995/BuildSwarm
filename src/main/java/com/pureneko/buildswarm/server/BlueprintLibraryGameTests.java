@@ -7,12 +7,12 @@ import com.pureneko.buildswarm.util.UserMessageException;
 import java.util.UUID;
 import net.minecraft.gametest.framework.*;
 import net.minecraft.nbt.CompoundTag;
-import net.neoforged.neoforge.common.util.FakePlayerFactory;
+import net.fabricmc.fabric.api.entity.FakePlayer;
 
 public final class BlueprintLibraryGameTests {
     public static void librariesArePrivateAndPersistWithoutTheTool(GameTestHelper h) {
-        var alice=FakePlayerFactory.get(h.getLevel(),new GameProfile(UUID.randomUUID(),"library-a"));
-        var bob=FakePlayerFactory.get(h.getLevel(),new GameProfile(UUID.randomUUID(),"library-b"));
+        var alice=FakePlayer.get(h.getLevel(),new GameProfile(UUID.randomUUID(),"library-a"));
+        var bob=FakePlayer.get(h.getLevel(),new GameProfile(UUID.randomUUID(),"library-b"));
         try {
             var library=BlueprintLibrary.get(alice);
             var other=BlueprintLibrary.get(bob);
@@ -26,7 +26,7 @@ public final class BlueprintLibraryGameTests {
                 other.find(first.id());
                 h.fail("Looking up another player's entry by UUID must fail");
             } catch(UserMessageException expected) {}
-            alice.getInventory().setItem(0,BuildSwarm.RAY.toStack());
+            alice.getInventory().setItem(0,new net.minecraft.world.item.ItemStack(BuildSwarm.RAY));
             h.assertTrue(BlueprintLibrary.get(alice).find(first.id()).template().equals(template),"Changing tools retains the library");
             var restored=BlueprintLibrary.load(library.save(new CompoundTag(),alice.registryAccess()),alice.registryAccess());
             var changed=restored.rename(second.id(),"屋顶");
