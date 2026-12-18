@@ -17,6 +17,12 @@ public final class Assemblies {
     // Calling register() in another mod's setup must not read a block registry still being populated.
     private static final class Builtins {
         static {
+            if(ModList.get().isLoaded("mekanism")) {
+                try { register(new MekanismAdapter()); }
+                catch(LinkageError e) {
+                    com.pureneko.buildswarm.BuildSwarm.LOG.warn("Mekanism multiblock API unavailable",e);
+                }
+            }
             if(ModList.get().isLoaded("create")) {
                 try { register(new WaterWheelAdapter()); }
                 catch(IllegalArgumentException | LinkageError e) {

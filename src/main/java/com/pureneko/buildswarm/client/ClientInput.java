@@ -37,7 +37,7 @@ public final class ClientInput {
         pickSlot=-1;
         if(!holding()||mc.screen!=null||mc.player.getInventory().selected!=slot||ClientState.mode!=ClientState.Mode.BUILD
             ||ClientState.pendingBuild!=0||response.getLong("revision")!=ClientState.serverRevision) return;
-        var definition=ClientState.catalog.get(ResourceLocation.tryParse(response.getString("id")));
+        var definition=ClientState.lookup(ResourceLocation.tryParse(response.getString("id")));
         if(definition==null||!definition.buildable()) return;
         ClientState.select(definition);
         ClientState.rotation=Math.floorMod(response.getInt("rotation"),4);
@@ -71,6 +71,7 @@ public final class ClientInput {
             if(ClientState.leftHeld) { ClientState.leftHeld=false; Network.request(Network.message("demo_stop")); }
             return;
         }
+        if(!mc.player.isSpectator()) QuickWheel.prepare();
         if(ClientState.tick%100==0&&ClientState.catalog.isEmpty()) Network.request(Network.message("sync"));
         while(consume(ClientBootstrap.LOCK)) if(ClientState.mode==ClientState.Mode.BUILD) ClientState.locked=ClientState.locked==null?ClientState.origin:null;
         while(consume(ClientBootstrap.MODE)) if(ClientState.mode==ClientState.Mode.BUILD) mc.setScreen(new ModeScreen());
@@ -194,6 +195,7 @@ public final class ClientInput {
             return;
         }
         var t=Network.message("build"); t.putLong("origin",(ClientState.batchStart==null?ClientState.origin:ClientState.batchStart).asLong()); t.putInt("rotation",ClientState.rotation);
+        t.putInt("gap",ClientState.gap());
         var layout=batchLayout(); t.putInt("dx",layout[0]); t.putInt("dz",layout[1]); t.putInt("count",layout[2]);
         if(ClientState.personalProjection!=null) t.putUUID("personal",ClientState.personalProjection);
         ClientState.pendingBuild=++ClientState.buildRequest;
@@ -203,7 +205,7 @@ public final class ClientInput {
     }
     public static int[] batchLayout() {
         if(ClientState.batchStart==null||ClientState.origin==null||ClientState.parts().isEmpty()) return new int[]{0,0,1};
-        return batchLayout(ClientState.batchStart,ClientState.origin,Placement.size(ClientState.parts(),ClientState.rotation),Config.MAX_BATCH.get());
+        return batchLayout(ClientState.batchStart,ClientState.origin,ClientState.stride(Placement.size(ClientState.parts(),ClientState.rotation)),Config.MAX_BATCH.get());
     }
     static int[] batchLayout(BlockPos start,BlockPos end,BlockPos size,int maxCount) {
         var delta=end.subtract(start);
@@ -212,7 +214,13 @@ public final class ClientInput {
     }
     @SubscribeEvent public static void scroll(InputEvent.MouseScrollingEvent e) {
         if(e.getScrollDeltaY()==0) return;
-        if(holding()&&Minecraft.getInstance().screen==null&&ClientState.mode==ClientState.Mode.BUILD&&!ClientState.parts().isEmpty()) {
+        var mc=Minecraft.getInstance();
+        if(!holding()||mc.screen!=null||ClientState.mode!=ClientState.Mode.BUILD) return;
+        if(Screen.hasAltDown()&&!mc.player.isSpectator()) {
+            operated();
+            e.setCanceled(true);
+            if(ClientState.pendingBuild==0) mc.setScreen(new QuickWheel());
+        } else if(!ClientState.parts().isEmpty()) {
             operated();
             ClientState.rotation=Math.floorMod(ClientState.rotation+(e.getScrollDeltaY()>0?-1:1),4);
             updateProjection();

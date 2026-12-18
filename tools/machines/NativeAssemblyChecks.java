@@ -31,7 +31,7 @@ import net.neoforged.neoforge.gametest.*;
 @GameTestHolder(BuildSwarm.ID)
 @PrefixGameTestTemplate(false)
 public final class NativeAssemblyChecks {
-    private static net.minecraft.server.level.ServerPlayer survival(GameTestHelper h) {
+    static net.minecraft.server.level.ServerPlayer survival(GameTestHelper h) {
         var cookie=net.minecraft.server.network.CommonListenerCookie.createInitial(new com.mojang.authlib.GameProfile(UUID.randomUUID(),"swarm-test"),false);
         var player=new net.minecraft.server.level.ServerPlayer(h.getLevel().getServer(),h.getLevel(),cookie.gameProfile(),cookie.clientInformation());
         var connection=new net.minecraft.network.Connection(net.minecraft.network.protocol.PacketFlow.SERVERBOUND); new EmbeddedChannel(connection);
@@ -92,7 +92,7 @@ public final class NativeAssemblyChecks {
         return restored;
     }
 
-    private static List<Definition> exchange(ServerPlayer p,StructureRecord r) {
+    static List<Definition> exchange(ServerPlayer p,StructureRecord r) {
         var b=r.bounds;
         return exchange(p,BlockPos.containing(b.minX,b.minY,b.minZ),BlockPos.containing(b.maxX-1,b.maxY-1,b.maxZ-1));
     }

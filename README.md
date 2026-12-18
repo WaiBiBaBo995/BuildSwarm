@@ -12,6 +12,7 @@ layer. **Swarm Drones** fly out to help on larger jobs and return when the work 
 
 [Installation](#installation) · [First build](#first-build) ·
 [Controls](#controls) · [Blueprints](#blueprints) ·
+[Importing schematics](#importing-schematics) · [Machine presets](#machine-presets) ·
 [Undo and demolition](#undo-and-demolition) · [Integrations](#integrations) ·
 [Server settings](#server-settings) · [Custom structures](#custom-structures) ·
 [Development](#development) · [Licensing](#licensing)
@@ -20,10 +21,10 @@ layer. **Swarm Drones** fly out to help on larger jobs and return when the work 
 
 Use **Minecraft Java Edition 1.21.1**, **Java 21**, and **NeoForge 21.1.169+** for that game version.
 Put the BuildSwarm JAR in your instance’s `mods/` folder. For multiplayer, install the **same JAR**
-on the server and every client. Several builds share the `1.0.0` version number.
+on the server and every client. Update both sides to [1.1.0](CHANGELOG.md) together.
 Compare the SHA-256 checksums to verify that the files match.
 
-No other mods are required. [JEI and Applied Energistics 2](#integrations) are optional.
+No other mods are required. [Machine presets](#machine-presets), [JEI and Applied Energistics 2](#integrations) are optional.
 
 ## First build
 
@@ -61,7 +62,7 @@ built-in designs in **Special examples**.
 3. Left-click to set the first new platform. Aim along a clear stretch until the preview shows
    **3 structures, 75 blocks, 1 drone**. Left-click again to build a 5×15 strip.
 
-By default, a job of up to **64 non-air blocks** needs no drones. Each additional group of
+By default, a regular job of up to **64 non-air blocks** needs no drones. Each additional group of
 up to **256 blocks** needs one. Three separate platforms need no drones, but a single batch
 of three sends one out. In Creative, the drones still fly even with empty slots.
 
@@ -85,6 +86,7 @@ To rebind H, R, movement keys, or Ctrl + letter shortcuts, open
 | H | Lock or unlock the position. |
 | Arrow keys / Page Up / Page Down | Move a locked projection one block horizontally / up / down. |
 | Hold R, aim, release | Select **Single** above or **Batch** below. |
+| Hold Alt and scroll | Open the [structure wheel](#structure-wheel). Release Alt to project your choice. |
 | Ctrl + C / Ctrl + V | Select or save an area / preview the Ray’s [blueprint](#blueprints). |
 | Ctrl + Z / Ctrl + X | [Undo the last job / enter demolition mode](#undo-and-demolition). |
 | Right-click | Clear the projection, open the menu if none is active, or leave demolition mode. |
@@ -97,6 +99,23 @@ and follows one horizontal axis, even when you aim into empty space.
 **Reading the preview.** Blue marks space that looks clear. Red marks occupied blocks.
 The server also checks chunks, permissions, collisions, and supplies before work begins.
 In a model preview, drag with the left button to rotate, right-drag to pan, and scroll to zoom.
+
+### Structure wheel
+
+The title bar holds **Save**, **Share code**, **Files** and **Wheel**. Narrow windows show
+icons only. Hover over an icon to see its name and instructions.
+
+1. Open **Wheel** in the construction menu. Drag a catalog structure or an entry from **My blueprints**
+   to one of **8 slots** on each of **4 pages**. Drag slots to swap them, right-click to clear a slot,
+   or clear the page. Right-clicking a structure in the main menu adds it to the first empty slot on the current page.
+2. In build mode, hold **Alt** and scroll once to open the wheel. Keep scrolling to cycle through
+   available slots on the page, or point at a thumbnail. Press **1–4** or click a tab to change pages.
+3. Release **Alt** to switch projections, then left-click to build. Switching keeps the rotation and
+   Single or Batch mode, unlocks the position and resets the batch start. **Esc** cancels.
+   Releasing Alt without a valid selection also leaves your previous projection in place.
+
+The world saves your slots and last page per player, across Ray changes and logins.
+Clearing shortcuts leaves the underlying blueprints intact.
 
 ## Blueprints
 
@@ -112,7 +131,7 @@ and after logging back in. Only you see your entries. Project, rename, or delete
 from the menu. Deleting an entry leaves existing builds in the world.
 
 **Share a design.** Select an entry and click **Export**. Send the entire `BuildSwarm:1:`
-code. In the construction menu, click **Import** and type the code or paste it using
+code. In the construction menu title bar, click **Share code** and type the code or paste it using
 **Ctrl + V** or **Paste**. Press **Enter** or click **Import** to review the model and
 materials before saving. Press **Esc** to cancel. An invalid code stays in the field for editing.
 The receiving world checks the blocks and referenced templates and recalculates the cost.
@@ -127,25 +146,78 @@ Importing leaves the blueprint on the Ray untouched.
   Air, loose fluids and entities are skipped. Copying the entire Reflecting Pool keeps its water sources.
 - In a mixed blueprint, each catalog structure can still be dismantled separately.
   Ordinary blocks captured together form one additional structure.
-- Personal designs and share codes omit block entity NBT, including container contents,
+- Saving a selection from the Ray to your library strips block entity NBT, including container contents,
   machine settings, and sign text. Imports fail if a block is unsupported or a referenced
   template is missing, hidden, disabled, or has a different shape.
 - Per player and world, the library holds up to 256 entries and 16 MiB of compressed data.
-  Names can have up to 48 characters. One compressed share is limited to 1 MiB.
+  Names can have up to 48 characters. A saved design or share code is limited to 1 MiB compressed.
   A job using a personal blueprint can contain up to 512 parts across all copies.
 
 </details>
 
+### Importing schematics
+
+Open **Files** in the construction menu. Search the client instance’s `schematics/` folder,
+browse for a file, or drop one onto the file list.
+
+| Source | How to import |
+| --- | --- |
+| Litematica | Open a `.litematic` in format versions 4–7. You can select individual regions. |
+| Building Gadgets 2 | Open a Template Manager `.json`, or copy the template JSON and press **Ctrl + V** on the file list. |
+| Create Schematic Table | Open the `.nbt` structure file. Alternatively, hold a written schematic in your offhand and the Ray in your main hand, then choose **Read offhand** to keep rotation and mirroring. If the server file is missing, upload it again at the table or select a local file. |
+
+Select the regions, crop the XYZ bounds if needed (zero-based, both ends included), then choose
+**Check blocks and preview**. Deselect conflicting regions if blocks overlap. Hover over a missing
+or restricted type to highlight its positions in red. Replace or skip each type, or apply the same
+choice to the remaining types. Once the server checks the materials, project directly or save to
+**My blueprints**. The Ray’s own blueprint stays intact.
+
+- Files can be up to **8 MiB**, with a **64 MiB** budget for decoded NBT. The cropped selection
+  can span **512 blocks per axis** and contain up to **500,000 blocks**. Saving and sharing still
+  use the library limits. If a design is too large to save, project it directly or crop it further.
+- Large designs split automatically into sections sharing a single anchor and one set of drones.
+  The largest section determines the drone count. A sectioned job can include up to 512 sections
+  and 500,000 blocks across all copies. Load all worksite chunks before starting. In Survival,
+  the entire material bill is taken up front.
+- Complete machines can match supported Immersive Engineering templates, Mekanism layouts
+  and Create large water wheels. Cropping through machines or paired blocks can fail validation.
+  Imports can restore plain sign text and banner patterns. They skip loose water, lava and ordinary
+  entities, remove waterlogging and discard inventory contents, machine settings, interactive
+  commands and arbitrary block entity NBT.
+- With Create installed, each complete, validated glue area uses native **Super Glue** and costs
+  **one durability point** in Survival. Carry glue in your inventory or offhand. The import screen
+  flags unavailable or clipped areas for skipping.
+- Create Copycat Panels and Steps can retain validated materials. Each costs one additional
+  block of the applied material. If you remove or swap it, restore the original material
+  before undoing the build or dismantling the structure.
+
+### Machine presets
+
+Install the corresponding mods on both client and server to see their categories in the construction menu.
+
+- **Immersive Engineering** supplies supported local templates such as the Coke Oven, Arc Furnace
+  and Crusher. The Excavator Body, Bucket Wheel and combined machine are separate choices.
+- **Mekanism** adds the Dynamic Tank, Induction Matrix, Thermoelectric Boiler, Thermal Evaporation
+  Plant and Supercritical Phase Shifter. **Mekanism Generators** adds the Industrial Turbine,
+  Fission Reactor and Fusion Reactor.
+
+Select a Mekanism entry and click **Configure**. Start with **S**, **M**, **L** or **Max**.
+Adjust the available dimensions, component tier and port layout (A front, B sides, C rear).
+Review the model and materials, then choose **Project structure** or **Add to wheel**.
+The **Batch gap** ranges from **1 to 16 blocks**. Projecting from this screen applies it to
+Mekanism presets for the session. The wheel remembers the machine layout. The gap resets
+to **1 block** when you reconnect.
+
 ### Copying multiblock machines
 
-Install the corresponding optional mods on both sides. Tested with NeoForge 21.1.248, Immersive Engineering 12.4.2-194 and Create 6.0.10.
+Install the corresponding optional mods on both sides. Tested with NeoForge 21.1.248, Immersive Engineering 12.4.2-194, Mekanism and Mekanism Generators 10.7.19, and Create 6.0.10.
 
 - **Immersive Engineering** machines use the ingredients in the local multiblock template. The swarm builds the ingredients and requests native formation. Neither game mode needs a hammer. Placement permissions and formation events still apply. Rotation preserves mirroring. The new machine starts with empty inventory, tanks, energy storage and processing state.
 - A **Create** large water wheel reserves all nine cells and costs one wheel. It retains the axis and validated plank finish. The new location determines flow, rotation speed and connections.
 
 Select the whole machine. Preview details list skipped machines and counts. Other blocks are still copied. An empty selection of clipped machines leaves the previous blueprint intact. Previews show static models or the materials used for assembly. The server checks machine parameters, footprint and the local template on import.
 
-Player blueprints keep each machine independently removable. **Ctrl + Z** undoes the entire job. A catalog entry retains one recipe and one demolition record for the entire structure. A blocked assembly pauses and retries automatically. You can cancel it from the job list. Empty a machine before undoing it.
+Player blueprints keep each machine independently removable. **Ctrl + Z** undoes the entire job. A catalog entry retains one recipe and one demolition record for the entire structure. A blocked assembly pauses and retries automatically. You can cancel it from the job list. Empty a machine before undoing it. Before dismantling a Mekanism multiblock, shut it down and remove items, energy, fluids and chemicals.
 
 ## Undo and demolition
 
@@ -215,8 +287,9 @@ to dismantle a structure and receive the refund. Set `ownerOrAdminOnly = true` u
 individual drops and ends whole-structure refunds. Test claim and machine mods with your
 server’s settings before relying on them.
 
-Back up each dimension’s `data/buildswarm.dat` and the Overworld’s
-`data/buildswarm_blueprints_<UUID>.dat` files together with chunks, player data, and data packs.
+Back up each dimension’s `data/buildswarm.dat` and the Overworld’s library and wheel files
+(`data/buildswarm_blueprints_<UUID>.dat` and `data/buildswarm_quick_slots_<UUID>.dat`)
+together with chunks, player data, and data packs.
 The client file `config/buildswarm-client.toml` controls menu blur (`uiShader`), sound effects
 (`constructionSounds`), and volume (`soundVolume`).
 

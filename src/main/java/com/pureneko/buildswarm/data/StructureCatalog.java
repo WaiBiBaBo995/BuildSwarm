@@ -1,6 +1,7 @@
 package com.pureneko.buildswarm.data;
 
 import com.pureneko.buildswarm.BuildSwarm;
+import com.pureneko.buildswarm.compat.MachinePresets;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
 import java.util.*;
@@ -21,7 +22,8 @@ public final class StructureCatalog extends SimplePreparableReloadListener<Struc
     public static volatile Set<ResourceLocation> templateIds = Set.of();
     public static volatile long revision;
     record Template(List<Cell> cells, List<Assembly> assemblies) {}
-    record Resources(Map<ResourceLocation, Template> structures, List<StructureCategory> categories) {}
+    record Resources(Map<ResourceLocation, Template> structures, List<StructureCategory> categories,
+                     Map<ResourceLocation, StructureRecipe> defaults) {}
     private final HolderLookup.Provider lookup;
     private final RecipeManager recipes;
 
@@ -55,6 +57,14 @@ public final class StructureCatalog extends SimplePreparableReloadListener<Struc
                 BuildSwarm.LOG.error("Invalid BuildSwarm structure {}", id, ex);
             }
         });
+        var defaults=new HashMap<ResourceLocation,StructureRecipe>();
+        var machines=new LinkedHashMap<ResourceLocation,List<ResourceLocation>>();
+        for(var preset:MachinePresets.catalog(manager,lookup)) {
+            var id=preset.id();
+            if(structures.putIfAbsent(id,new Template(preset.cells(),preset.assemblies()))!=null) continue;
+            defaults.put(id,new StructureRecipe(Optional.of(id),Optional.of(preset.category()),Optional.empty(),false,true,true,false));
+            machines.computeIfAbsent(BuildSwarm.id(preset.category()),ignored->new ArrayList<>()).add(id);
+        }
         var categories = new ArrayList<StructureCategory>();
         manager.listResources(CATEGORY_DIRECTORY, id -> id.getPath().endsWith(".json")).forEach((path, resource) -> {
             String name = path.getPath().substring(CATEGORY_DIRECTORY.length() + 1, path.getPath().length() - 5);
@@ -71,14 +81,20 @@ public final class StructureCatalog extends SimplePreparableReloadListener<Struc
                 BuildSwarm.LOG.error("Invalid BuildSwarm category {}", id, ex);
             }
         });
-        return new Resources(structures, categories);
+        var assigned=new HashSet<ResourceLocation>();
+        for(var category:categories) assigned.addAll(category.structures());
+        machines.forEach((id,members)->{
+            if(categories.stream().noneMatch(group->group.id().equals(id)))
+                categories.add(new StructureCategory(id,50+categories.size(),members.stream().filter(member->!assigned.contains(member)).toList()));
+        });
+        return new Resources(structures, categories,defaults);
     }
 
     @Override protected void apply(Resources resources, ResourceManager manager, ProfilerFiller profiler) {
         var structures = resources.structures();
         // Vanilla's recipe listener applies before listeners added via AddReloadListenerEvent.
         var indexed = new TreeMap<ResourceLocation, List<ResourceLocation>>();
-        var byStructure = new HashMap<ResourceLocation, StructureRecipe>();
+        var byStructure = new HashMap<>(resources.defaults());
         for (var holder : recipes.getAllRecipesFor(StructureRecipe.TYPE.get())) {
             var recipe = holder.value();
             var target = recipe.structure().orElse(holder.id());

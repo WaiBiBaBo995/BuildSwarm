@@ -12,9 +12,11 @@ public final class BuildJob {
     int updatePart,updateCell,retryTicks;
     MaterialFlow materials;
     public boolean paused;
+    boolean sectional;
     public int activeDrones() { return drones+virtualDrones; }
     public CompoundTag save() {
         var t=summary();
+        if(sectional) t.putBoolean("Sections",true);
         t.putInt("Drones",drones);
         t.putInt("UpdatePart",updatePart);
         t.putInt("UpdateCell",updateCell);
@@ -30,6 +32,7 @@ public final class BuildJob {
     public static BuildJob load(CompoundTag t) {
         var j = new BuildJob(); j.id = t.getUUID("Id"); j.owner = t.getUUID("Owner"); j.gun = t.getUUID("Gun"); j.drones = t.getInt("Drones"); j.budget = t.getInt("Budget");
         j.launchTicks=t.getInt("LaunchTicks"); j.returnTicks=t.getInt("ReturnTicks");
+        j.sectional=t.getBoolean("Sections");
         j.virtualDrones=t.getInt("VirtualDrones");
         j.updatePart=t.getInt("UpdatePart");
         j.updateCell=t.getInt("UpdateCell");

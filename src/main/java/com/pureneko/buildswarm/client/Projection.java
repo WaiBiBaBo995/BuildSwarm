@@ -90,16 +90,41 @@ final class Projection {
         final PreviewBlocks model;
         final PreviewSurface surface;
         private List<MaskSection> masks;
+        private final List<BlockPos> emptyVolume=new ArrayList<>();
 
         Part(List<Cell> cells,List<Assembly> assemblies) {
             this.cells=cells;
             model=new PreviewBlocks(cells,true,assemblies);
             surface=model.surface();
+            // Mekanism validates the air inside a casing as well as the placed blocks.
+            if(assemblies.stream().anyMatch(a->com.pureneko.buildswarm.compat.MachinePresets.isMek(a.type()))) {
+                var occupied=new BlockMask();
+                for(var c:cells) occupied.add(c.pos());
+                for(var a:assemblies) if(com.pureneko.buildswarm.compat.MachinePresets.isMek(a.type())) {
+                    var p=com.pureneko.buildswarm.compat.MachinePresets.parameters(a.type());
+                    var rotation=switch(a.facing()) {
+                        case EAST -> 1;
+                        case SOUTH -> 2;
+                        case WEST -> 3;
+                        default -> 0;
+                    };
+                    var far=a.origin().offset(new BlockPos(p[0]-1,p[1]-1,p[2]-1).rotate(Placement.rotation(rotation)));
+                    for(var pos:BlockPos.betweenClosed(a.origin(),far))
+                        if(!occupied.contains(pos)) emptyVolume.add(pos.immutable());
+                }
+            }
         }
 
         // The complete volume matters here, including conflicts behind the visible shell.
         BlockPos conflict(ClientLevel world,BlockPos start,AABB box) {
             if(cells.size()>512 && emptySections(world,box)) return null;
+            if(!emptyVolume.isEmpty()) {
+                var check=new BlockPos.MutableBlockPos();
+                for(var local:emptyVolume) {
+                    check.setWithOffset(local,start);
+                    if(!world.isEmptyBlock(check)) return check.immutable();
+                }
+            }
             if(cells.size()>4096) {
                 if(masks==null) {
                     var mask=new BlockMask();

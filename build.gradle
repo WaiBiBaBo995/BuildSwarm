@@ -41,9 +41,16 @@ dependencies {
     }
     if (project.hasProperty('withCurios')) localRuntime 'maven.modrinth:curios:yohfFbgD'
     compileOnly 'maven.modrinth:immersiveengineering:uNRARSH2'
+    compileOnly 'maven.modrinth:mekanism:5KzzycBT'
+    compileOnly 'maven.modrinth:mekanism-generators:a6gl7srE'
+    if (project.hasProperty('withMekanism')) {
+        localRuntime 'maven.modrinth:mekanism:5KzzycBT'
+        if (!project.hasProperty('withoutGenerators')) localRuntime 'maven.modrinth:mekanism-generators:a6gl7srE'
+    }
     if (project.hasProperty('withMachines') || project.hasProperty('withImmersiveEngineering')) {
         localRuntime 'maven.modrinth:immersiveengineering:uNRARSH2'
     }
+    compileOnly 'maven.modrinth:create:UjX6dr61'
     if (project.hasProperty('withMachines') || project.hasProperty('withCreate')) {
         localRuntime 'maven.modrinth:create:UjX6dr61'
     }

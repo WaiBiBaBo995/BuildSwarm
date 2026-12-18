@@ -20,7 +20,10 @@ public record BlueprintShare(String name, CompoundTag template) {
         return name;
     }
 
-    public byte[] encode() {
+    public static final int EXTERNAL_LIMIT=8*1024*1024;
+
+    public byte[] encode() { return encode(LIMIT); }
+    private byte[] encode(int limit) {
         var tag=new CompoundTag();
         tag.putInt("version",1);
         tag.putString("name",cleanName(name));
@@ -28,15 +31,16 @@ public record BlueprintShare(String name, CompoundTag template) {
         try {
             var buffer=new ByteArrayOutputStream();
             NbtIo.writeCompressed(tag,buffer);
-            if(buffer.size()>LIMIT) throw new UserMessageException("error.blueprint_size");
+            if(buffer.size()>limit) throw new UserMessageException(limit==LIMIT?"error.blueprint_size":"external.large");
             return buffer.toByteArray();
         } catch(IOException e) { throw new UserMessageException("error.blueprint_save"); }
     }
 
-    public static BlueprintShare decode(byte[] data) {
-        if(data.length>LIMIT) throw new UserMessageException("error.blueprint_size");
+    public static BlueprintShare decode(byte[] data) { return decode(data,LIMIT); }
+    private static BlueprintShare decode(byte[] data,int limit) {
+        if(data.length>limit) throw new UserMessageException(limit==LIMIT?"error.blueprint_size":"external.large");
         try {
-            var tag=NbtIo.readCompressed(new ByteArrayInputStream(data),NbtAccounter.create(32L*1024*1024));
+            var tag=NbtIo.readCompressed(new ByteArrayInputStream(data),NbtAccounter.create((limit==LIMIT?32L:64L)*1024*1024));
             if(tag.getInt("version")!=1||!tag.contains("template",Tag.TAG_COMPOUND)) throw invalid();
             return new BlueprintShare(cleanName(tag.getString("name")),tag.getCompound("template"));
         } catch(UserMessageException e) { throw e; }
@@ -56,10 +60,18 @@ public record BlueprintShare(String name, CompoundTag template) {
         try { data=Base64.getDecoder().decode(text.substring(PREFIX.length())); }
         catch(IllegalArgumentException ex) { throw invalid(); }
         if(data.length==0||data.length>LIMIT) throw invalid();
+        return split(data,request,"import");
+    }
+
+    public List<CompoundTag> externalFragments(UUID request) {
+        return split(encode(EXTERNAL_LIMIT),request,"external");
+    }
+
+    private static List<CompoundTag> split(byte[] data,UUID request,String action) {
         var result=new ArrayList<CompoundTag>();
         for(int start=0;start<data.length;start+=CHUNK) {
             var part=Network.message("library");
-            part.putString("action","import");
+            part.putString("action",action);
             part.putUUID("request",request);
             part.putInt("size",data.length);
             part.putInt("start",start);
@@ -76,6 +88,9 @@ public record BlueprintShare(String name, CompoundTag template) {
         private UUID request;
         private long started;
         private int total;
+        private final int limit;
+        public Upload() { this(LIMIT); }
+        public Upload(int limit) { this.limit=limit; }
         private ByteArrayOutputStream buffer;
 
         public void expire(long tick) {
@@ -86,7 +101,7 @@ public record BlueprintShare(String name, CompoundTag template) {
             int size=part.getInt("size"),start=part.getInt("start");
             var bytes=part.getByteArray("data");
             expire(tick);
-            if(size<1||size>LIMIT||start<0||start>=size||bytes.length!=Math.min(CHUNK,size-start)
+            if(size<1||size>limit||start<0||start>=size||bytes.length!=Math.min(CHUNK,size-start)
                 ||!part.hasUUID("request")) throw invalid();
             if(start==0) {
                 request=part.getUUID("request");
@@ -99,7 +114,7 @@ public record BlueprintShare(String name, CompoundTag template) {
             if(buffer.size()<total) return Optional.empty();
             var data=buffer.toByteArray();
             buffer=null;
-            return Optional.of(decode(data));
+            return Optional.of(decode(data,limit));
         }
     }
 }

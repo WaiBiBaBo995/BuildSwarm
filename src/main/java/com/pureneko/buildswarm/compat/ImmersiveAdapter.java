@@ -14,6 +14,7 @@ import net.minecraft.core.*;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.*;
+import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
@@ -21,6 +22,50 @@ import net.minecraft.world.level.block.state.BlockState;
 /** Resolve the unformed bill from IE's registered templates. Never deserialize an IE master or dummy. */
 final class ImmersiveAdapter implements AssemblyAdapter {
     private static final ResourceLocation HAMMER=ResourceLocation.parse("immersiveengineering:hammer");
+
+    static ResourceLocation typeOf(BlockState state) {
+        if(!(state.getBlock() instanceof MultiblockPartBlock<?>)) return null;
+        for(var mb:MultiblockHandler.getMultiblocks())
+            if(mb instanceof TemplateMultiblock&&mb.getBlock()==state.getBlock()) return mb.getUniqueName();
+        return null;
+    }
+
+    /** During initial reload there is no ServerLevel yet. Read the same data-pack resource as IE,
+     * discard block-entity payloads and let the native adapter verify the full layout at build time. */
+    static void catalog(ResourceManager resources,HolderLookup.Provider lookup,List<Definition> output) {
+        var adapter=new ImmersiveAdapter();
+        var all=new HashMap<String,Definition>();
+        for(var mb:MultiblockHandler.getMultiblocks()) {
+            if(!(mb instanceof TemplateMultiblock template)||!adapter.accepts(mb.getUniqueName())) continue;
+            var type=mb.getUniqueName();
+            var path=template.getTemplateLocation().withPrefix("structure/").withSuffix(".nbt");
+            try(var in=resources.open(path)) {
+                var cells=Voxels.read(NbtIo.readCompressed(in,NbtAccounter.create(64L*1024*1024)),lookup)
+                    .stream().map(c->new Cell(c.pos(),c.state(),null)).toList();
+                var name=type.getPath().substring(type.getPath().lastIndexOf('/')+1);
+                var ref=new Assembly(type,BlockPos.ZERO,Direction.NORTH,false,Optional.empty());
+                var def=entry(name,cells,List.of(ref));
+                all.put(name,def);
+                output.add(def);
+            } catch(Exception e) { com.pureneko.buildswarm.BuildSwarm.LOG.warn("Cannot read IE machine {}",type,e); }
+        }
+        var excavator=all.get("excavator");
+        var wheel=all.get("bucket_wheel");
+        if(wheel!=null&&excavator!=null) {
+            var type=wheel.assemblies().getFirst().type();
+            var offset=new BlockPos(1,1,1).subtract(MultiblockHandler.getByUniqueName(type).getTriggerOffset().rotate(Rotation.COUNTERCLOCKWISE_90));
+            var cells=new ArrayList<>(excavator.cells());
+            for(var c:wheel.cells()) cells.add(new Cell(c.pos().rotate(Rotation.COUNTERCLOCKWISE_90).offset(offset),
+                c.state().rotate(Rotation.COUNTERCLOCKWISE_90),null));
+            output.add(entry("excavator_full",List.copyOf(cells),List.of(
+                new Assembly(type,offset,Direction.WEST,false,Optional.empty()),excavator.assemblies().getFirst())));
+        }
+    }
+
+    private static Definition entry(String name,List<Cell> cells,List<Assembly> refs) {
+        return new Definition(com.pureneko.buildswarm.BuildSwarm.id("immersiveengineering/"+name),
+            "immersiveengineering",cells,StructureMaterials.fromTemplate(cells),true,false,refs);
+    }
 
     @Override public boolean accepts(ResourceLocation type) {
         return type.getNamespace().equals("immersiveengineering") &&

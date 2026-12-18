@@ -1,5 +1,6 @@
 package com.pureneko.buildswarm.data;
 
+import com.pureneko.buildswarm.compat.MachinePresets;
 import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -7,6 +8,19 @@ import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.Rotation;
 
 public final class Placement {
+    public static boolean hasMek(List<Definition> parts) {
+        for(var part:parts) {
+            if(MachinePresets.isMek(part.id())) return true;
+            for(var assembly:part.assemblies()) if(MachinePresets.isMek(assembly.type())) return true;
+        }
+        return false;
+    }
+    public static boolean sectional(List<Definition> parts) {
+        return parts.size()>1&&parts.stream().allMatch(d->"external".equals(d.category())&&d.id().equals(com.pureneko.buildswarm.BuildSwarm.id("copied_blocks")));
+    }
+    public static int droneWork(List<Definition> parts,int total) {
+        return sectional(parts)?parts.stream().mapToInt(d->d.cells().size()).max().orElse(total):total;
+    }
     public static Rotation rotation(int turns) { return Rotation.values()[Math.floorMod(turns,4)]; }
 
     private record Bounds(BlockPos min, BlockPos max) {

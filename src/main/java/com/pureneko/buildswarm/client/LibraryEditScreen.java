@@ -26,6 +26,7 @@ final class LibraryEditScreen extends Screen implements ClientLibrary.Host {
     private EditBox name;
     private Button confirm;
     private boolean busy;
+    boolean projectionOnly;
     private int x,y,w,h,footer;
 
     LibraryEditScreen(Screen parent,ClientLibrary library,String action,ResourceLocation id,UUID token,String original,List<Definition> parts) {
@@ -46,7 +47,8 @@ final class LibraryEditScreen extends Screen implements ClientLibrary.Host {
         x=(width-w)/2; y=(height-h)/2; footer=y+h-27;
         if(!action.equals("remove")) {
             String value=name==null?original:name.getValue();
-            name=addRenderableWidget(input(font,x+8,y+31,w-16,18,tr("name")));
+            int reserved=parts.isEmpty()||!parts.getFirst().category().equals("external")?0:Math.min(w/2,160);
+            name=addRenderableWidget(input(font,x+8,y+31,w-16-reserved,18,tr("name")));
             name.setMaxLength(BlueprintShare.MAX_NAME);
             name.setValue(value);
             setInitialFocus(name);
@@ -60,11 +62,20 @@ final class LibraryEditScreen extends Screen implements ClientLibrary.Host {
         }
         int cancelWidth=Math.min(w/3,96);
         addRenderableWidget(button(x+8,footer,cancelWidth,20,Component.translatable("gui.cancel"),false,b->onClose()));
-        confirm=addRenderableWidget(button(x+13+cancelWidth,footer,w-cancelWidth-21,20,title,true,b->submit()));
+        int room=w-cancelWidth-21;
+        if(!parts.isEmpty()&&token!=null) {
+            int projectWidth=room/2;
+            addRenderableWidget(button(x+w-projectWidth-8,footer,projectWidth,20,Component.translatable("buildswarm.build"),true,b->{
+                if(!busy) library.projectDraft(token,parts);
+            }));
+            room-=projectWidth+5;
+        }
+        confirm=addRenderableWidget(button(x+13+cancelWidth,footer,room,20,
+            projectionOnly?Component.translatable("buildswarm.transfer.project_only"):title,false,b->submit()));
         update();
     }
 
-    private void update() { confirm.active=!busy&&(name==null||!name.getValue().isBlank()); }
+    private void update() { confirm.active=!projectionOnly&&!busy&&(name==null||!name.getValue().isBlank()); }
     private void submit() {
         update();
         if(!confirm.active) return;
@@ -82,6 +93,11 @@ final class LibraryEditScreen extends Screen implements ClientLibrary.Host {
         window(g,font,x,y,w,h,title);
         if(name==null) g.drawWordWrap(font,tr("confirm_remove",original),x+9,y+32,w-18,RED);
         if(pane!=null) {
+            if(parts.getFirst().category().equals("external")) {
+                var info=Component.translatable("buildswarm.transfer.sections",parts.size(),
+                    parts.stream().mapToInt(d->d.glue().size()).sum());
+                right(g,font,info,x+w-8,y+36,CYAN);
+            }
             pane.renderScene(g,parts);
             pane.renderTray(g,mx,my,false,true);
         }

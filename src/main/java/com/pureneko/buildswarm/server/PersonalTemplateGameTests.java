@@ -48,6 +48,45 @@ public final class PersonalTemplateGameTests {
     }
 
     @GameTest(template="empty")
+    public static void externalSectionsKeepPairsAndSanitizeSignText(GameTestHelper h) {
+        var p=player(h);
+        try {
+            var tag=new CompoundTag();
+            var data=new CompoundTag();
+            tag.put("External",data);
+            var palette=new ListTag();
+            var left=Blocks.CHEST.defaultBlockState().setValue(ChestBlock.TYPE,net.minecraft.world.level.block.state.properties.ChestType.LEFT);
+            var right=left.setValue(ChestBlock.TYPE,net.minecraft.world.level.block.state.properties.ChestType.RIGHT);
+            var dir=ChestBlock.getConnectedDirection(left);
+            int border=Config.MAX_AXIS.get();
+            var a=new BlockPos(dir.getStepX()>0?border-1:border,0,0);
+            var b=a.relative(dir);
+            for(var state:List.of(Blocks.STONE.defaultBlockState(),left,right,Blocks.OAK_SIGN.defaultBlockState()))
+                palette.add(NbtUtils.writeBlockState(state));
+            data.put("palette",palette);
+            data.putIntArray("blocks",new int[]{0,0,0,0, a.getX(),0,a.getZ(),1, b.getX(),0,b.getZ(),2, 0,1,0,3});
+            var messages=new ListTag();
+            messages.add(StringTag.valueOf("Hello"));
+            var sign=new CompoundTag();
+            sign.putIntArray("pos",new int[]{0,1,0});
+            sign.put("front",messages);
+            sign.putString("Command","never");
+            var decor=new ListTag(); decor.add(sign);
+            data.put("decor",decor);
+            var parts=PersonalTemplate.resolve(p,tag);
+            h.assertTrue(parts.size()==2&&Placement.sectional(parts),"Two sections expected");
+            h.assertTrue(parts.stream().anyMatch(d->d.cells().stream().filter(c->c.state().is(Blocks.CHEST)).count()==2),"No split pair");
+            var shown=parts.stream().flatMap(d->d.cells().stream()).filter(c->c.nbt()!=null).findFirst().orElseThrow().nbt();
+            h.assertTrue(shown.toString().contains("Hello")&&!shown.toString().contains("never"),"Only plain text survives");
+            var restored=Definition.load(parts.getFirst().save(p.registryAccess()),p.registryAccess());
+            h.assertTrue(restored.equals(parts.getFirst()),"Preview cells survive transport");
+            palette.set(0,NbtUtils.writeBlockState(Blocks.COMMAND_BLOCK.defaultBlockState()));
+            reject(h,()->PersonalTemplate.resolve(p,tag),"Command blocks cannot be imported");
+        } finally { p.discard(); }
+        h.succeed();
+    }
+
+    @GameTest(template="empty")
     public static void mixedPersonalTemplateKeepsBoundariesAndReprices(GameTestHelper h) {
         var p=player(h);
         try {

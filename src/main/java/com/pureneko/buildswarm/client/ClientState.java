@@ -1,6 +1,7 @@
 package com.pureneko.buildswarm.client;
 
 import com.pureneko.buildswarm.data.*;
+import com.pureneko.buildswarm.compat.MachinePresets;
 import com.pureneko.buildswarm.network.Network;
 import java.util.*;
 import net.minecraft.client.Minecraft;
@@ -51,16 +52,20 @@ public final class ClientState {
         var mc=Minecraft.getInstance(); if(mc.level==null) { if(queued.size()<2048) queued.add(tag); return; }
         switch(tag.getString("op")) {
             case "library" -> {
+                if(tag.getString("action").equals("projectDraft")&&tag.contains("error")&&tag.hasUUID("token")
+                    &&tag.getUUID("token").equals(personalProjection)) clearProjection();
                 if(tag.getString("action").equals("project")&&tag.contains("error")&&tag.hasUUID("id")
                     &&tag.getUUID("id").equals(personalProjection)) clearProjection();
                 if(mc.screen instanceof ClientLibrary.Host host) host.library().receive(tag,mc.screen);
             }
+            case "quick_slots" -> QuickWheel.receive(tag);
+            case "external_create" -> ExternalBlueprintScreen.receiveCreate(tag);
             case "ray_mode" -> RaySwitch.receive(tag);
             case "pick_structure" -> ClientInput.picked(tag);
             case "catalog_clear" -> {
                 developer=tag.getBoolean("developer");
                 serverRevision=tag.getLong("revision");
-                editorData.clear(); catalog.clear(); categories.clear(); catalogRevision++;
+                custom=null; editorData.clear(); catalog.clear(); categories.clear(); catalogRevision++;
                 if(!developer&&mc.screen instanceof StructureEditor) mc.setScreen(null);
             }
             case "catalog_entry" -> {
@@ -74,7 +79,7 @@ public final class ClientState {
             }
             case "catalog_category" -> categories.add(StructureCategory.load(tag.getCompound("category")));
             case "catalog_done" -> {
-                if(selected!=null&&!catalog.containsKey(selected)) {
+                if(selected!=null&&lookup(selected)==null) {
                     selected=null;
                     if(!paste) { origin=locked=batchStart=null; snap=null; }
                 }
@@ -145,12 +150,23 @@ public final class ClientState {
             default -> { }
         }
     }
-    public static List<Definition> parts() { if(paste) return blueprint; var d=catalog.get(selected); return d==null?List.of():List.of(d); }
+    static int machineGap=1;
+    private static Definition custom;
+    static int gap() { return Placement.hasMek(parts())?machineGap:0; }
+    static BlockPos stride(BlockPos size) { return size.offset(gap(),0,gap()); }
+    static Definition lookup(ResourceLocation id) {
+        if(id==null) return null;
+        var fixed=catalog.get(id);
+        if(fixed!=null || !MachinePresets.isMek(id)) return fixed;
+        if(custom!=null&&custom.id().equals(id)) return custom;
+        return MachinePresets.custom(id);
+    }
+    public static List<Definition> parts() { if(paste) return blueprint; var d=lookup(selected); return d==null?List.of():List.of(d); }
     public static void select(Definition d) {
         personalProjection=null;
         pendingBuild=0;
         leftHeld=false; Network.request(Network.message("demo_clear"));
-        selected=d.id(); paste=false; switchMode(Mode.BUILD); origin=locked=batchStart=null; snap=null;
+        selected=d.id(); custom=catalog.containsKey(selected)?null:d; paste=false; switchMode(Mode.BUILD); origin=locked=batchStart=null; snap=null;
         var out=Network.message("select"); out.putString("id",d.id().toString()); out.putLong("revision",serverRevision); Network.request(out);
     }
     static void projectBlueprint(UUID id,List<Definition> parts) {
@@ -179,7 +195,7 @@ public final class ClientState {
     static void clearHover() { aimedPos=hoverPos=null; hoverId=null; }
     public static void reset() {
         personalProjection=null;
-        RaySwitch.reset();
+        RaySwitch.reset(); QuickWheel.reset(); custom=null; machineGap=1;
         developer=false; serverRevision=0; editorData.clear();
         clearHover();
         mode=Mode.BUILD; catalog.clear(); categories.clear(); catalogRevision++; selection.clear(); structures.clear(); jobs.clear(); upcoming.clear(); queued.clear(); blueprint=List.of(); selected=null; HologramRenderer.reset();

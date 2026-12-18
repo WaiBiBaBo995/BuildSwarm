@@ -42,9 +42,12 @@
 .\gradlew.bat build
 .\gradlew.bat -I tools/gametest.gradle -PwithoutJei runGameTestServer
 .\gradlew.bat -I tools/gametest.gradle -PwithoutJei "-PneoVersion=21.1.248" -PwithMachines -PmachineTests runGameTestServer
+.\gradlew.bat -I tools/gametest.gradle -PwithoutJei "-PneoVersion=21.1.248" -PwithMachines -PwithMekanism -PmachineTests runGameTestServer
 ```
 
-单独检查某个模组时，将上面联动测试命令中的 `-PwithMachines -PmachineTests` 换成 `-PwithCreate` 或 `-PwithImmersiveEngineering`，保留加载器版本参数。测试会确认缺少的适配器无法解析相应模板，并实际建造与撤销已安装模组的样例。
+最后一条命令同时加载沉浸工程、机械动力、通用机械及其发电机扩展。加上 `-PwithoutGenerators` 可以验证只装通用机械本体时的预设。检查日志中的 `[PRESETS]` 和 `[IMPORT]`，确认原生成型、相邻管道计费、副手蓝图、强力胶和伪装材质的测试结果。
+
+单独检查某个模组时，保留加载器版本参数，从 `-PwithCreate`、`-PwithImmersiveEngineering` 或 `-PwithMekanism` 选择一个加载参数。仅在同时启用 `-PwithMachines` 时添加 `-PmachineTests`。
 
 用真实客户端复测生存施工和两端同步时，请运行下列命令。脚本在独立的单人世界中建造桦木大水车与镜像粉碎机，再通过框选、分享、旋转粘贴和施工生成副本。撤销后检查客户端和服务端无残留。检查日志中的 `[MACHINES] CLIENT PASS`，三个阶段的截图在本次运行的 `client/screenshots` 目录。
 

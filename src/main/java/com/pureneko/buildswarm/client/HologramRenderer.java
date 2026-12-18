@@ -153,7 +153,7 @@ public final class HologramRenderer {
         var mc=Minecraft.getInstance();
         var parts=ClientState.parts();
         var projection=Projection.of(parts,ClientState.rotation);
-        var size=projection.size;
+        var size=ClientState.stride(projection.size);
         var layout=ClientState.batchStart==null?new int[]{0,0,1}
             :ClientInput.batchLayout(ClientState.batchStart,ClientState.origin,size,Config.MAX_BATCH.get());
         var origin=(ClientState.batchStart==null?ClientState.origin:ClientState.batchStart).subtract(projection.offset);
@@ -171,7 +171,7 @@ public final class HologramRenderer {
                 line(pose,buffers,box,camera,bad?1f:SKY_R,bad?0.15f:SKY_G,bad?0.12f:SKY_B,0.85f);
                 if(bad) line(pose,buffers,new AABB(obstruction).inflate(0.003),camera,1,0.1f,0.1f,1);
                 part.model.origin(start);
-                int joins=surface.joins(size,layout,i);
+                int joins=ClientState.gap()==0 ? surface.joins(size,layout,i) : 0;
                 for(int j=0;j<surface.exposed.size() && rendered<32768;j++) {
                     var c=surface.exposed.get(j);
                     cursor.setWithOffset(c.pos(),start);

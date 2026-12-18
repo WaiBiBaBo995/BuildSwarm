@@ -49,3 +49,17 @@ type="optional"
 versionRange="[0,)"
 ordering="AFTER"
 side="BOTH"
+
+[[dependencies.buildswarm]]
+modId="mekanism"
+type="optional"
+versionRange="[0,)"
+ordering="AFTER"
+side="BOTH"
+
+[[dependencies.buildswarm]]
+modId="mekanismgenerators"
+type="optional"
+versionRange="[0,)"
+ordering="AFTER"
+side="BOTH"
