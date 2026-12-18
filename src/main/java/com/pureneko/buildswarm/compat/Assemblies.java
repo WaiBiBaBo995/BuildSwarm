@@ -30,7 +30,7 @@ public final class Assemblies {
                 }
             }
             if(ModList.get().isLoaded("immersiveengineering")) {
-                try { register(new ImmersiveAdapter()); }
+                try { register(new ImmersiveAdapter()); register(new IEDummyAdapter()); }
                 catch(LinkageError e) {
                     com.pureneko.buildswarm.BuildSwarm.LOG.warn("Immersive Engineering assembly API unavailable",e);
                 }

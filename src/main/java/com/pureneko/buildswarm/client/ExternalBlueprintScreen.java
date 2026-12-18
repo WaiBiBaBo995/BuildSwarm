@@ -90,7 +90,7 @@ final class ExternalBlueprintScreen extends SwarmScreen {
         next.active=!busy&&switch(page) {
             case FILES -> selected!=null;
             case REGIONS -> !enabled.isEmpty();
-            case REPLACE -> selection.replacements.size()==unresolved.size();
+            case REPLACE -> selection.ready();
         };
     }
 

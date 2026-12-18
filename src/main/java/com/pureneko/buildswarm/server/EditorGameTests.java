@@ -2,6 +2,7 @@ package com.pureneko.buildswarm.server;
 
 import com.mojang.authlib.GameProfile;
 import com.pureneko.buildswarm.BuildSwarm;
+import com.pureneko.buildswarm.compat.IEDummyAdapter;
 import com.pureneko.buildswarm.data.*;
 import com.pureneko.buildswarm.item.GunData;
 import com.pureneko.buildswarm.network.Network;
@@ -9,6 +10,8 @@ import io.netty.channel.embedded.EmbeddedChannel;
 import java.nio.file.*;
 import java.util.*;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.gametest.framework.*;
 import net.minecraft.nbt.*;
 import net.minecraft.network.Connection;
@@ -150,6 +153,37 @@ public final class EditorGameTests {
                 &&shared.get(0).materials().equals(result.materials()),"Public recipes keep the whole bill on a share round trip");
             h.assertTrue(StructureCatalog.CATEGORIES.stream().anyMatch(c->id.equals(c.id())&&c.structures().contains(id)),
                 "New category reloads");
+            var cloche=ResourceLocation.tryParse("immersiveengineering:cloche");
+            if(IEDummyAdapter.isDummy(cloche)) {
+                // Replace this test's temporary template with the previous export format.
+                // The unrelated machine already had a reference, the cloche did not.
+                var ref=new Assembly(cloche,new BlockPos(18,0,18),Direction.EAST,false,Optional.empty());
+                combined.addAll(IEDummyAdapter.preview(ref));
+                var old=Voxels.write(combined);
+                Assembly.write(old,machine.assemblies());
+                try(var out=Files.newOutputStream(template)) { NbtIo.writeCompressed(old,out); }
+                server.reloadResources(List.copyOf(server.getPackRepository().getSelectedIds())).join();
+                var current=StructureCatalog.ALL.get(id);
+                h.assertTrue(current.assemblies().size()==2&&current.assemblies().contains(ref)
+                    &&current.materials().equals(result.materials()),"Upgrade the old layout without overriding a manual recipe");
+                var entry=new CompoundTag();
+                entry.putString("id",id.toString());
+                entry.putIntArray("min",new int[]{0,0,0});
+                entry.putInt("turns",1);
+                var shape=PersonalTemplate.fingerprint(combined,machine.assemblies());
+                entry.putByteArray("shape",shape);
+                var list=new ListTag(); list.add(entry);
+                var share=new CompoundTag(); share.put("Parts",list);
+                var restored=PersonalTemplate.resolve(player,share).get(0);
+                h.assertTrue(restored.assemblies().size()==2&&restored.materials().equals(result.materials()),
+                    "Restore a rotated old share using the upgraded local recipe");
+                shape[0]^=1;
+                entry.putByteArray("shape",shape);
+                try {
+                    PersonalTemplate.resolve(player,share);
+                    h.fail("A changed legacy digest cannot authorize a different template");
+                } catch(com.pureneko.buildswarm.util.UserMessageException expected) { }
+            }
             var initial=Files.readString(recipe);
             request.putBoolean("hidden",true);
             request.putLong("revision",StructureCatalog.revision);

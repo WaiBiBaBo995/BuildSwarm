@@ -1,6 +1,7 @@
 package com.pureneko.buildswarm.server;
 
 import com.pureneko.buildswarm.compat.MachinePresets;
+import com.pureneko.buildswarm.compat.IEDummyAdapter;
 
 import com.google.common.hash.Hashing;
 import com.pureneko.buildswarm.Config;
@@ -136,7 +137,7 @@ public final class PersonalTemplate {
         var states=new ArrayList<BlockState>(palette.size());
         var distinct=new HashSet<BlockState>();
         for(var item:palette) {
-            var state=readState(player,(CompoundTag)item);
+            var state=readState(player,(CompoundTag)item,true);
             if(!distinct.add(state)) throw invalid();
             states.add(state);
         }
@@ -153,10 +154,14 @@ public final class PersonalTemplate {
         }
         if(used!=states.size()) throw invalid();
         validatePairs(cells);
+        var prepared=DummyBlueprints.prepare(cells,List.of(),ignored->List.of());
+        if(prepared.inferred())
+            Assemblies.validate(player.serverLevel(),prepared.cells(),prepared.assemblies());
         try {
-            var materials=StructureMaterials.fromTemplate(cells,occupied);
+            var materials=StructureMaterials.fromTemplate(prepared.cells(),occupied);
             if(materials.isEmpty()) throw invalid();
-            return new Definition(BlueprintService.ORDINARY,"blueprint",List.copyOf(cells),materials,true,false);
+            return new Definition(BlueprintService.ORDINARY,"blueprint",List.copyOf(prepared.cells()),
+                materials,true,false,prepared.assemblies());
         } catch(IllegalArgumentException ex) {
             throw invalid();
         }
@@ -187,6 +192,10 @@ public final class PersonalTemplate {
     // Vanilla's NBT reader tolerates unknown properties, defaulting them silently.
     // Parse each value strictly so a missing mod or changed state cannot alter the bill.
     static BlockState readState(ServerPlayer player,CompoundTag tag) {
+        return readState(player,tag,false);
+    }
+
+    private static BlockState readState(ServerPlayer player,CompoundTag tag,boolean legacyPalette) {
         String name=tag.getString("Name");
         var id=ResourceLocation.tryParse(name);
         if(id==null||name.length()>256||!id.toString().equals(name)) throw invalid();
@@ -198,6 +207,10 @@ public final class PersonalTemplate {
             state=withProperty(state,property,props.getString(property.getName()));
         }
         if(!tag.equals(NbtUtils.writeBlockState(state))) throw invalid();
+        // Only an old ordinary palette can defer this decision. Every such cell must
+        // subsequently be covered by a complete locally reconstructed machine.
+        if(legacyPalette&&IEDummyAdapter.isDummy(id)&&!restricted(state)&&state.getFluidState().isEmpty())
+            return state;
         if(Assemblies.owner(state)!=null||!com.pureneko.buildswarm.external.ImportableBlock.ordinary(state))
             throw unsupported(id);
         return state;
@@ -239,7 +252,9 @@ public final class PersonalTemplate {
             throw invalid();
         var source=source(id);
         if(source.cells().size()>remaining) throw tooLarge();
-        if(!Arrays.equals(tag.getByteArray("shape"),fingerprints.computeIfAbsent(id,key->fingerprint(source)))) throw mismatch(id);
+        var shape=tag.getByteArray("shape");
+        if(!Arrays.equals(shape,fingerprints.computeIfAbsent(id,key->fingerprint(source)))
+            &&!StructureCatalog.matchesLegacyShape(source,shape)) throw mismatch(id);
         var rotation=Placement.rotation(turns);
         var offset=new BlockPos(pos[0],pos[1],pos[2]).subtract(BlueprintService.minimum(source.cells(),rotation));
         var cells=placed(source,offset,rotation);
@@ -256,7 +271,7 @@ public final class PersonalTemplate {
     private static List<Cell> placed(Definition source,BlockPos offset,Rotation rotation) {
         var cells=new ArrayList<Cell>(source.cells().size());
         for(var cell:source.cells()) {
-            var state=BlueprintService.dry(cell.state().rotate(rotation));
+            var state=BlueprintService.dry(IEDummyAdapter.rotate(cell.state(),rotation));
             if(restricted(state)) throw unsupported(BuiltInRegistries.BLOCK.getKey(state.getBlock()));
             cells.add(new Cell(cell.pos().rotate(rotation).offset(offset),state,null));
         }
@@ -266,14 +281,18 @@ public final class PersonalTemplate {
     // Stable across palette reordering and recipe changes. The digest detects mismatches,
     // while trust comes exclusively from reconstructing cells and prices on this server.
     private static byte[] fingerprint(Definition source) {
+        return fingerprint(source.cells(),source.assemblies());
+    }
+
+    public static byte[] fingerprint(List<Cell> cells,List<Assembly> assemblies) {
         var hash=Hashing.sha256().newHasher();
         var names=new HashMap<BlockState,byte[]>();
-        source.cells().stream().sorted(Comparator.comparing(Cell::pos)).forEach(cell->{
+        cells.stream().sorted(Comparator.comparing(Cell::pos)).forEach(cell->{
             var pos=cell.pos();
             byte[] name=names.computeIfAbsent(cell.state(),state->NbtUtils.writeBlockState(state).toString().getBytes(StandardCharsets.UTF_8));
             hash.putInt(pos.getX()).putInt(pos.getY()).putInt(pos.getZ()).putInt(name.length).putBytes(name);
         });
-        source.assemblies().stream().sorted(Comparator.comparing(Assembly::origin)
+        assemblies.stream().sorted(Comparator.comparing(Assembly::origin)
             .thenComparing(a->a.type().toString())).forEach(a->{
             var pos=a.origin();
             hash.putInt(pos.getX()).putInt(pos.getY()).putInt(pos.getZ()).putBoolean(a.mirrored());

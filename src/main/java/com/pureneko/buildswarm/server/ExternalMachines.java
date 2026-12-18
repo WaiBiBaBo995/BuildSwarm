@@ -56,6 +56,13 @@ final class ExternalMachines {
             var pos=entry.getKey();
             var state=entry.getValue();
             var block=id(state);
+            if(IEDummyAdapter.isDummy(block)) {
+                if(parser.used.contains(pos)) continue;
+                var ref=IEDummyAdapter.identify(pos,state,states);
+                if(ref==null) throw Assemblies.invalid();
+                parser.accept(Assemblies.resolve(level,ref));
+                continue;
+            }
             if(block.equals(Assembly.WHEEL)) {
                 var facing=Direction.fromAxisAndDirection(state.getValue(BlockStateProperties.AXIS),Direction.AxisDirection.POSITIVE);
                 var a=new Assembly(Assembly.WHEEL,pos,facing,false,Optional.of(finishes.getOrDefault(pos,new ResourceLocation("minecraft:spruce_planks"))));

@@ -1,5 +1,6 @@
 package com.pureneko.buildswarm.data;
 
+import com.pureneko.buildswarm.compat.IEDummyAdapter;
 import com.pureneko.buildswarm.util.UserMessageException;
 import java.util.*;
 import net.minecraft.core.BlockPos;
@@ -16,6 +17,7 @@ public record Assembly(ResourceLocation type, BlockPos origin, Direction facing,
 
     public Assembly {
         origin=origin.immutable();
+        facing=IEDummyAdapter.canonicalFacing(type,facing);
         if(type.equals(WHEEL)) facing=Direction.fromAxisAndDirection(facing.getAxis(),Direction.AxisDirection.POSITIVE);
     }
 

@@ -11,12 +11,18 @@ public final class ScenePreview {
     private List<Definition> cached=List.of();
     private List<PreviewBlocks> models=List.of();
     private Placement.Footprint bounds;
+    private double overhang;
 
     private void prepare(List<Definition> parts) {
         // The menu and JEI may wrap the same immutable definition in a new list every frame.
         if(cached.equals(parts)) return;
         cached=List.copyOf(parts);
         bounds=Placement.footprint(parts,0);
+        // Tools and switches on IE desks extend above the occupied cells.
+        int top=bounds.anchor().getY()+bounds.max().getY();
+        overhang=parts.stream().flatMap(d->d.assemblies().stream()).anyMatch(a->a.origin().getY()==top
+            &&a.type().getNamespace().equals("immersiveengineering")
+            &&(a.type().getPath().equals("workbench")||a.type().getPath().equals("circuit_table")))?0.5:0;
         models=parts.stream().map(d->new PreviewBlocks(d.cells(),false,d.assemblies())).toList();
     }
     public void draw(GuiGraphics g,List<Definition> parts,int x,int y,int width,int height) {
@@ -34,7 +40,7 @@ public final class ScenePreview {
         g.enableScissor((int)Math.floor(Math.min(first.x,last.x)),(int)Math.floor(Math.min(first.y,last.y)),(int)Math.ceil(Math.max(first.x,last.x)),(int)Math.ceil(Math.max(first.y,last.y))); g.flush();
         pose.pushPose(); pose.translate(x+width/2f+panX,y+height/2f+panY,150);
         // Fit the rotated bounds to the available width and height, including flat platforms.
-        double sx=max.getX()-min.getX()+1,sy=max.getY()-min.getY()+1,sz=max.getZ()-min.getZ()+1;
+        double sx=max.getX()-min.getX()+1,sy=max.getY()-min.getY()+1+overhang,sz=max.getZ()-min.getZ()+1;
         double cy=Math.abs(Math.cos(Math.toRadians(yaw))),syaw=Math.abs(Math.sin(Math.toRadians(yaw)));
         double cp=Math.abs(Math.cos(Math.toRadians(pitch))),sp=Math.abs(Math.sin(Math.toRadians(pitch)));
         double projectedWidth=sx*cy+sz*syaw,projectedHeight=sy*cp+(sx*syaw+sz*cy)*sp;

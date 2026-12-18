@@ -282,5 +282,8 @@
   "buildswarm.external.skip_fragments": "只略過殘件",
   "buildswarm.external.recrop": "返回調整選區",
   "buildswarm.external.only_fragments": "選區只剩下未配對的方塊。請調整裁切範圍，納入完整的門、床、大型儲物箱或雙層植物。",
-  "buildswarm.transfer.project_only": "超過個人藍圖單份上限"
+  "buildswarm.transfer.project_only": "超過個人藍圖單份上限",
+  "buildswarm.external.incomplete_machine": "機器 %s 不完整或朝向不一致。請調整選取範圍後再匯入。",
+  "buildswarm.machine.secure_first": "請先斷開機器連線。機器內還有物品、能量或流體時，請用射線槍確認拆除。",
+  "buildswarm.notice.demolition_device": "拆除後物品原地掉落，機器內的能量和流體會清空。鬆開後在 10 秒內再次長按確認。"
 }
