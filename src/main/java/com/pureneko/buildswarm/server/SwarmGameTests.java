@@ -109,10 +109,13 @@ public final class SwarmGameTests {
             ServerActions.handle(player,confirmed);
             h.assertTrue(session.lastExpensive==level.getGameTime()&&BlueprintService.read(player).getFirst().cells().getFirst().state().is(Blocks.GLASS),
                 "An immediate confirmation overwrites the existing blueprint");
+            h.assertTrue(session.cornerA==null&&session.cornerB==null,"A successful capture clears both selection corners");
+            session.cornerA=session.cornerB=pos;
             WorldSafety.place(level,new Cell(pos,Blocks.STONE.defaultBlockState(),null));
             ServerActions.handle(player,confirmed);
             h.assertTrue(BlueprintService.read(player).getFirst().cells().getFirst().state().is(Blocks.GLASS),
                 "A second actual write still respects the cooldown");
+            h.assertTrue(pos.equals(session.cornerA)&&pos.equals(session.cornerB),"A failed capture keeps the selection for retry");
         } finally {
             level.setBlock(pos,Blocks.AIR.defaultBlockState(),18);
             ServerActions.SESSIONS.remove(player.getUUID());

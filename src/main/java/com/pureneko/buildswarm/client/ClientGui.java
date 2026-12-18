@@ -44,6 +44,16 @@ public final class ClientGui {
     private static void binding(List<Hint> hints,KeyMapping binding,String action) {
         if(!binding.isUnbound()) hints.add(new Hint((ClientBootstrap.control(binding)?"Ctrl+":"")+binding.getTranslatedKeyMessage().getString().replace(" + ","+"),label(action)));
     }
+    private static void cancelHint(List<Hint> hints,int button) {
+        if(ClientBootstrap.CANCEL.isUnbound()) return;
+        String name=switch(button) {
+            case InputConstants.MOUSE_BUTTON_LEFT -> label("left");
+            case InputConstants.MOUSE_BUTTON_MIDDLE -> label("middle");
+            case InputConstants.MOUSE_BUTTON_RIGHT -> label("right");
+            default -> ClientBootstrap.CANCEL.getTranslatedKeyMessage().getString();
+        };
+        hints.add(new Hint(name,label("cancel")));
+    }
     private static String keys(KeyMapping... mappings) {
         var result=new java.util.StringJoiner(" ");
         for(var mapping:mappings) if(!mapping.isUnbound()) {
@@ -64,13 +74,15 @@ public final class ClientGui {
     private static List<Hint> controls(boolean projecting,boolean expanded) {
         var hints=new ArrayList<Hint>();
         String left=label("left"),right=label("right");
+        int cancel=ClientInput.cancelButton();
+        boolean cancelLeft=cancel==InputConstants.MOUSE_BUTTON_LEFT;
         switch(ClientState.mode) {
             case BUILD -> {
                 if(projecting) {
                     boolean starting=ClientState.batch&&ClientState.batchStart==null;
-                    hints.add(new Hint(left,label(starting?"start":"build")));
-                    if(expanded&&!starting) hints.add(new Hint("Alt+"+left,label("repeat")));
-                    hints.add(new Hint(right,label("cancel")));
+                    if(!cancelLeft) hints.add(new Hint(left,label(starting?"start":"build")));
+                    if(cancelLeft||expanded&&!starting) hints.add(new Hint("Alt+"+left,label(starting?"start":"repeat")));
+                    cancelHint(hints,cancel);
                     boolean locked=ClientState.locked!=null;
                     if(!locked||expanded) hints.add(new Hint(label("wheel"),label("rotate")));
                     if(!expanded&&!locked) break;
@@ -86,20 +98,21 @@ public final class ClientGui {
                 } else {
                     hints.add(new Hint(expanded?"Shift+"+right:right,label("menu")));
                 }
-                if(expanded) hints.add(new Hint(label("middle"),label("pick")));
+                if(expanded&&(!projecting||cancel!=InputConstants.MOUSE_BUTTON_MIDDLE)) hints.add(new Hint(label("middle"),label("pick")));
                 if(expanded) hints.add(new Hint("Alt+"+label("wheel"),label("quick")));
             }
             case DEMOLISH -> {
                 int count=ClientState.selection.size();
-                hints.add(new Hint(left,count==0?label("hold"):label("group",count)));
-                if(expanded) hints.add(new Hint(Component.translatable("key.keyboard.left.control").getString()+"+"+left,label("select")));
-                hints.add(new Hint(right,label("build")));
+                if(!cancelLeft) hints.add(new Hint(left,count==0?label("hold"):label("group",count)));
+                if(expanded||cancelLeft) hints.add(new Hint(Component.translatable("key.keyboard.left.control").getString()+"+"+left,label("select")));
+                cancelHint(hints,cancel);
                 if(expanded) hints.add(new Hint("Shift+"+right,label("menu")));
             }
             case COPY -> {
                 hints.add(new Hint("Shift+"+left,label("corner_a")));
                 hints.add(new Hint("Shift+"+right,label("corner_b")));
                 binding(hints,ClientBootstrap.COPY,"save");
+                cancelHint(hints,cancel);
             }
         }
         if(expanded) {
@@ -111,7 +124,6 @@ public final class ClientGui {
             binding(hints,ClientBootstrap.DEMOLISH,"demo");
             binding(hints,ClientBootstrap.MODE,"mode");
         }
-        if(expanded&&(ClientState.mode!=ClientState.Mode.BUILD||projecting)) hints.add(new Hint("Esc",label("exit")));
         return hints;
     }
 

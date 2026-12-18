@@ -218,6 +218,7 @@ final class ClientLibrary {
             }
             case "save","rename","remove" -> {
                 if(!(screen instanceof LibraryEditScreen editor)) return;
+                if(action.equals("save")) ClientState.finishCopy();
                 var menu=editor.parent instanceof BuildScreen old?old:new BuildScreen(this);
                 if(!action.equals("remove")) menu.reveal(id);
                 else {

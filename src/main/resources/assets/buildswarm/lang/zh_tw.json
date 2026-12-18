@@ -1,7 +1,9 @@
 {
-  "buildswarm.hint_build": "Shift+右鍵 選單｜左鍵 建造（Alt 連續建造）｜中鍵 選取結構｜右鍵 取消｜按住 Ctrl 吸附｜滾輪 旋轉｜H 鎖定｜R 模式｜Ctrl+X 拆除｜Ctrl+C/V 框選/預覽藍圖｜Ctrl+Z 復原",
-  "buildswarm.hint_copy": "Shift+左/右鍵 選擇角落｜再次按 Ctrl+C 儲存藍圖｜Ctrl+V 預覽藍圖｜Esc 離開",
+  "buildswarm.hint_build": "Shift+右鍵 選單｜左鍵 建造（Alt 連續建造）｜中鍵 選取結構｜按住 Ctrl 吸附｜滾輪 旋轉｜H 鎖定｜R 模式｜Ctrl+X 拆除｜Ctrl+C/V 框選/預覽藍圖｜Ctrl+Z 復原",
+  "buildswarm.hint_demolish": "長按左鍵 拆除｜左 Ctrl+左鍵 框選｜放開後長按左鍵 批次拆除",
+  "buildswarm.hint_copy": "Shift+左/右鍵 選擇角落｜再次按 Ctrl+C 儲存藍圖｜Ctrl+V 預覽藍圖",
   "key.buildswarm.paste": "預覽藍圖",
+  "key.buildswarm.cancel": "取消目前的操作",
   "key.buildswarm.developer": "開發者模式",
   "buildswarm.paste": "貼上藍圖",
   "buildswarm.blueprint_saved": "藍圖預覽",

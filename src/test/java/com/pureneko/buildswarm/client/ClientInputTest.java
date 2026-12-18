@@ -1,5 +1,8 @@
 package com.pureneko.buildswarm.client;
 
+import com.mojang.blaze3d.platform.InputConstants;
+import com.pureneko.buildswarm.client.ClientInput.MouseAction;
+import com.pureneko.buildswarm.client.ClientState.Mode;
 import com.pureneko.buildswarm.data.Cell;
 import com.pureneko.buildswarm.data.Definition;
 import java.util.List;
@@ -15,6 +18,68 @@ import static org.junit.jupiter.api.Assertions.*;
 class ClientInputTest {
     private static final BlockPos START=new BlockPos(0,64,0);
     private static final Vec3 EYE=new Vec3(0.5,68,0.5);
+    private static final int LEFT=InputConstants.MOUSE_BUTTON_LEFT,RIGHT=InputConstants.MOUSE_BUTTON_RIGHT,
+        MIDDLE=InputConstants.MOUSE_BUTTON_MIDDLE,SIDE=InputConstants.MOUSE_BUTTON_4;
+
+    @Test void activeRightClickCancelsOnlyWhenBound() {
+        for(var mode:Mode.values()) {
+            boolean projection=mode==Mode.BUILD;
+            assertEquals(MouseAction.CANCEL,ClientInput.mouseAction(RIGHT,RIGHT,mode,projection,false,false,false));
+            assertEquals(MouseAction.BLOCK,ClientInput.mouseAction(RIGHT,-1,mode,projection,false,false,false));
+            assertEquals(MouseAction.BLOCK,ClientInput.mouseAction(RIGHT,SIDE,mode,projection,false,false,false));
+            for(int button:new int[]{LEFT,MIDDLE,SIDE})
+                assertEquals(MouseAction.CANCEL,ClientInput.mouseAction(button,button,mode,projection,false,false,false));
+        }
+    }
+
+    @Test void rebindingDoesNotOverrideIdleMouseControls() {
+        for(int cancel:new int[]{LEFT,MIDDLE,RIGHT,SIDE,-1}) {
+            assertEquals(MouseAction.MENU,ClientInput.mouseAction(RIGHT,cancel,Mode.BUILD,false,false,false,false));
+            assertEquals(MouseAction.PICK,ClientInput.mouseAction(MIDDLE,cancel,Mode.BUILD,false,false,false,false));
+            assertEquals(MouseAction.PASS,ClientInput.mouseAction(LEFT,cancel,Mode.BUILD,false,false,false,false));
+            assertEquals(MouseAction.PASS,ClientInput.mouseAction(SIDE,cancel,Mode.BUILD,false,false,false,false));
+        }
+    }
+
+    @Test void modifiedClicksTakePriorityOverCancel() {
+        assertEquals(MouseAction.CORNER_A,ClientInput.mouseAction(LEFT,LEFT,Mode.COPY,true,true,false,false));
+        assertEquals(MouseAction.CORNER_B,ClientInput.mouseAction(RIGHT,RIGHT,Mode.COPY,true,true,false,false));
+        assertEquals(MouseAction.MENU,ClientInput.mouseAction(RIGHT,RIGHT,Mode.BUILD,true,true,false,false));
+        assertEquals(MouseAction.MENU,ClientInput.mouseAction(RIGHT,RIGHT,Mode.DEMOLISH,false,true,false,false));
+        assertEquals(MouseAction.BUILD,ClientInput.mouseAction(LEFT,LEFT,Mode.BUILD,true,false,false,true));
+        assertEquals(MouseAction.BUILD,ClientInput.mouseAction(LEFT,LEFT,Mode.BUILD,true,false,true,false));
+        assertEquals(MouseAction.DEMOLISH,ClientInput.mouseAction(LEFT,LEFT,Mode.DEMOLISH,false,false,true,false));
+    }
+
+    @Test void cancelCopyClearsBothCornersAndRestoresThePreviousProjection() {
+        var id=UUID.randomUUID();
+        try {
+            ClientState.personalProjection=id;
+            ClientState.paste=true;
+            ClientState.locked=START;
+            ClientState.batchStart=START.north();
+            ClientState.switchMode(ClientState.Mode.COPY);
+            ClientState.cornerA=START;
+            ClientState.cornerB=START.east();
+            assertTrue(ClientInput.cancelAction());
+            assertEquals(ClientState.Mode.BUILD,ClientState.mode);
+            assertNull(ClientState.cornerA);
+            assertNull(ClientState.cornerB);
+            assertEquals(id,ClientState.personalProjection);
+            assertTrue(ClientState.paste);
+            assertEquals(START,ClientState.locked);
+            assertEquals(START.north(),ClientState.batchStart);
+        } finally {
+            ClientState.switchMode(ClientState.Mode.BUILD);
+            ClientState.personalProjection=null;
+            ClientState.paste=false;
+            ClientState.locked=ClientState.batchStart=null;
+        }
+    }
+
+    @Test void idleBuildHasNoActionToCancel() {
+        assertFalse(ClientInput.cancelAction());
+    }
 
     @Test void staleHoverCannotHighlightThePreviousStructure() {
         var id=UUID.randomUUID();

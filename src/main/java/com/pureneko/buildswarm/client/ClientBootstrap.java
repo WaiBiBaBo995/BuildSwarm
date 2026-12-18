@@ -18,19 +18,25 @@ import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 
 public final class ClientBootstrap implements ClientModInitializer {
     private static final KeyMapping.Category CATEGORY=KeyMapping.Category.register(BuildSwarm.id("controls"));
-    private record RayContext(boolean control) implements KeyMappingContext {
+    private record RayContext(boolean control,boolean cancel) implements KeyMappingContext {
         @Override public boolean isActive(Minecraft mc) {
             return mc.gui.screen()==null && ClientInput.holding() && (!control || mc.hasControlDown());
         }
         @Override public boolean conflicts(KeyMappingContext other) {
+            // The ray handles its default right click before vanilla's use action.
+            if(cancel&&other==KeyMappingContext.IN_GAME&&CANCEL.isDefault()) return false;
             return other instanceof RayContext || other==KeyMappingContext.IN_GAME || other==KeyMappingContext.ALL;
         }
     }
     private static final java.util.Map<KeyMapping,RayContext> contexts=new java.util.LinkedHashMap<>();
     public static final KeyMapping DEVELOPER=key("developer",InputConstants.UNKNOWN.getValue(),false);
+    public static final KeyMapping CANCEL=key("cancel",InputConstants.Type.MOUSE,InputConstants.MOUSE_BUTTON_RIGHT,new RayContext(false,true));
     private static KeyMapping key(String name,int code,boolean control) {
-        var binding = new KeyMapping("key.buildswarm."+name,InputConstants.Type.KEYBOARD,code,CATEGORY);
-        contexts.put(binding,new RayContext(control));
+        return key(name,InputConstants.Type.KEYBOARD,code,new RayContext(control,false));
+    }
+    private static KeyMapping key(String name,InputConstants.Type type,int code,RayContext context) {
+        var binding = new KeyMapping("key.buildswarm."+name,type,code,CATEGORY);
+        contexts.put(binding,context);
         return binding;
     }
     static boolean control(KeyMapping key) { return contexts.get(key).control(); }

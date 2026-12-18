@@ -9,8 +9,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(KeyboardHandler.class)
 abstract class KeyboardMixin {
-    @Inject(method="keyPress",at=@At("HEAD"),cancellable=true)
+    @Inject(method="keyPress",at=@At("HEAD"))
     private void buildswarm$key(long window,int action,KeyEvent event,CallbackInfo ci) {
-        if(ClientInput.key(event.key(),action)) ci.cancel();
+        ClientInput.key(event.key(),action);
     }
 }
