@@ -1,27 +1,25 @@
 package com.pureneko.buildswarm.external;
 
 import com.pureneko.buildswarm.server.WorldSafety;
-import net.minecraft.world.item.Items;
-import net.minecraft.world.level.block.*;
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.block.Block;
+import net.minecraft.block.state.IBlockState;
+import net.minecraft.init.Blocks;
+import net.minecraft.init.Items;
+import net.minecraft.item.Item;
+import net.minecraftforge.fluids.IFluidBlock;
 
-/** Shared by the import picker and authoritative validation. Machine cells have their own validation path. */
+/** The upload picker and authoritative import validation share the same deny list. */
 public final class ImportableBlock {
     private ImportableBlock() {}
 
-    public static boolean ordinary(BlockState state) {
-        var block=state.getBlock();
-        if(state.isAir()||WorldSafety.special(state)||block instanceof GameMasterBlock||block.defaultDestroyTime()<0
-            ||block==Blocks.LIGHT||block==Blocks.STRUCTURE_VOID||block==Blocks.SPAWNER
-            ||block==Blocks.MOVING_PISTON||block==Blocks.PISTON_HEAD) return false;
-        if(!state.getFluidState().isEmpty()||state.getOptionalValue(BlockStateProperties.WATERLOGGED).orElse(false)
-            ||block.asItem()==Items.AIR&&!(block instanceof FlowerPotBlock)
-            ||block instanceof AbstractCauldronBlock&&block!=Blocks.CAULDRON
-            ||block instanceof CandleCakeBlock||state.getOptionalValue(BlockStateProperties.CAN_SUMMON).orElse(false)
-            ||state.getOptionalValue(BlockStateProperties.RESPAWN_ANCHOR_CHARGES).orElse(0)>0
-            ||state.getOptionalValue(BlockStateProperties.LEVEL_HONEY).orElse(0)>0
-            ||block==Blocks.COMPOSTER&&state.getValue(ComposterBlock.LEVEL)>0) return false;
-        return true;
+    public static boolean ordinary(IBlockState state) {
+        Block block=state.getBlock();
+        if(block==Blocks.AIR||WorldSafety.special(state)||state.getMaterial().isLiquid()||block instanceof IFluidBlock
+            ||block==Blocks.STRUCTURE_VOID||block==Blocks.STRUCTURE_BLOCK||block==Blocks.MOB_SPAWNER
+            ||block==Blocks.PISTON_EXTENSION||block==Blocks.PISTON_HEAD||block==Blocks.BEDROCK
+            ||block==Blocks.COMMAND_BLOCK||block==Blocks.CHAIN_COMMAND_BLOCK||block==Blocks.REPEATING_COMMAND_BLOCK
+            ||block==Blocks.BARRIER||block==Blocks.END_PORTAL_FRAME||block==Blocks.END_PORTAL) return false;
+        return Item.getItemFromBlock(block)!=Items.AIR||block==Blocks.STANDING_SIGN||block==Blocks.WALL_SIGN
+            ||block==Blocks.STANDING_BANNER||block==Blocks.WALL_BANNER||block==Blocks.BED;
     }
 }

@@ -1,50 +1,61 @@
 package com.pureneko.buildswarm.client;
 
+import com.google.common.collect.ImmutableList;
 import com.pureneko.buildswarm.BuildSwarm;
 import com.pureneko.buildswarm.data.*;
 import com.pureneko.buildswarm.network.*;
 import java.util.*;
+import java.util.stream.Collectors;
+import lombok.var;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.nbt.*;
-import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.text.ITextComponent;
+import net.minecraft.util.text.TextComponentString;
+import net.minecraft.util.text.TextComponentTranslation;
+import net.minecraftforge.common.util.Constants.NBT;
 
 import static com.pureneko.buildswarm.client.SwarmUi.*;
 
 /** Per-menu metadata and a single resolved preview. Never part of the public recipe catalog. */
 final class ClientLibrary {
     interface Host { ClientLibrary library(); }
-    record Entry(UUID uuid,String name,int blocks,Definition row) {}
+    @lombok.Value @lombok.experimental.Accessors(fluent=true)
+    static class Entry {
+        UUID uuid;
+        String name;
+        int blocks;
+        Definition row;
+    }
     static final ResourceLocation GROUP=BuildSwarm.id("private/blueprints");
     final Map<ResourceLocation,Entry> entries=new LinkedHashMap<>();
     int revision;
     private final Map<String,UUID> pending=new HashMap<>();
     private ResourceLocation requested;
     private Definition preview;
-    private List<Definition> previewParts=List.of();
+    private List<Definition> previewParts=Arrays.asList();
     private long priceRevision;
-    private Component message,viewFailure;
+    private ITextComponent message,viewFailure;
     private long until;
     private boolean error;
 
-    static Component tr(String key,Object... args) { return Component.translatable("buildswarm.personal."+key,args); }
+    static ITextComponent tr(String key,Object... args) { return new TextComponentTranslation("buildswarm.personal."+key,args); }
     private static ResourceLocation key(UUID id) { return new ResourceLocation("buildswarm_personal",id.toString()); }
 
-    Component title(Definition entry) {
+    ITextComponent title(Definition entry) {
         var personal=entries.get(entry.id());
-        return personal==null?entry.title():Component.literal(personal.name());
+        return personal==null?entry.title():new TextComponentString(personal.name());
     }
 
-    private CompoundTag request(String action,ResourceLocation key) {
+    private NBTTagCompound request(String action,ResourceLocation key) {
         if(!action.equals("list")&&!action.equals("view")) message=null;
         var tag=Network.message("library");
         var request=UUID.randomUUID();
         pending.put(action,request);
-        tag.putUUID("request",request);
-        tag.putString("action",action);
-        if(key!=null) tag.putUUID("id",entries.get(key).uuid());
+        tag.setUniqueId("request",request);
+        tag.setString("action",action);
+        if(key!=null) tag.setUniqueId("id",entries.get(key).uuid());
         return tag;
     }
 
@@ -54,7 +65,7 @@ final class ClientLibrary {
     }
     void capture() {
         var tag=request("capture",null);
-        tag.putString("name",tr("default_name").getString());
+        tag.setString("name",tr("default_name").getUnformattedText());
         Network.request(tag);
     }
 
@@ -64,10 +75,10 @@ final class ClientLibrary {
         message=null;
     }
 
-    java.util.List<CompoundTag> external(String name,CompoundTag source) {
+    java.util.List<NBTTagCompound> external(String name,NBTTagCompound source) {
         var token=UUID.randomUUID();
-        var template=new CompoundTag();
-        template.put("External",source);
+        var template=new NBTTagCompound();
+        template.setTag("External",source);
         var packets=new BlueprintShare(name,template).externalFragments(token);
         pending.put("external",token);
         return packets;
@@ -75,7 +86,7 @@ final class ClientLibrary {
 
     void projectDraft(UUID token,List<Definition> parts) {
         var packet=request("projectDraft",null);
-        packet.putUUID("token",token);
+        packet.setUniqueId("token",token);
         Network.request(packet);
         ClientState.projectBlueprint(token,parts);
     }
@@ -95,14 +106,14 @@ final class ClientLibrary {
     void export(ResourceLocation key) { Network.request(request("export",key)); }
     void commit(String action,ResourceLocation key,UUID token,String name) {
         var t=request(action,key);
-        if(token!=null) t.putUUID("token",token);
-        t.putString("name",name);
+        if(token!=null) t.setUniqueId("token",token);
+        t.setString("name",name);
         Network.request(t);
     }
     void project(ResourceLocation key) {
         if(preview==null||!preview.id().equals(key)||priceRevision!=ClientState.serverRevision) return;
         var t=request("project",key);
-        t.putLong("revision",priceRevision);
+        t.setLong("revision",priceRevision);
         Network.request(t);
         ClientState.projectBlueprint(entries.get(key).uuid(),previewParts);
     }
@@ -122,9 +133,9 @@ final class ClientLibrary {
         return preview==null?row:preview;
     }
     boolean viewFailed() { return viewFailure!=null; }
-    Component viewStatus() { return viewFailure==null?tr("loading"):viewFailure; }
+    ITextComponent viewStatus() { return viewFailure==null?tr("loading"):viewFailure; }
 
-    private void notice(Component text,boolean failed) {
+    private void notice(ITextComponent text,boolean failed) {
         message=text;
         error=failed;
         until=System.currentTimeMillis()+(failed?6500:3000);
@@ -132,7 +143,7 @@ final class ClientLibrary {
 
     void renderNotice(GuiGraphics g,int x,int y,int width) {
         if(message==null||until<System.currentTimeMillis()) return;
-        var font=Minecraft.getInstance().font;
+        var font=Font.DEFAULT;
         var lines=font.split(message,width-14);
         int top=y-lines.size()*11-8;
         g.pose().pushPose();
@@ -142,23 +153,25 @@ final class ClientLibrary {
         g.pose().popPose();
     }
 
-    private void readIndex(CompoundTag tag) {
+    private void readIndex(NBTTagCompound tag) {
         entries.clear();
-        for(var item:tag.getList("entries",Tag.TAG_COMPOUND)) {
-            var entry=(CompoundTag)item;
-            var id=entry.getUUID("id");
+        for(var item:tag.getTagList("entries",NBT.TAG_COMPOUND)) {
+            var entry=(NBTTagCompound)item;
+            var id=entry.getUniqueId("id");
             var key=key(id);
-            var icon=entry.getCompound("icon");
-            List<Cell> cells=icon.isEmpty()?List.of():Voxels.read(icon,Minecraft.getInstance().level.registryAccess());
-            var row=new Definition(key,"",cells,List.of(),false,false,com.pureneko.buildswarm.data.Assembly.read(icon));
-            entries.put(key,new Entry(id,entry.getString("name"),entry.getInt("blocks"),row));
+            var icon=entry.getCompoundTag("icon");
+            List<Cell> cells=icon.isEmpty()?Arrays.asList():Voxels.read(icon);
+            var row=new Definition(key,"",cells,Arrays.asList(),false,false,com.pureneko.buildswarm.data.Assembly.read(icon));
+            entries.put(key,new Entry(id,entry.getString("name"),entry.getInteger("blocks"),row));
         }
         revision++;
     }
 
-    private static List<Definition> readParts(CompoundTag tag) {
-        var lookup=Minecraft.getInstance().level.registryAccess();
-        return tag.getList("Parts",Tag.TAG_COMPOUND).stream().map(t->Definition.load((CompoundTag)t,lookup)).toList();
+    private static List<Definition> readParts(NBTTagCompound tag) {
+
+        List<Definition> result=new ArrayList<>();
+        for(var part:tag.getTagList("Parts",10)) result.add(Definition.load((NBTTagCompound)part));
+        return result;
     }
 
     static List<Material> materials(List<Definition> parts) {
@@ -170,60 +183,64 @@ final class ClientLibrary {
             for(long left=total;left>0;left-=1_000_000)
                 rows.add(new Material(item.id(),(int)Math.min(1_000_000,left),item.components()));
         });
-        return List.copyOf(rows);
+        return ImmutableList.copyOf(rows);
     }
 
-    void receive(CompoundTag t,Screen screen) {
-        var mc=Minecraft.getInstance();
+    void receive(NBTTagCompound t,Screen screen) {
+        var mc=Minecraft.getMinecraft();
         String action=t.getString("action");
-        if(!t.hasUUID("request")||!pending.remove(action,t.getUUID("request"))) return;
-        var id=t.hasUUID("id")?key(t.getUUID("id")):null;
-        if(t.contains("error")) {
-            var reason=Component.Serializer.fromJson(t.getString("error"));
-            if(action.equals("import")&&screen instanceof BlueprintImportScreen dialog) {
-                dialog.retry(reason);
+        if(!t.hasUniqueId("request")||!pending.remove(action,t.getUniqueId("request"))) return;
+        var id=t.hasUniqueId("id")?key(t.getUniqueId("id")):null;
+        if(t.hasKey("error")) {
+            var reason=ITextComponent.Serializer.jsonToComponent(t.getString("error"));
+            if(action.equals("import")&&screen instanceof BlueprintImportScreen) {
+                ((BlueprintImportScreen)screen).retry(reason);
                 return;
             }
-            if(action.equals("external")&&screen instanceof ExternalImport dialog) {
-                dialog.failed(reason);
+            if(action.equals("external")&&screen instanceof ExternalImport) {
+                ((ExternalImport)screen).failed(reason);
                 return;
             }
             if(action.equals("view")) viewFailure=reason;
-            if(screen instanceof LibraryEditScreen editor) editor.retry();
+            if(screen instanceof LibraryEditScreen) ((LibraryEditScreen)screen).retry();
             notice(reason,true);
             return;
         }
-        if(t.contains("entries")) readIndex(t);
+        if(t.hasKey("entries")) readIndex(t);
         switch(action) {
-            case "view" -> {
+            case "view": {
                 if(!Objects.equals(id,requested)) return;
                 var parts=readParts(t);
                 previewParts=parts;
-                preview=new Definition(id,"",parts.stream().flatMap(d->d.cells().stream()).toList(),materials(parts),true,false,
-                    parts.stream().flatMap(d->d.assemblies().stream()).toList());
+                preview=new Definition(id,"",parts.stream().flatMap(d->d.cells().stream()).collect(Collectors.toList()),materials(parts),true,false,
+                    parts.stream().flatMap(d->d.assemblies().stream()).collect(Collectors.toList()));
                 priceRevision=t.getLong("revision");
+                break;
             }
-            case "capture","import","external" -> {
+            case "capture": case "import": case "external": {
                 message=null;
-                var parent=screen instanceof BlueprintImportScreen dialog?dialog.parent:screen instanceof ExternalImport ext?ext.parent:screen;
-                var previewScreen=new LibraryEditScreen(parent,this,"save",null,t.getUUID("token"),t.getString("name"),readParts(t));
+                var parent=screen instanceof BlueprintImportScreen?((BlueprintImportScreen)screen).parent:screen instanceof ExternalImport?((ExternalImport)screen).parent:screen;
+                var previewScreen=new LibraryEditScreen(parent,this,"save",null,t.getUniqueId("token"),t.getString("name"),readParts(t));
                 previewScreen.projectionOnly=t.getBoolean("projectionOnly");
-                mc.setScreen(previewScreen);
+                mc.displayGuiScreen(previewScreen);
+                break;
             }
-            case "export" -> {
+            case "export": {
                 // Only a response to this screen's explicit export click may write the clipboard.
-                mc.keyboardHandler.setClipboard(BlueprintShare.text(t.getByteArray("code")));
+                GuiScreen.setClipboardString(BlueprintShare.text(t.getByteArray("code")));
                 notice(tr("copied"),false);
+                break;
             }
-            case "save","rename","remove" -> {
-                if(!(screen instanceof LibraryEditScreen editor)) return;
-                var menu=editor.parent instanceof BuildScreen old?old:new BuildScreen(this);
+            case "save": case "rename": case "remove": {
+                if(!(screen instanceof LibraryEditScreen)) return;
+                var editor=(LibraryEditScreen)screen;
+                var menu=editor.parent instanceof BuildScreen?(BuildScreen)editor.parent:new BuildScreen(this);
                 if(!action.equals("remove")) menu.reveal(id);
                 else {
                     requested=null;
-                    if(t.getUUID("id").equals(ClientState.personalProjection)) ClientState.clearProjection();
+                    if(t.getUniqueId("id").equals(ClientState.personalProjection)) ClientState.clearProjection();
                 }
-                mc.setScreen(menu);
+                mc.displayGuiScreen(menu);
                 notice(action.equals("remove")?tr("removed"):tr("saved",entries.get(id).name()),false);
             }
         }

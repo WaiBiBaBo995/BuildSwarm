@@ -1,214 +1,235 @@
 package com.pureneko.buildswarm.compat;
 
-import blusunrize.immersiveengineering.api.multiblocks.*;
-import blusunrize.immersiveengineering.api.multiblocks.blocks.logic.IMultiblockBE;
-import blusunrize.immersiveengineering.api.multiblocks.blocks.registry.MultiblockPartBlock;
-import blusunrize.immersiveengineering.api.multiblocks.blocks.util.MultiblockOrientation;
-import blusunrize.immersiveengineering.api.multiblocks.blocks.logic.IMultiblockState;
-import blusunrize.immersiveengineering.common.blocks.multiblocks.blockimpl.MultiblockBEHelperMaster;
-import blusunrize.immersiveengineering.api.IEProperties;
-import net.minecraft.nbt.*;
+import blusunrize.immersiveengineering.api.MultiblockHandler;
+import blusunrize.immersiveengineering.api.MultiblockHandler.IMultiblock;
+import blusunrize.immersiveengineering.common.IEContent;
+import blusunrize.immersiveengineering.common.blocks.TileEntityMultiblockPart;
+import blusunrize.immersiveengineering.common.blocks.stone.*;
+import blusunrize.immersiveengineering.common.blocks.metal.*;
+import net.minecraftforge.fluids.IFluidTank;
+import blusunrize.immersiveengineering.api.tool.ConveyorHandler;
+import com.pureneko.buildswarm.BuildSwarm;
 import com.pureneko.buildswarm.data.*;
-import java.io.*;
 import java.util.*;
-import java.util.zip.GZIPInputStream;
-import net.minecraft.core.*;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.level.*;
-import net.minecraft.server.packs.resources.ResourceManager;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.block.*;
-import net.minecraft.world.level.block.state.BlockState;
+import java.util.function.Consumer;
+import net.minecraft.block.state.IBlockState;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.item.ItemStack;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.*;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.WorldServer;
 
-/** Resolve the unformed bill from IE's registered templates. Never deserialize an IE master or dummy. */
+/** IE 0.12 uses manual item grids and an explicit trigger instead of structure NBT. */
 final class ImmersiveAdapter implements AssemblyAdapter {
-    private static final ResourceLocation HAMMER=new ResourceLocation("immersiveengineering:hammer");
+    enum Template {
+        COKE("CokeOven","coke_oven",BlockTypes_StoneDevices.COKE_OVEN),
+        BLAST("BlastFurnace","blast_furnace",BlockTypes_StoneDevices.BLAST_FURNACE),
+        ADVANCED("BlastFurnaceAdvanced","improved_blast_furnace",BlockTypes_StoneDevices.BLAST_FURNACE_ADVANCED),
+        ALLOY("AlloySmelter","alloy_smelter",BlockTypes_StoneDevices.ALLOY_SMELTER),
+        SILO("Silo","silo",BlockTypes_MetalMultiblock.SILO),
+        TANK("SheetmetalTank","sheetmetal_tank",BlockTypes_MetalMultiblock.TANK),
+        CRUSHER("Crusher","crusher",BlockTypes_MetalMultiblock.CRUSHER),
+        ARC("ArcFurnace","arcfurnace",BlockTypes_MetalMultiblock.ARC_FURNACE),
+        LIGHTNING("Lightningrod","lightning_rod",BlockTypes_MetalMultiblock.LIGHTNINGROD),
+        ASSEMBLER("Assembler","assembler",BlockTypes_MetalMultiblock.ASSEMBLER),
+        SQUEEZER("Squeezer","squeezer",BlockTypes_MetalMultiblock.SQUEEZER),
+        FERMENTER("Fermenter","fermenter",BlockTypes_MetalMultiblock.FERMENTER),
+        REFINERY("Refinery","refinery",BlockTypes_MetalMultiblock.REFINERY),
+        DIESEL("DieselGenerator","diesel_generator",BlockTypes_MetalMultiblock.DIESEL_GENERATOR),
+        MIXER("Mixer","mixer",BlockTypes_MetalMultiblock.MIXER),
+        WORKBENCH("AutoWorkbench","auto_workbench",BlockTypes_MetalMultiblock.AUTO_WORKBENCH),
+        BOTTLING("BottlingMachine","bottling_machine",BlockTypes_MetalMultiblock.BOTTLING_MACHINE),
+        PRESS("MetalPress","metal_press",BlockTypes_MetalMultiblock.METAL_PRESS),
+        EXCAVATOR("Excavator","excavator",BlockTypes_MetalMultiblock.EXCAVATOR),
+        WHEEL("BucketWheel","bucket_wheel",BlockTypes_MetalMultiblock.BUCKET_WHEEL);
 
-    static ResourceLocation typeOf(BlockState state) {
-        if(!(state.getBlock() instanceof MultiblockPartBlock<?>)) return null;
-        for(var mb:MultiblockHandler.getMultiblocks())
-            if(mb instanceof TemplateMultiblock&&mb.getBlock()==state.getBlock()) return mb.getUniqueName();
-        return null;
-    }
-
-    /** During initial reload there is no ServerLevel yet. Read the same data-pack resource as IE,
-     * discard block-entity payloads and let the native adapter verify the full layout at build time. */
-    static void catalog(ResourceManager resources,HolderLookup.Provider lookup,List<Definition> output) {
-        var adapter=new ImmersiveAdapter();
-        var all=new HashMap<String,Definition>();
-        for(var mb:MultiblockHandler.getMultiblocks()) {
-            if(!(mb instanceof TemplateMultiblock template)||!adapter.accepts(mb.getUniqueName())) continue;
-            var type=mb.getUniqueName();
-            var path=template.getTemplateLocation().withPrefix("structures/").withSuffix(".nbt");
-            try(var stream=resources.open(path); var in=new DataInputStream(new BufferedInputStream(new GZIPInputStream(stream)))) {
-                var cells=Voxels.read(NbtIo.read(in,new NbtAccounter(64L*1024*1024)),lookup)
-                    .stream().map(c->new Cell(c.pos(),c.state(),null)).toList();
-                var name=type.getPath().substring(type.getPath().lastIndexOf('/')+1);
-                var ref=new Assembly(type,BlockPos.ZERO,Direction.NORTH,false,Optional.empty());
-                var def=entry(name,cells,List.of(ref));
-                all.put(name,def);
-                output.add(def);
-            } catch(Exception e) { com.pureneko.buildswarm.BuildSwarm.LOG.warn("Cannot read IE machine {}",type,e); }
+        final String key;
+        final ResourceLocation type;
+        final int metadata;
+        final boolean metal;
+        Template(String key,String name,BlockTypes_MetalMultiblock block) {
+            this.key="IE:"+key;
+            this.type=new ResourceLocation("immersiveengineering",name);
+            metadata=block.getMeta();
+            metal=true;
         }
-        var excavator=all.get("excavator");
-        var wheel=all.get("bucket_wheel");
-        if(wheel!=null&&excavator!=null) {
-            var type=wheel.assemblies().get(0).type();
-            var offset=new BlockPos(1,1,1).subtract(MultiblockHandler.getByUniqueName(type).getTriggerOffset().rotate(Rotation.COUNTERCLOCKWISE_90));
-            var cells=new ArrayList<>(excavator.cells());
-            for(var c:wheel.cells()) cells.add(new Cell(c.pos().rotate(Rotation.COUNTERCLOCKWISE_90).offset(offset),
-                c.state().rotate(Rotation.COUNTERCLOCKWISE_90),null));
-            output.add(entry("excavator_full",List.copyOf(cells),List.of(
-                new Assembly(type,offset,Direction.WEST,false,Optional.empty()),excavator.assemblies().get(0))));
+        boolean storage() { return this==TANK || this==SILO; }
+        BlockPos anchor() {
+            switch(this) {
+                case ALLOY: return BlockPos.ORIGIN;
+                case EXCAVATOR: return new BlockPos(1,1,0);
+                case WHEEL: return new BlockPos(0,3,3);
+                case PRESS: return new BlockPos(0,1,1);
+                case SILO: case TANK: return new BlockPos(1,0,1);
+                case CRUSHER: return new BlockPos(2,1,1);
+                case ARC: return new BlockPos(2,1,2);
+                case REFINERY: return new BlockPos(2,1,0);
+                case DIESEL: return new BlockPos(1,1,2);
+                default: return new BlockPos(1,1,1);
+            }
         }
-    }
-
-    private static Definition entry(String name,List<Cell> cells,List<Assembly> refs) {
-        return new Definition(com.pureneko.buildswarm.BuildSwarm.id("immersiveengineering/"+name),
-            "immersiveengineering",cells,StructureMaterials.fromTemplate(cells),true,false,refs);
-    }
-
-    @Override public boolean accepts(ResourceLocation type) {
-        return type.getNamespace().equals("immersiveengineering") &&
-            MultiblockHandler.getByUniqueName(type) instanceof TemplateMultiblock template &&
-            template.getBlock() instanceof MultiblockPartBlock<?>;
-    }
-
-    @Override public boolean owns(BlockState state) {
-        return state.getBlock() instanceof MultiblockPartBlock<?>;
-    }
-
-    @Override public Assembly locate(ServerLevel level,BlockPos pos,BlockState state) {
-        if(!(level.getBlockEntity(pos) instanceof IMultiblockBE<?> entity)) return null;
-        var helper=entity.getHelper();
-        var orientation=new MultiblockOrientation(state,helper.getMultiblock().mirrorable());
-        var local=helper.getPositionInMB();
-        if(local==null) return null;
-        for(var mb:MultiblockHandler.getMultiblocks()) {
-            if(mb instanceof TemplateMultiblock && mb.getBlock()==state.getBlock() && accepts(mb.getUniqueName()))
-                return new Assembly(mb.getUniqueName(),pos.subtract(orientation.getAbsoluteOffset(local)),
-                    orientation.front(),orientation.mirrored(),Optional.empty());
+        BlockPos trigger(Assembly a) {
+            switch(this) {
+                case EXCAVATOR: case WHEEL: case ALLOY: case PRESS: case FERMENTER: case SQUEEZER: case REFINERY: case MIXER: return a.origin();
+                case SILO: case TANK: return a.origin().up().offset(a.facing());
+                case ARC: return a.origin().down().offset(a.facing(),2);
+                case DIESEL: return a.origin().offset(a.facing(),2);
+                default: return a.origin().offset(a.facing());
+            }
         }
-        return null;
-    }
-
-    private static TemplateMultiblock template(Assembly a) {
-        if(!(MultiblockHandler.getByUniqueName(a.type()) instanceof TemplateMultiblock template)
-            || a.finish().isPresent() || !a.facing().getAxis().isHorizontal() || a.mirrored()&&(!template.canBeMirrored()||!template.getBlock().defaultBlockState().hasProperty(IEProperties.MIRRORED)))
+        Template(String key,String name,BlockTypes_StoneDevices block) {
+            metal=false;
+            this.key="IE:"+key;
+            this.type=new ResourceLocation("immersiveengineering",name);
+            metadata=block.getMeta();
+        }
+        IMultiblock template() {
+            for(IMultiblock entry:MultiblockHandler.getMultiblocks()) if(key.equals(entry.getUniqueName())) return entry;
             throw Assemblies.invalid();
-        return template;
-    }
-
-    @Override public List<Cell> layout(ServerLevel level,Assembly a) {
-        var template=template(a);
-        var orientation=new MultiblockOrientation(a.facing(),a.mirrored());
-        var mirror=a.mirrored()?Mirror.FRONT_BACK:Mirror.NONE;
-        var rotation=switch(a.facing()) {
-            case SOUTH -> Rotation.CLOCKWISE_180;
-            case EAST -> Rotation.CLOCKWISE_90;
-            case WEST -> Rotation.COUNTERCLOCKWISE_90;
-            default -> Rotation.NONE;
-        };
-        var cells=new ArrayList<Cell>();
-        for(var block:template.getStructure(level)) {
-            var pos=a.origin().offset(orientation.getAbsoluteOffset(block.pos()));
-            var state=block.state().mirror(mirror).rotate(rotation);
-            cells.add(new Cell(pos,state,null));
         }
-        if(a.mirrored()) {
-            // IE tests the unmirrored arrangement first. A symmetric template around the
-            // trigger cannot produce a mirrored machine, even if it exposes that property.
-            var other=new MultiblockOrientation(a.facing(),false);
-            var trigger=template.getTriggerOffset();
-            var base=a.origin().offset(orientation.getAbsoluteOffset(trigger)).subtract(other.getAbsoluteOffset(trigger));
-            var states=new HashMap<BlockPos,BlockState>();
-            for(var c:cells) states.put(c.pos(),c.state());
-            if(template.getStructure(level).stream().allMatch(info->
-                states.get(base.offset(other.getAbsoluteOffset(info.pos())))==info.state().rotate(rotation)))
-                throw Assemblies.invalid();
-        }
-        return List.copyOf(cells);
-    }
-
-    @Override public boolean matches(ServerLevel level,Assembly a,Cell cell) {
-        var state=level.getBlockState(cell.pos());
-        if(!state.is(template(a).getBlock()) || !(level.getBlockEntity(cell.pos()) instanceof IMultiblockBE<?> entity))
-            return false;
-        var helper=entity.getHelper();
-        var orientation=new MultiblockOrientation(state,helper.getMultiblock().mirrorable());
-        var local=helper.getPositionInMB();
-        return local!=null && orientation.front()==a.facing() && orientation.mirrored()==a.mirrored()
-            && cell.pos().equals(a.origin().offset(orientation.getAbsoluteOffset(local)));
-    }
-
-    @Override public boolean formsNeighbors(Assembly assembly) {
-        return assembly.type().getPath().equals("multiblocks/excavator");
-    }
-
-    @Override public boolean form(ServerPlayer player,Assembly a,List<Cell> cells) {
-        var level=player.serverLevel();
-        var template=template(a);
-        var trigger=a.origin().offset(new MultiblockOrientation(a.facing(),a.mirrored()).getAbsoluteOffset(template.getTriggerOffset()));
-        var side=a.facing().getOpposite();
-        // Only this template may form. HammerItem's fallback would rotate/configure unrelated blocks.
-        var hammer=new ItemStack(BuiltInRegistries.ITEM.getOptional(HAMMER).orElseThrow());
-        if(!template.isBlockTrigger(level.getBlockState(trigger),side,level) ||
-            MultiblockHandler.postMultiblockFormationEvent(player,template,trigger,hammer).isCanceled()) return false;
-        if(!PlacementEvents.template(player,cells,side,template.getBlock(),()->template.createStructure(level,trigger,side,player))) return false;
-        for(var cell:cells) if(!matches(level,a,cell)) return false;
-        blusunrize.immersiveengineering.common.util.advancements.IEAdvancements.TRIGGER_MULTIBLOCK.trigger(player,template,hammer);
-        return true;
-    }
-
-    @Override public boolean hasContents(ServerLevel level,BlockPos pos) {
-        if(!(level.getBlockEntity(pos) instanceof IMultiblockBE<?> entity)
-            || !(entity.getHelper() instanceof MultiblockBEHelperMaster<?> master)) return false;
-        // Some processing queues and sided ports are invisible to an unsided capability.
-        // Inspect the local master's save data only. It is never added to a blueprint.
-        var data=new CompoundTag();
-        master.saveAdditional(data);
-        return containsResources(data);
-    }
-
-    private static boolean containsResources(Tag data) {
-        if(data instanceof CompoundTag row) {
-            if(row.contains("id",Tag.TAG_STRING)) {
-                var id=ResourceLocation.tryParse(row.getString("id"));
-                if(id!=null && !id.getPath().equals("air") && (BuiltInRegistries.ITEM.containsKey(id)||row.getInt("amount")>0)) return true;
+        List<Cell> cells(Assembly assembly) {
+            if((assembly.mirrored() && (!metal || storage())) || assembly.finish().isPresent() || !assembly.facing().getAxis().isHorizontal()) throw Assemblies.invalid();
+            IMultiblock template=template();
+            ItemStack[][][] manual=template.getStructureManual();
+            List<Cell> result=new ArrayList<>();
+            int index=0;
+            Rotation rotation=Placement.rotation(assembly.facing().getHorizontalIndex()-EnumFacing.NORTH.getHorizontalIndex());
+            for(int y=0;y<manual.length;y++) for(int z=0;z<manual[y].length;z++) for(int x=0;x<manual[y][z].length;x++) {
+                ItemStack stack=manual[y][z][x];
+                int entry=index++;
+                if(stack==null || stack.isEmpty()) continue;
+                IBlockState state=template.getBlockstateFromStack(entry,stack);
+                if(state==null) throw Assemblies.invalid();
+                BlockPos anchor=anchor();
+                int lateral=anchor.getX()-x;
+                BlockPos p=new BlockPos(assembly.mirrored()?-lateral:lateral,y-anchor.getY(),z-anchor.getZ());
+                result.add(new Cell(p.rotate(rotation).add(assembly.origin()),state.withRotation(rotation),null));
             }
-            if(row.getInt("Amount")>0&&row.contains("FluidName")) return true;
-            for(String key:row.getAllKeys()) {
-                if(key.equalsIgnoreCase("energy")&&row.getLong(key)>0) return true;
-                if(containsResources(row.get(key))) return true;
-            }
-        } else if(data instanceof ListTag entries) {
-            for(var entry:entries) if(containsResources(entry)) return true;
+            return result;
         }
+    }
+    static ItemStack material(IBlockState state) {
+        return state.getBlock()==IEContent.blockConveyor
+            ?ConveyorHandler.getConveyorStack("immersiveengineering:conveyor"):ItemStack.EMPTY;
+    }
+    static void catalog(List<Definition> result) {
+        for(Template spec:Template.values()) {
+            BlockPos anchor=spec.anchor();
+            Assembly ref=new Assembly(spec.type,anchor,EnumFacing.NORTH,false,Optional.empty());
+            try {
+                List<Cell> cells=spec.cells(ref);
+                result.add(new Definition(BuildSwarm.id("immersiveengineering/"+spec.type.getPath()),"immersiveengineering",
+                    cells,StructureMaterials.fromTemplate(cells),true,false,Collections.singletonList(ref)));
+            } catch(RuntimeException ex) { BuildSwarm.LOG.warn("Unavailable IE template {}",spec.key,ex); }
+        }
+        // Form the wheel as a separate, protected assembly before IE checks for its materials.
+        try {
+            Assembly body=new Assembly(Template.EXCAVATOR.type,new BlockPos(1,3,0),EnumFacing.NORTH,false,Optional.empty());
+            Assembly wheel=new Assembly(Template.WHEEL.type,body.origin().south(4),body.facing(),false,Optional.empty());
+            List<Cell> cells=Template.EXCAVATOR.cells(body);
+            cells.addAll(Template.WHEEL.cells(wheel));
+            result.add(new Definition(BuildSwarm.id("immersiveengineering/excavator_full"),"immersiveengineering",
+                cells,StructureMaterials.fromTemplate(cells),true,false,Arrays.asList(wheel,body)));
+        } catch(RuntimeException ex) { BuildSwarm.LOG.warn("Unavailable IE excavator with wheel",ex); }
+    }
+    static ResourceLocation typeOf(IBlockState state) {
+        boolean metal=state.getBlock()==IEContent.blockMetalMultiblock;
+        if(!metal && state.getBlock()!=IEContent.blockStoneDevice) return null;
+        int meta=state.getBlock().getMetaFromState(state);
+        for(Template spec:Template.values()) if(spec.metal==metal && spec.metadata==meta) return spec.type;
+        return null;
+    }
+    private static Template templateFor(ResourceLocation type) {
+        for(Template spec:Template.values()) if(type.equals(spec.type)) return spec;
+        throw Assemblies.invalid();
+    }
+    @Override public boolean accepts(ResourceLocation type) {
+        for(Template spec:Template.values()) if(type.equals(spec.type)) return true;
         return false;
     }
-
-    @Override public boolean collectDrops(ServerLevel level,Assembly assembly,List<Cell> layout,java.util.function.Consumer<ItemStack> drop) {
-        for(var cell:layout) {
-            if(level.getBlockEntity(cell.pos()) instanceof IMultiblockBE<?> entity
-                && entity.getHelper() instanceof MultiblockBEHelperMaster<?> master) {
-                // Use only the inventory part of IE's loot logic. The ledger refunds the building materials.
-                dropInventory(master,drop);
-                break;
-            }
+    @Override public boolean owns(IBlockState state) {
+        // A formed metal multiblock cannot be charged as a loose decorative block.
+        return typeOf(state)!=null || state.getBlock()==IEContent.blockMetalMultiblock;
+    }
+    @Override public Assembly locate(WorldServer world,BlockPos pos,IBlockState state) {
+        ResourceLocation type=typeOf(state);
+        TileEntity tile=world.getTileEntity(pos);
+        if(type==null || !(tile instanceof TileEntityMultiblockPart)) return null;
+        TileEntityMultiblockPart<?> part=(TileEntityMultiblockPart<?>)tile;
+        if(!part.formed || part.offset.length!=3) return null;
+        BlockPos origin=pos.add(-part.offset[0],-part.offset[1],-part.offset[2]);
+        Template spec=templateFor(type);
+        EnumFacing face=part.getFacing();
+        if(spec==Template.WHEEL) face=face.rotateY();
+        if(spec.metal&&!spec.storage()) face=face.getOpposite();
+        return new Assembly(type,origin,face,part.mirrored,Optional.empty());
+    }
+    @Override public List<Cell> layout(WorldServer level,Assembly a) { return templateFor(a.type()).cells(a); }
+    @Override public boolean matches(WorldServer level,Assembly a,Cell cell) {
+        Assembly found=locate(level,cell.pos(),level.getBlockState(cell.pos()));
+        return found!=null && found.origin().equals(a.origin()) && found.type().equals(a.type());
+    }
+    @Override public boolean formsNeighbors(Assembly a) {
+        return a.type().equals(Template.EXCAVATOR.type);
+    }
+    @Override public boolean form(EntityPlayerMP player,Assembly a,List<Cell> cells) {
+        Template spec=templateFor(a.type());
+        IMultiblock template=spec.template();
+        BlockPos trigger=spec.trigger(a);
+        return PlacementEvents.place(player,cells,a.facing(),()->{
+            if(MultiblockHandler.fireMultiblockFormationEventPre(player,template,trigger,ItemStack.EMPTY).isCanceled()) return false;
+            float yaw=player.rotationYaw;
+            try {
+                player.rotationYaw=a.facing().getOpposite().getHorizontalAngle();
+                // IE stores the belt variant and direction on the tile, outside its metadata.
+                EnumFacing belt=a.facing().getOpposite();
+                if(spec==Template.BOTTLING) belt=a.mirrored()?belt.rotateYCCW():belt.rotateY();
+                for(Cell cell:cells) if(cell.state().getBlock()==IEContent.blockConveyor) {
+                    TileEntity tile=player.getServerWorld().getTileEntity(cell.pos());
+                    if(!(tile instanceof TileEntityConveyorBelt)) return false;
+                    TileEntityConveyorBelt conveyor=(TileEntityConveyorBelt)tile;
+                    conveyor.setConveyorSubtype(ConveyorHandler.getConveyor(new ResourceLocation("immersiveengineering:conveyor"),tile));
+                    conveyor.setFacing(belt);
+                    conveyor.markDirty();
+                }
+                if(spec==Template.EXCAVATOR) {
+                    // IE would also form a nearby unclaimed wheel without checking its permissions.
+                    BlockPos center=a.origin().offset(a.facing().getOpposite(),4);
+                    WorldServer world=player.getServerWorld();
+                    if(!world.isBlockLoaded(center)||Template.WHEEL.template().isBlockTrigger(world.getBlockState(center))) return false;
+                }
+                EnumFacing triggerSide=spec==Template.PRESS||spec==Template.WHEEL?belt.rotateYCCW():a.facing();
+                return template.createStructure(player.getServerWorld(),trigger,triggerSide,player);
+            } finally { player.rotationYaw=yaw; }
+        });
+    }
+    @Override public void prepareRemoval(WorldServer level,Assembly a,List<Cell> layout) {
+        for(Cell cell:layout) {
+            TileEntity tile=level.getTileEntity(cell.pos());
+            if(tile instanceof TileEntityMultiblockPart) ((TileEntityMultiblockPart<?>)tile).formed=false;
         }
-        return true;
     }
-
-    private static <S extends IMultiblockState> void dropInventory(MultiblockBEHelperMaster<S> master,
-                                                                   java.util.function.Consumer<ItemStack> drop) {
-        for(var component:master.getComponentInstances()) component.dropExtraItems(drop);
-        master.getMultiblock().logic().dropExtraItems(master.getState(),drop);
+    @Override public boolean hasContents(WorldServer level,BlockPos pos) {
+        TileEntity tile=level.getTileEntity(pos);
+        if(tile instanceof TileEntityCokeOven && ((TileEntityCokeOven)tile).tank.getFluidAmount()>0) return true;
+        if(tile instanceof TileEntityBucketWheel && ((TileEntityBucketWheel)tile).digStacks.stream().anyMatch(s->!s.isEmpty())) return true;
+        if(tile instanceof TileEntityMetalPress && !((TileEntityMetalPress)tile).mold.isEmpty()) return true;
+        if(tile instanceof TileEntitySilo && ((TileEntitySilo)tile).storageAmount>0) return true;
+        if(tile instanceof TileEntitySheetmetalTank && ((TileEntitySheetmetalTank)tile).tank.getFluidAmount()>0) return true;
+        if(tile instanceof TileEntityLightningrod && ((TileEntityLightningrod)tile).getFluxStorage().getEnergyStored()>0) return true;
+        if(tile instanceof TileEntityMultiblockMetal) {
+            TileEntityMultiblockMetal<?,?> master=(TileEntityMultiblockMetal<?,?>)tile;
+            if(!master.processQueue.isEmpty() || master.energyStorage.getEnergyStored()>0) return true;
+            IFluidTank[] tanks=master.getInternalTanks();
+            if(tanks!=null) for(IFluidTank tank:tanks) if(tank!=null && tank.getFluidAmount()>0) return true;
+        }
+        return DeviceAccess.hasInventory(tile);
     }
-
-    @Override public void prepareRemoval(ServerLevel level,Assembly a,List<Cell> layout) {
-        // Suppress IE's own multiblock teardown while the ledger removes every cell and refunds once.
-        for(var cell:layout) if(level.getBlockEntity(cell.pos()) instanceof IMultiblockBE<?> entity)
-            entity.getHelper().markDisassembling();
+    @Override public boolean canDismantle(WorldServer level,Assembly a) {
+        return !templateFor(a.type()).metal || !hasContents(level,a.origin());
+    }
+    @Override public boolean collectDrops(WorldServer level,Assembly a,List<Cell> cells,Consumer<ItemStack> drop) {
+        return DeviceAccess.empty(level.getTileEntity(a.origin()),drop);
     }
 }

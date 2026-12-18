@@ -5,25 +5,23 @@ import com.pureneko.buildswarm.data.Definition;
 import com.pureneko.buildswarm.data.Material;
 import com.pureneko.buildswarm.data.StructureMaterials;
 import com.pureneko.buildswarm.network.Network;
+import java.awt.Rectangle;
 import java.io.DataOutputStream;
 import java.io.IOException;
-import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.components.Tooltip;
-import net.minecraft.client.gui.screens.ConfirmScreen;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.renderer.Rect2i;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.NbtIo;
-import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.item.ItemStack;
-import org.lwjgl.glfw.GLFW;
+import java.util.stream.Collectors;
+import lombok.var;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.CompressedStreamTools;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.text.ITextComponent;
+import net.minecraft.util.text.TextComponentString;
+import net.minecraft.util.text.TextComponentTranslation;
+import org.lwjgl.input.Keyboard;
 
 import static com.pureneko.buildswarm.client.SwarmUi.*;
 
@@ -50,21 +48,21 @@ public final class StructureEditor extends SwarmScreen {
     private final Screen parent;
     private final boolean create;
     private final List<Row> manual=new ArrayList<>();
-    private List<Row> automatic=List.of();
+    private List<Row> automatic=Arrays.asList();
     private boolean autoValid,auto,hidden,saving;
     private long revision=ClientState.serverRevision;
     private String id,category="";
     private int left,panelWidth,margin,top,rows,offset;
     private EditBox categoryInput;
     private CategorySuggestions suggestions;
-    private List<ResourceLocation> matches=List.of();
+    private List<ResourceLocation> matches=Arrays.asList();
     private boolean categoriesOpen;
     private int categoryRevision,categoryIndex,categoryOffset;
     private ItemStack drag=ItemStack.EMPTY;
-    private Component error;
+    private ITextComponent error;
 
     StructureEditor(Screen parent,Definition entry) {
-        this(parent,entry,List.of());
+        this(parent,entry,Arrays.asList());
     }
 
     StructureEditor(Screen parent,Definition entry,List<Definition> preview) {
@@ -79,37 +77,37 @@ public final class StructureEditor extends SwarmScreen {
             if(settings!=null) {
                 auto=settings.getBoolean("auto");
                 hidden=settings.getBoolean("hidden");
-                if(settings.contains("manual")) {
-                    var lookup=Minecraft.getInstance().level.registryAccess();
-                    for(var material:Material.readList(settings,"manual",lookup)) manual.add(new Row(material));
+                if(settings.hasKey("manual")) {
+
+                    for(var material:Material.readList(settings,"manual")) manual.add(new Row(material));
                 }
             }
         }
-        var cells=create?preview.stream().flatMap(part->part.cells().stream()).toList():entry.cells();
+        var cells=create?preview.stream().flatMap(part->part.cells().stream()).collect(Collectors.toList()):entry.cells();
         try {
-            automatic=StructureMaterials.fromTemplate(cells).stream().map(Row::new).toList();
+            automatic=StructureMaterials.fromTemplate(cells).stream().map(Row::new).collect(Collectors.toList());
             autoValid=true;
         } catch(IllegalArgumentException unsupported) {
             autoValid=false;
         }
     }
 
-    static Component tr(String key,Object... args) { return Component.translatable("buildswarm.editor."+key,args); }
-    private static Component toggle(boolean enabled) { return Component.translatable(enabled?"options.on":"options.off"); }
+    static ITextComponent tr(String key,Object... args) { return new TextComponentTranslation("buildswarm.editor."+key,args); }
+    private static ITextComponent toggle(boolean enabled) { return new TextComponentTranslation(enabled?"options.on":"options.off"); }
     private List<Row> shown() { return auto?automatic:manual; }
     private int inventoryY() { return height-margin-104; }
     public int panelLeft() { return left; }
     public int panelWidth() { return panelWidth; }
-    public Rect2i dropArea() { return new Rect2i(left+6,top,panelWidth-12,rows*ROW_HEIGHT); }
+    public Rectangle dropArea() { return new Rectangle(left+6,top,panelWidth-12,rows*ROW_HEIGHT); }
     public boolean acceptsItems() { return !auto&&!saving&&ClientState.developer; }
 
     @Override protected void init() {
-        panelWidth=net.minecraft.util.Mth.clamp(width-182,214,292);
+        panelWidth=MathHelper.clamp(width-182,214,292);
         left=(width-panelWidth)/2;
         margin=Math.max(3,(height-396)/2);
         top=margin+(create?75:53);
         rows=Math.max(1,(inventoryY()-top-16)/ROW_HEIGHT);
-        offset=net.minecraft.util.Mth.clamp(offset,0,Math.max(0,shown().size()-rows));
+        offset=MathHelper.clamp(offset,0,Math.max(0,shown().size()-rows));
         int half=(panelWidth-16)/2;
         int right=left+panelWidth/2+2;
         if(create) {
@@ -152,19 +150,19 @@ public final class StructureEditor extends SwarmScreen {
                     row.quantity=text;
                     quantity.setTextColor(row.valid()?TEXT:RED);
                 });
-                button(left+panelWidth-33,y,23,Component.literal("×"),b->{
+                button(left+panelWidth-33,y,23,new TextComponentString("×"),b->{
                     manual.remove(index);
                     error=null;
                     rebuildWidgets();
                 });
             }
         }
-        button(left+6,height-margin-24,half,Component.translatable("gui.cancel"),b->onClose());
+        button(left+6,height-margin-24,half,new TextComponentTranslation("gui.cancel"),b->onClose());
         var save=addRenderableWidget(SwarmUi.button(right,height-margin-24,half,18,tr(saving?"saving":"save"),true,b->save(false)));
         save.active=!saving;
     }
 
-    private void button(int x,int y,int width,Component label,Button.OnPress action) {
+    private void button(int x,int y,int width,ITextComponent label,Button.OnPress action) {
         var button=addRenderableWidget(SwarmUi.button(x,y,width,18,label,false,action));
         button.active=!saving;
     }
@@ -208,12 +206,12 @@ public final class StructureEditor extends SwarmScreen {
 
     private void closeCategories() {
         categoriesOpen=false;
-        categoryInput.setTooltip(Tooltip.create(tr("category_hint")));
+        categoryInput.setTooltip((tr("category_hint")));
     }
 
     private int categoryTop() { return categoryInput.getY()+categoryInput.getHeight()+2; }
     private int categoryRows() {
-        return Math.min(matches.size(),net.minecraft.util.Mth.clamp((inventoryY()-14-categoryTop())/CATEGORY_ROW,1,6));
+        return Math.min(matches.size(),MathHelper.clamp((inventoryY()-14-categoryTop())/CATEGORY_ROW,1,6));
     }
     private int categoryAt(double x,double y) {
         if(!categoriesOpen||x<left+6||x>=left+panelWidth-6||y<categoryTop()) return -1;
@@ -229,23 +227,23 @@ public final class StructureEditor extends SwarmScreen {
 
     @Override public boolean keyPressed(int key,int scan,int modifiers) {
         if(create&&!saving&&categoryInput.isFocused()) {
-            if(key==GLFW.GLFW_KEY_ESCAPE&&categoriesOpen) {
+            if(key==Keyboard.KEY_ESCAPE&&categoriesOpen) {
                 closeCategories();
                 return true;
             }
-            if(key==GLFW.GLFW_KEY_DOWN||key==GLFW.GLFW_KEY_UP) {
+            if(key==Keyboard.KEY_DOWN||key==Keyboard.KEY_UP) {
                 if(!categoriesOpen) showCategories();
                 else {
-                    categoryIndex=net.minecraft.util.Mth.clamp(categoryIndex+(key==GLFW.GLFW_KEY_DOWN?1:-1),0,matches.size()-1);
-                    categoryOffset=net.minecraft.util.Mth.clamp(categoryOffset,categoryIndex-categoryRows()+1,categoryIndex);
+                    categoryIndex=MathHelper.clamp(categoryIndex+(key==Keyboard.KEY_DOWN?1:-1),0,matches.size()-1);
+                    categoryOffset=MathHelper.clamp(categoryOffset,categoryIndex-categoryRows()+1,categoryIndex);
                 }
                 return true;
             }
-            if(categoriesOpen&&(key==GLFW.GLFW_KEY_ENTER||key==GLFW.GLFW_KEY_KP_ENTER)) {
+            if(categoriesOpen&&(key==Keyboard.KEY_RETURN||key==Keyboard.KEY_NUMPADENTER)) {
                 chooseCategory(categoryIndex);
                 return true;
             }
-            if(key==GLFW.GLFW_KEY_TAB) {
+            if(key==Keyboard.KEY_TAB) {
                 String suffix=suggestions.suffix(id,category);
                 if(suffix!=null) categoryInput.setValue(category+suffix);
                 closeCategories();
@@ -274,7 +272,9 @@ public final class StructureEditor extends SwarmScreen {
     // Inventory slots and JEI are both sources for ghost ingredients. Never move a real stack.
     public void addItem(ItemStack stack) {
         if(stack.isEmpty()||!acceptsItems()) return;
-        int added=merge(Material.exact(stack.copyWithCount(1)));
+        ItemStack single=stack.copy();
+        single.setCount(1);
+        int added=merge(Material.exact(single));
         if(added<offset||added>=offset+rows) offset=added;
         error=null;
         rebuildWidgets();
@@ -282,7 +282,7 @@ public final class StructureEditor extends SwarmScreen {
 
     private void save(boolean confirmFree) {
         if(saving||!ClientState.developer) return;
-        if(create&&(id.isBlank()||ResourceLocation.tryParse(id.strip())==null)) {
+        if(create&&(id.trim().isEmpty()||Legacy.id(id.trim())==null)) {
             error=tr("invalid_id");
             return;
         }
@@ -300,22 +300,22 @@ public final class StructureEditor extends SwarmScreen {
             }
         }
         if(!auto&&manual.isEmpty()&&!confirmFree) {
-            minecraft.setScreen(new ConfirmScreen(yes->{
-                minecraft.setScreen(ClientState.developer?this:null);
+            minecraft.displayGuiScreen(new ConfirmScreen(yes->{
+                minecraft.displayGuiScreen(ClientState.developer?this:null);
                 if(yes) save(true);
             },tr("confirm_free"),tr("confirm_free_detail")));
             return;
         }
         var request=Network.message("editor_save");
-        request.putBoolean("create",create);
-        request.putLong("revision",revision);
-        request.putString("id",id.strip());
-        request.putString("category",category.strip());
-        request.putBoolean("auto",auto);
-        request.putBoolean("hidden",hidden);
-        if(confirmFree) request.putBoolean("confirmFree",true);
+        request.setBoolean("create",create);
+        request.setLong("revision",revision);
+        request.setString("id",id.trim());
+        request.setString("category",category.trim());
+        request.setBoolean("auto",auto);
+        request.setBoolean("hidden",hidden);
+        if(confirmFree) request.setBoolean("confirmFree",true);
         try {
-            Material.writeList(request,"manual",manual.stream().map(Row::material).toList(),minecraft.level.registryAccess());
+            Material.writeList(request,"manual",manual.stream().map(Row::material).collect(Collectors.toList()));
             if(!fitsPacket(request)) {
                 error=tr("too_large");
                 return;
@@ -333,23 +333,23 @@ public final class StructureEditor extends SwarmScreen {
         Network.request(request);
     }
 
-    private static boolean fitsPacket(CompoundTag request) throws IOException {
+    private static boolean fitsPacket(NBTTagCompound request) throws IOException {
         // ServerboundCustomPayloadPacket limits payloads to 32767 bytes. Count the encoded NBT,
         // not the number of items, since a single stack may itself contain an entire blueprint.
-        try(var output=new DataOutputStream(OutputStream.nullOutputStream())) {
-            NbtIo.write(request,output);
+        try(DataOutputStream output=new DataOutputStream(com.google.common.io.ByteStreams.nullOutputStream())) {
+            CompressedStreamTools.write(request,output);
             return output.size()+1<=Short.MAX_VALUE; // SimpleChannel packet discriminator
         }
     }
 
-    void result(CompoundTag response) {
+    void result(NBTTagCompound response) {
         saving=false;
         if(response.getBoolean("ok")) {
-            minecraft.setScreen(parent);
+            minecraft.displayGuiScreen(parent);
             return;
         }
-        if(response.contains("revision")) revision=response.getLong("revision");
-        error=Component.Serializer.fromJson(response.getString("error"));
+        if(response.hasKey("revision")) revision=response.getLong("revision");
+        error=ITextComponent.Serializer.jsonToComponent(response.getString("error"));
         rebuildWidgets();
     }
 
@@ -364,7 +364,7 @@ public final class StructureEditor extends SwarmScreen {
         var area=dropArea();
         var list=shown();
         boolean dropping=!drag.isEmpty()&&area.contains(mx,my);
-        box(g,area.getX()-1,top-1,area.getWidth()+2,area.getHeight()+2,DEEP,dropping?CYAN:LINE);
+        box(g,area.x-1,top-1,area.width+2,area.height+2,DEEP,dropping?CYAN:LINE);
         ItemStack tooltip=ItemStack.EMPTY;
         for(int i=0;i<rows&&offset+i<list.size();i++) {
             var material=list.get(offset+i).ingredient;
@@ -372,20 +372,20 @@ public final class StructureEditor extends SwarmScreen {
             var icon=material.icon();
             g.fill(left+6,y,left+panelWidth-6,y+18,ROW);
             g.renderItem(icon,left+8,y+1);
-            g.drawString(font,font.plainSubstrByWidth(material.displayName().getString(),panelWidth-125),left+28,y+5,TEXT,false);
+            g.drawString(font,font.plainSubstrByWidth(material.displayName().getUnformattedText(),panelWidth-125),left+28,y+5,TEXT,false);
             if(mx>=left+6&&mx<left+panelWidth-95&&my>=y&&my<y+18) tooltip=icon;
         }
         if(list.size()>rows) {
             int x=left+panelWidth-9;
-            int h=Math.max(6,area.getHeight()*rows/list.size());
-            int y=top+offset*(area.getHeight()-h)/(list.size()-rows);
+            int h=Math.max(6,area.height*rows/list.size());
+            int y=top+offset*(area.height-h)/(list.size()-rows);
             g.fill(x,y,x+3,y+h,AMBER);
         }
         if(list.isEmpty()||(acceptsItems()&&list.size()<rows)) {
             var caption=tr(auto?"unsupported":"drop");
             int start=top+list.size()*ROW_HEIGHT;
-            int available=area.getHeight()-list.size()*ROW_HEIGHT;
-            String hint=font.plainSubstrByWidth(caption.getString(),area.getWidth()-8);
+            int available=area.height-list.size()*ROW_HEIGHT;
+            String hint=font.plainSubstrByWidth(caption.getUnformattedText(),area.width-8);
             int center=start+available/2;
             if(!auto&&available>=45) {
                 int c=width/2;
@@ -401,17 +401,17 @@ public final class StructureEditor extends SwarmScreen {
             boolean hovered=mx>=x&&mx<x+17&&my>=y&&my<y+17;
             boolean hot=hovered&&acceptsItems();
             box(g,x,y,17,17,hot?HOVER:slot>=27?ROW:DEEP,hot?CYAN:LINE);
-            var stack=minecraft.player.getInventory().getItem((slot+9)%36);
+            var stack=minecraft.player.inventory.getStackInSlot((slot+9)%36);
             g.renderItem(stack,x+1,y+1);
             g.renderItemDecorations(font,stack,x+1,y+1);
             if(hovered) tooltip=stack;
         }
         if(error!=null) {
-            g.drawString(font,font.plainSubstrByWidth(error.getString(),panelWidth-12),left+6,inventoryY()-12,RED,false);
+            g.drawString(font,font.plainSubstrByWidth(error.getUnformattedText(),panelWidth-12),left+6,inventoryY()-12,RED,false);
             if(mx>=left&&mx<left+panelWidth&&my>=inventoryY()-13&&my<inventoryY()) g.renderTooltip(font,error,mx,my);
         } else {
-            var note=acceptsItems()&&list.size()>=rows?tr("drop"):Component.translatable("container.inventory");
-            String text=font.plainSubstrByWidth(note.getString(),panelWidth-12);
+            var note=acceptsItems()&&list.size()>=rows?tr("drop"):new TextComponentTranslation("container.inventory");
+            String text=font.plainSubstrByWidth(note.getUnformattedText(),panelWidth-12);
             int center=width/2,cut=font.width(text)/2+6,lineY=inventoryY()-8;
             if(center-cut>left+6) {
                 g.fill(left+6,lineY,center-cut,lineY+1,LINE);
@@ -450,7 +450,7 @@ public final class StructureEditor extends SwarmScreen {
         g.pose().popPose();
         if(hovered>=0) {
             String id=matches.get(hovered).toString();
-            if(font.width(id)>w-12) g.renderTooltip(font,Component.literal(id),mx,my);
+            if(font.width(id)>w-12) g.renderTooltip(font,new TextComponentString(id),mx,my);
         }
     }
 
@@ -476,7 +476,7 @@ public final class StructureEditor extends SwarmScreen {
         if(sy>=57) sy-=3;
         if(button==0&&acceptsItems()&&sx>=0&&sx<162&&sy>=0&&sy<72) {
             int slot=(sy/18*9+sx/18+9)%36;
-            drag=minecraft.player.getInventory().getItem(slot).copy();
+            drag=minecraft.player.inventory.getStackInSlot(slot).copy();
             return !drag.isEmpty();
         }
         return super.mouseClicked(x,y,button);
@@ -494,12 +494,12 @@ public final class StructureEditor extends SwarmScreen {
     @Override public boolean mouseScrolled(double x,double y,double dy) {
         if(categoriesOpen&&(categoryAt(x,y)>=0||categoryInput.isMouseOver(x,y))) {
             int count=categoryRows();
-            categoryOffset=net.minecraft.util.Mth.clamp(categoryOffset-(int)Math.signum(dy),0,matches.size()-count);
-            categoryIndex=net.minecraft.util.Mth.clamp(categoryIndex,categoryOffset,categoryOffset+count-1);
+            categoryOffset=MathHelper.clamp(categoryOffset-(int)Math.signum(dy),0,matches.size()-count);
+            categoryIndex=MathHelper.clamp(categoryIndex,categoryOffset,categoryOffset+count-1);
             return true;
         }
         if(!saving&&dropArea().contains((int)x,(int)y)) {
-            int next=net.minecraft.util.Mth.clamp(offset-(int)Math.signum(dy),0,Math.max(0,shown().size()-rows));
+            int next=MathHelper.clamp(offset-(int)Math.signum(dy),0,Math.max(0,shown().size()-rows));
             if(offset!=next) {
                 offset=next;
                 rebuildWidgets();
@@ -509,6 +509,6 @@ public final class StructureEditor extends SwarmScreen {
         return super.mouseScrolled(x,y,dy);
     }
 
-    @Override public void onClose() { if(!saving) minecraft.setScreen(parent); }
+    @Override public void onClose() { if(!saving) minecraft.displayGuiScreen(parent); }
     @Override public boolean isPauseScreen() { return false; }
 }

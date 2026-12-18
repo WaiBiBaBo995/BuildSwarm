@@ -2,9 +2,9 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-![Minecraft Java Edition 1.20.1](https://img.shields.io/badge/Minecraft-1.20.1-56852B)
-![Forge 47.1.3+](https://img.shields.io/badge/Forge-47.1.3%2B-D86729)
-![Java 17](https://img.shields.io/badge/Java-17-376F9B)
+![Minecraft Java Edition 1.12.2](https://img.shields.io/badge/Minecraft-1.12.2-56852B)
+![Forge 14.23.5.2847+](https://img.shields.io/badge/Forge-14.23.5.2847%2B-D86729)
+![Java 8](https://img.shields.io/badge/Java-8-376F9B)
 
 Build one span of a bridge by hand. Save it as a blueprint, snap the next span to its edge,
 and preview a whole row across the river. The **Constructor Ray** places the blocks layer by
@@ -19,12 +19,12 @@ layer. **Swarm Drones** fly out to help on larger jobs and return when the work 
 
 ## Installation
 
-Use **Minecraft Java Edition 1.20.1**, **Java 17**, and **Forge 47.1.3+** for that game version.
+Use **Minecraft Java Edition 1.12.2**, **Java 8**, and **Forge 14.23.5.2847+** for that game version.
 Put the BuildSwarm JAR in your instance’s `mods/` folder. For multiplayer, install the **same JAR**
 on the server and every client. Update both sides to [1.1.0](CHANGELOG.md) together.
 Compare the SHA-256 checksums to verify that the files match.
 
-No other mods are required. [JEI, Applied Energistics 2 and Curios](#integrations) are optional.
+No other mods are required. [JEI, Applied Energistics 2, Immersive Engineering, Mekanism and Mekanism Generators](#integrations) are optional.
 
 ## First build
 
@@ -35,9 +35,9 @@ In Creative, take it from the **BuildSwarm** tab and skip the material requireme
 
 | Row | Left | Center | Right |
 | --- | --- | --- | --- |
-| Top | Iron ingot | Copper ingot | Iron ingot |
+| Top | Iron ingot | Gold or copper ingot | Iron ingot |
 | Middle | Redstone dust | Glass | Redstone dust |
-| Bottom | Iron ingot | Copper ingot | Iron ingot |
+| Bottom | Iron ingot | Gold or copper ingot | Iron ingot |
 
 1. Carry **25 cobblestone** and hold the Ray in your main hand.
 2. **Shift + right-click** to open the construction menu. Pick **Basic structures → Platform**,
@@ -55,8 +55,8 @@ built-in designs in **Special examples**.
 
 ### Send out your first drone
 
-1. Craft **4 Swarm Drones** from 2 iron ingots, 1 copper ingot, and 1 redstone dust in any order.
-   Drag the drones onto the Ray in your inventory. Hover over the Ray to manage its slots.
+1. Craft **4 Swarm Drones** from 2 iron ingots, 1 gold or copper ingot, and 1 redstone dust in any order.
+   Drag the drones onto the Ray in your inventory. Hover over the Ray to manage its slots. You can also hold drones in your offhand and right-click with the Ray. Copper uses the `ingotCopper` ore dictionary entry.
 2. Bring **75 more cobblestone**. Middle-click the finished platform to pick its design.
    Hold **R**, point down at **Batch**, and release.
 3. Left-click to set the first new platform. Aim along a clear stretch until the preview shows
@@ -74,7 +74,7 @@ of three sends one out. In Creative, the drones still fly even with empty slots.
 
 Hold the Ray in your main hand. The on-screen hints change with the current action.
 To rebind H, R, movement keys, or Ctrl + letter shortcuts, open
-**Options → Controls → Key Binds → BuildSwarm**.
+**Options → Controls → BuildSwarm**.
 
 | Input | Action |
 | --- | --- |
@@ -89,7 +89,7 @@ To rebind H, R, movement keys, or Ctrl + letter shortcuts, open
 | Hold R, aim, release | Select **Single** above or **Batch** below. |
 | Ctrl + C / Ctrl + V | Select or save an area / preview the Ray’s [blueprint](#blueprints). |
 | Ctrl + Z / Ctrl + X | [Undo the last job / enter demolition mode](#undo-and-demolition). |
-| Right-click | Clear the projection, open the menu if none is active, or leave demolition mode. |
+| Right-click | Load offhand drones first in build mode. Otherwise clear the projection, open the menu if none is active, or leave demolition mode. |
 | Esc | Exit the current projection, selection, or demolition action. |
 
 **Extending a floor?** Hold Ctrl and aim just past the edge into open air. The cyan line
@@ -136,11 +136,10 @@ code. In the construction menu title bar, click **Share code** and type the code
 materials before saving. Press **Esc** to cancel. An invalid code stays in the field for editing.
 Importing leaves the blueprint on the Ray untouched.
 
-**Sharing across game versions.** Forge 1.20.1, NeoForge 1.21.1 and NeoForge 26.1.2 use the same `BuildSwarm:1:` format.
 
-The destination needs the same blocks and block states. Catalog entries must have matching IDs and geometry. Missing blocks, unavailable states, or changed, hidden or disabled templates cause the import to fail. The receiving world calculates material costs from its own recipes.
+**Sharing across game versions.** The same `BuildSwarm:1:` envelope works for designs with equivalent states. The 1.12.2 port maps common flattened blocks such as wool, planks, stone bricks and logs to their legacy metadata. Catalog IDs and geometry must match. Missing blocks or unsupported states can prevent import. The receiving world calculates its own bill.
 
-Use a new world for each port and follow its data pack format below. The code transfers a design. Player inventories, jobs and full blueprint libraries stay in their original world.
+Start a fresh world for each game version. The share code transfers a design. Items, jobs and player libraries stay in the original world.
 
 <details>
 <summary>What gets copied, what can fail, and library limits</summary>
@@ -163,13 +162,13 @@ Use a new world for each port and follow its data pack format below. The code tr
 ### Importing schematics
 
 Open **Files** in the construction menu. Search the client instance’s `schematics/` folder,
-browse for a file, or drop one onto the file list.
+or browse for a file. If your launcher cannot open the native file picker, put the file in that folder and click **Refresh**.
 
 | Source | How to import |
 | --- | --- |
 | Litematica | Open a `.litematic` in format versions 4–7. You can select individual regions. |
 | Building Gadgets 2 | Open a Template Manager `.json`, or copy the template JSON and press **Ctrl + V** on the file list. |
-| Create Schematic Table | Open the `.nbt` structure file. Alternatively, hold a written schematic in your offhand and the Ray in your main hand, then choose **Read offhand** to keep rotation and mirroring. If the server file is missing, upload it again at the table or select a local file. |
+| Create Schematic Table | Open an exported local `.nbt` structure file. |
 
 Select the regions, crop the XYZ bounds if needed (zero-based, both ends included), then choose
 **Check blocks and preview**. Deselect conflicting regions if blocks overlap. Hover over a missing
@@ -181,49 +180,22 @@ choice to the remaining types. Once the server checks the materials, project dir
   can span **512 blocks per axis** and contain up to **500,000 blocks**. Saving and sharing still
   use the library limits. If a design is too large to save, project it directly or crop it further.
 - Large designs split automatically into sections sharing a single anchor and one set of drones.
-  The largest section determines the drone count. A sectioned job can include up to 512 sections
-  and 500,000 blocks across all copies. Load all worksite chunks before starting. In Survival,
-  the entire material bill is taken up front.
-- Complete machines can match supported Immersive Engineering templates, Mekanism layouts
-  and Create large water wheels. Cropping through machines or paired blocks can fail validation.
-  Imports can restore plain sign text and banner patterns. They skip loose water, lava and ordinary
-  entities, remove waterlogging and discard inventory contents, machine settings, interactive
-  commands and arbitrary block entity NBT.
-- With Create installed, each complete, validated glue area uses native **Super Glue** and costs
-  **one durability point** in Survival. Carry glue in your inventory or offhand. The import screen
-  flags unavailable or clipped areas for skipping.
-- Create Copycat Panels and Steps can retain validated materials. Each costs one additional
-  block of the applied material. If you remove or swap it, restore the original material
-  before undoing the build or dismantling the structure.
+  The largest section determines the drone count. A job allows up to 512 sections and 500,000 blocks across all copies. Load the worksite chunks before starting. The server collects the full material bill in advance.
+- Keep paired blocks and machines intact. Imports discard inventories and machine settings. Create support is limited to local files. Offhand items, glue and Copycat materials require a newer game version.
 
 ### Machine presets
 
-Install the corresponding mods on both client and server to see their categories in the construction menu.
+Install the corresponding optional mod on both sides to see its presets.
 
-- **Immersive Engineering** supplies supported local templates such as the Coke Oven, Arc Furnace
-  and Crusher. The Excavator Body, Bucket Wheel and combined machine are separate choices.
-- **Mekanism** adds the Dynamic Tank, Induction Matrix, Thermoelectric Boiler, Thermal Evaporation
-  Plant and Supercritical Phase Shifter. **Mekanism Generators** adds the Industrial Turbine,
-  Fission Reactor and Fusion Reactor.
-
-Select a Mekanism entry and click **Configure**. Start with **S**, **M**, **L** or **Max**.
-Adjust the available dimensions, component tier and port layout (A front, B sides, C rear).
-Review the model and materials, then choose **Project structure** or **Add to wheel**.
-The **Batch gap** ranges from **1 to 16 blocks**. Projecting from this screen applies it to
-Mekanism presets for the session. The wheel remembers the machine layout. The gap resets
-to **1 block** when you reconnect.
-
-### Copying multiblock machines
-
-Install the corresponding optional mods on both sides. Tested with Forge 47.4.10, Immersive Engineering 10.2.0-183 and Create 6.0.8.
-
-- **Immersive Engineering** machines use the ingredients in the local multiblock template. The swarm builds the ingredients and requests native formation. Neither game mode needs a hammer. Placement permissions and formation events still apply. Rotation preserves mirroring. The new machine starts with empty inventory, tanks, energy storage and processing state.
-- **Garden Cloches and 12 other Immersive Engineering devices** take one item each. Include the entire device in the selection, such as all three blocks of a cloche or all 21 blocks of a watermill. Complete older blueprints work too. Existing builds stay untouched. Disconnect wires before removal. A loaded cloche blocks undo. Confirm demolition with the Ray to drop the contents of all seven slots and discard water and energy.
-- A **Create** large water wheel reserves all nine cells and costs one wheel. It retains the axis and validated plank finish. The new location determines flow, rotation speed and connections.
-
-Select the whole machine. Preview details list skipped machines and counts. Other blocks are still copied. An empty selection of clipped machines leaves the previous blueprint intact. Previews show static models or the materials used for assembly. The server checks machine parameters, footprint and the local template on import.
-
-Player blueprints keep each machine independently removable. **Ctrl + Z** undoes the entire job. A catalog entry retains one recipe and one demolition record for the entire structure. A blocked assembly pauses and retries automatically. You can cancel it from the job list. Empty a machine before undoing it. Before dismantling a Mekanism multiblock, shut it down and remove items, energy, fluids and chemicals.
+- **Immersive Engineering 0.12-98** provides the following 21 presets. BuildSwarm bills their component blocks, then uses IE to form the machine. Include the entire machine when copying. The complete Excavator forms the wheel first. Building the body alone pauses if it would also assemble an unclaimed wheel.
+  - Coke Oven, Crude Blast Furnace, Improved Blast Furnace, Alloy Kiln, Arc Furnace and Crusher
+  - Item Silo, Sheetmetal Tank, Lightning Rod and Diesel Generator
+  - Industrial Squeezer, Industrial Fermenter, Refinery and Mixer
+  - Assembler, Automated Engineer’s Workbench, Bottling Machine and Metal Press
+  - Excavator Body, Bucket Wheel and Excavator with Bucket Wheel
+- **Mekanism 9.8.3.390** supplies the Dynamic Tank, Induction Matrix, Thermoelectric Boiler and Thermal Evaporation Plant. Configure the dimensions, component tiers and ports available for each machine.
+- **Mekanism Generators 9.8.3.390**, installed with Mekanism, adds the Industrial Turbine and Fusion Reactor. Each turbine rotor uses two blades. Undo returns the actual materials spent. The reactor starts empty and unpowered.
+- Include the whole footprint of a Garden Cloche, Sample Drill, Blast Furnace Preheater, Fluid Pump, Gun Turret or Chemical Thrower Turret when copying. Each costs and refunds one item. Empty and disconnect machines before dismantling.
 
 ## Undo and demolition
 
@@ -253,29 +225,18 @@ and choose **Construction tasks → Claim returned supplies**.
 
 ## Integrations
 
-These are the minimum versions BuildSwarm accepts for each optional mod.
-Check the requirements of the files you install. Newer releases may require a newer Forge,
-GuideME for AE2, or MezzConfig for JEI.
-
-- **JEI 15.20.0.100+** (client). Click an ingredient in the construction, blueprint, or
-  import preview to see its recipes. Esc takes you back to the preview.
-- **Applied Energistics 2 15.0.10+** (client and server). Enable **Use ME materials**.
-  Carry a linked, charged Wireless Terminal or Wireless Crafting Terminal within range.
-  BuildSwarm checks the offhand and inventory first. It draws from ME storage
-  first and uses your inventory for the rest. Refunds go to the player.
-- **Curios 5.2.0+** (client and server). With AE2 installed, BuildSwarm also checks accessory slots for a wireless terminal.
-- **JEI with AE2.** Transfer a structure recipe in the Pattern Encoding Terminal to set
-  the processing inputs. This replaces the input list and keeps the outputs and physical
-  pattern. For a tag, the most plentiful matching item in the network takes priority.
+- **JEI 4.16.1.1013** can open recipes from the material list and drag ingredients into the editor.
+- **Applied Energistics 2 rv6-stable-7** can supply materials through a linked, powered wireless terminal in your inventory or offhand. Network range and permissions apply. With JEI installed you can transfer bills to a pattern terminal.
+- For Immersive Engineering and Mekanism see [Machine presets](#machine-presets). This branch has no Curios accessory slot, native Create integration or the newer Fission Reactor and Supercritical Phase Shifter.
 
 ## Server settings
 
-Edit `<world>/serverconfig/buildswarm-server.toml`. To supply defaults for new worlds, copy it to `defaultconfigs/buildswarm-server.toml`.
+Edit `config/buildswarm.cfg` and restart the game or server. The server enforces material costs, permissions, range and construction speed.
 
 **On shared servers**, the default `PROTECTED` policy blocks ordinary breaking.
 Any player with permission to break the affected blocks can still use the Ray
-to dismantle a structure and receive the refund. Set `ownerOrAdminOnly = true` under
-`[demolition]` to restrict that action to the builder and administrators.
+to dismantle a structure and receive the refund. Set `B:ownerOrAdminOnly=true` under
+`demolition` to restrict that action to the builder and administrators.
 
 <details>
 <summary>Configuration defaults, protection, and backups</summary>
@@ -298,15 +259,15 @@ individual drops and ends whole-structure refunds. Test claim and machine mods w
 server’s settings before relying on them.
 
 Back up each dimension’s `data/buildswarm.dat` and the Overworld’s
-`data/buildswarm_blueprints_<UUID>.dat` and `data/buildswarm_quick_slots_<UUID>.dat` files together with chunks, player data, and data packs.
-The client file `config/buildswarm-client.toml` controls menu blur (`uiShader`), sound effects
+`data/buildswarm_blueprints_<UUID>.dat` and `data/buildswarm_quick_slots_<UUID>.dat` files together with chunks, player data, and custom structure files.
+The client file `config/buildswarm-client.cfg` controls menu blur (`uiShader`), sound effects
 (`constructionSounds`), and volume (`soundVolume`).
 
 </details>
 
 ## Custom structures
 
-With permission level 2 or higher, bind **Developer mode** in Key Binds and press the key
+With permission level 2 or higher, bind **Developer mode** in Controls and press the key
 to enable it for the current session.
 
 - **Add a design.** Open the Ray’s blueprint with **Ctrl + V** and click the gear.
@@ -315,98 +276,35 @@ to enable it for the current session.
   from your inventory or JEI to set the cost, or turn on **Auto materials**.
   Confirming an empty manual list waives the material cost. Drone requirements still apply.
 
-**Save to world** writes to `<world>/datapacks/buildswarm_editor/` and reloads server data.
+**Save to world** writes to `<world>/buildswarm/` and reloads server data.
 Editing an existing entry writes a recipe override and leaves its original template intact.
 
-<details>
-<summary>Data pack example — charge stone bricks for the Platform</summary>
 
-Create `<world>/datapacks/stone-platform/` with these two files.
-The recipe path matches the [built-in recipe](src/main/resources/data/buildswarm/recipes/platform.json)
-so the pack overrides its cost without adding another structure.
+For manual edits, put the following files under the world's `buildswarm/` directory. Reopen the world to apply changes.
 
-**`pack.mcmeta`**
+| Resource | Example |
+| --- | --- |
+| Structure NBT | `structures/example/town/workshop.nbt` |
+| Recipe | `recipes/example/town/workshop.json` |
+| Category | `categories/example/workshops.json` |
 
-```json
-{
-  "pack": {
-    "pack_format": 15,
-    "description": "BuildSwarm stone brick platform"
-  }
-}
-```
-
-**`data/buildswarm/recipes/platform.json`**
+To charge 25 stone bricks for a platform, write the following to `recipes/buildswarm/platform.json`. Use `data` for item metadata or a `tag` such as `ingotCopper` for an ore dictionary ingredient. Set `auto_materials` to generate a bill from the template.
 
 ```json
-{
-  "type": "buildswarm:structure",
-  "auto_materials": true
-}
+{"type":"buildswarm:structure","category":"buildings","materials":[{"item":"minecraft:stonebrick","data":0,"count":25}]}
 ```
-
-Enable the pack and run `/reload`. The Platform now costs **25 stone bricks**.
-Automatic costs count a complete door or bed once and a double slab twice. Use a manual
-list for blocks without an item form, such as water sources.
-
-</details>
-
-<details>
-<summary>Template paths, recipe fields, and legacy examples</summary>
-
-```text
-data/<namespace>/buildswarm/structures/<path>.nbt
-data/<namespace>/recipes/<path>.json
-data/<namespace>/buildswarm/categories/<group>.json
-```
-
-- Use gzip-compressed vanilla structure NBT with `palette`, `blocks`, and `size`.
-  Entities and air are ignored. A recipe targets its own ID unless `structure` names another.
-  Missing or conflicting recipes leave the template visible but unbuildable.
-- Set `auto_materials` to `true` to derive the cost from the template. Otherwise supply
-  `materials`. Each entry needs `count` and either `item` or `tag`. See the
-  [Calibration Station recipe](src/main/resources/data/buildswarm/recipes/calibration_station.json)
-  for a custom name stored in the `nbt` field as an SNBT string. Only the requested NBT fields are checked. Replace newer `components` requirements with equivalent 1.20.1 NBT, such as `"nbt": "{CustomModelData:1}"`. A recipe containing `components` or invalid SNBT is rejected.
-- `hidden` hides a design from regular players and JEI. Set `enabled` to `false` and reload
-  to prevent new placements. Existing jobs and refunds remain valid. Keep `allow_special_blocks`
-  off unless you intend to allow special blocks and raw block entity data.
-- [Categories](src/main/resources/data/buildswarm/buildswarm/categories/workstations.json)
-  list structure IDs in `structures` and sort by ascending `order`. Unlisted designs fall
-  back to their recipe’s `category`. For `example:town/workshop`, use the translation key
-  `example.structure.town.workshop` in `assets/example/lang/<locale>.json`.
-- For a legacy Hut or Watchtower reference, install a data pack for this game version containing the matching template and recipe, then run `/reload`.
-
-</details>
 
 ## Development
 
-[Assembly adapters and isolated benchmarks](docs/assemblies-and-benchmarks.md)
-
-Use **JDK 17** and the included Gradle wrapper. On macOS or Linux, use `./gradlew`.
+Launch Gradle with **JDK 25**. RetroFuturaGradle 2.0.3 uses MCP stable_39 and the resolver provisions a Java 8 toolchain. Players run the mod on Java 8 and Forge. The first build downloads and decompiles Minecraft.
 
 ```powershell
 .\gradlew.bat build
-.\gradlew.bat runClient
-.\gradlew.bat runGameTestServer
-.\gradlew.bat runGameTestServer -PwithoutJei
-.\gradlew.bat runGameTestServer -PwithAe2 -PwithCurios
+.\gradlew.bat runClient -Psmoke
+.\gradlew.bat runClient -Psmoke -PwithMachines -PwithJei -PwithAe2 -PwithGenerators
 ```
 
-Find the JAR in `build/libs/buildswarm-1.20.1-forge-1.1.0.jar`.
-
-Use `-PwithAe2` to load AE2. Add `-PwithCurios` to test accessory slots.
-The default versions match the minimums above. To test other builds, pass Modrinth version IDs
-with `-PjeiVersion`, `-Pae2Version`, and `-PcuriosVersion`. Add `-PwithGuideMe` or `-PwithMezzConfig`
-when the selected builds require them.
-
-To regenerate just the sample structures and recipes,
-run `node tools/generate-assets.mjs --examples-only`. A normal build does not require Node.js.
-
-When distributing a build, use `-PsourceUrl=<URL>` to link to the corresponding source
-commit from the in-game mod list. The default link points to this branch.
-
-[Build configuration](build.gradle) · [Port validation](VALIDATION.json) ·
-[Mod metadata](src/main/resources/META-INF/mods.toml)
+Install `build/libs/buildswarm-1.12.2-forge-1.1.0.jar`. The `-dev.jar` is for development. The smoke harness creates a new singleplayer world and exits automatically. Check the console for `BUILDSWARM_SMOKE_OK` and `BUILDSWARM_CLIENT_OK`. Optional flags include `-PwithJei`, `-PwithAe2`, `-PwithImmersiveEngineering`, `-PwithMekanism` and `-PwithGenerators`. The last flag includes the base Mekanism mod. Logs and screenshots are under `run-smoke/`.
 
 ## Licensing
 

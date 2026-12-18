@@ -3,7 +3,8 @@ package com.pureneko.buildswarm.server;
 import com.pureneko.buildswarm.data.BlockMask;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.util.*;
-import net.minecraft.core.BlockPos;
+import lombok.var;
+import net.minecraft.util.math.BlockPos;
 
 /** Index the immutable footprints shared by the ledger, instead of hashing each cell again. */
 final class ReservationIndex {

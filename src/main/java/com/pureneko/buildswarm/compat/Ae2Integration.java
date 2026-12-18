@@ -1,168 +1,158 @@
 package com.pureneko.buildswarm.compat;
 
+import appeng.api.AEApi;
 import appeng.api.config.Actionable;
 import appeng.api.config.PowerMultiplier;
-import appeng.api.networking.security.IActionSource;
-import appeng.api.stacks.AEItemKey;
-import appeng.api.stacks.GenericStack;
-import appeng.api.stacks.KeyCounter;
-import appeng.api.storage.MEStorage;
-import appeng.api.storage.StorageHelper;
-import appeng.core.definitions.AEItems;
-import appeng.helpers.IPatternTerminalMenuHost;
-import appeng.helpers.WirelessTerminalMenuHost;
-import appeng.items.tools.powered.WirelessTerminalItem;
-import appeng.menu.me.items.PatternEncodingTermMenu;
-import appeng.parts.encoding.EncodingMode;
-import com.pureneko.buildswarm.data.Material;
-import com.pureneko.buildswarm.data.StructureCatalog;
+import appeng.api.config.SecurityPermissions;
+import appeng.api.features.IWirelessTermHandler;
+import appeng.api.networking.IGridNode;
+import appeng.api.networking.security.ISecurityGrid;
+import appeng.api.storage.IMEMonitor;
+import appeng.api.storage.channels.IItemStorageChannel;
+import appeng.api.storage.data.IAEItemStack;
+import appeng.container.implementations.ContainerPatternTerm;
+import appeng.helpers.WirelessTerminalGuiObject;
+import appeng.me.helpers.PlayerSource;
+import appeng.parts.reporting.PartPatternTerminal;
+import com.pureneko.buildswarm.BuildSwarm;
+import com.pureneko.buildswarm.data.*;
 import com.pureneko.buildswarm.server.InventoryTransaction;
 import com.pureneko.buildswarm.server.ServerActions;
 import com.pureneko.buildswarm.util.UserMessageException;
 import java.util.*;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.fml.ModList;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.ResourceLocation;
+import net.minecraftforge.items.IItemHandler;
+import net.minecraftforge.items.IItemHandlerModifiable;
 
+/** Only loaded when Applied Energistics 2 is present. */
 public final class Ae2Integration {
     private Ae2Integration() {}
 
-    public static InventoryTransaction.ExternalMaterials materials(ServerPlayer player) {
-        var host = findTerminal(player);
-        return host == null ? null : new MeMaterials(host, player);
+    private static IItemStorageChannel items() {
+        return AEApi.instance().storage().getStorageChannel(IItemStorageChannel.class);
     }
 
-    private static WirelessTerminalMenuHost findTerminal(ServerPlayer player) {
-        var host = connected(player, player.getOffhandItem());
-        if (host != null) return host;
-        for (var stack : player.getInventory().items) {
-            host = connected(player, stack);
-            if (host != null) return host;
+    public static InventoryTransaction.ExternalMaterials materials(EntityPlayerMP player) {
+        for(int i=-1;i<36;i++) {
+            int slot=i<0?40:i;
+            ItemStack stack=player.inventory.getStackInSlot(slot);
+            if(stack.isEmpty()||!(stack.getItem() instanceof IWirelessTermHandler)) continue;
+            IWirelessTermHandler term=(IWirelessTermHandler)stack.getItem();
+            if(!term.canHandle(stack)||!term.hasPower(player,1,stack)) continue;
+            WirelessTerminalGuiObject host=new WirelessTerminalGuiObject(term,stack,player,player.world,slot,0,0);
+            IGridNode node=host.getActionableNode();
+            if(node==null||!node.isActive()||node.getGrid()==null||host.getInventory(items())==null) continue;
+            ISecurityGrid security=node.getGrid().getCache(ISecurityGrid.class);
+            if(security!=null&&security.hasPermission(player,SecurityPermissions.EXTRACT)) return new MeMaterials(host,player);
         }
-        return ModList.get().isLoaded("curios") ? Curios.find(player) : null;
-    }
-
-    // Keep the optional API off the class path until Curios is present. Use the live
-    // stack so AE2 charges the terminal that is actually equipped.
-    private static final class Curios {
-        static WirelessTerminalMenuHost find(ServerPlayer player) {
-            var inventory = top.theillusivec4.curios.api.CuriosApi.getCuriosInventory(player).orElse(null);
-            if (inventory == null) return null;
-            for (var result : inventory.findCurios(stack -> stack.getItem() instanceof WirelessTerminalItem)) {
-                var host = connected(player, result.stack());
-                if (host != null) return host;
-            }
-            return null;
-        }
-    }
-
-    private static WirelessTerminalMenuHost connected(ServerPlayer player, ItemStack stack) {
-        var item = stack.getItem();
-        if (item != AEItems.WIRELESS_TERMINAL.asItem() && item != AEItems.WIRELESS_CRAFTING_TERMINAL.asItem()) return null;
-        var terminal = (WirelessTerminalItem)item;
-        if (terminal.getAECurrentPower(stack) < 1) return null;
-        if (terminal.getLinkedGrid(stack, player.level(), null) == null) return null;
-        // This host never opens a menu and need not occupy a player inventory slot.
-        var host = new WirelessTerminalMenuHost(player, null, stack, (owner, menu) -> {});
-        return host.getActionableNode() != null ? host : null;
+        return null;
     }
 
     private static final class MeMaterials implements InventoryTransaction.ExternalMaterials {
-        private final WirelessTerminalMenuHost host;
-        private final MEStorage storage;
-        private final IActionSource source;
+        private final WirelessTerminalGuiObject host;
+        private final IMEMonitor<IAEItemStack> storage;
+        private final PlayerSource source;
 
-        private MeMaterials(WirelessTerminalMenuHost host, ServerPlayer player) {
-            this.host = host;
-            storage = host.getActionableNode().getGrid().getStorageService().getInventory();
-            source = IActionSource.ofPlayer(player, host);
+        MeMaterials(WirelessTerminalGuiObject host,EntityPlayerMP player) {
+            this.host=host;
+            storage=host.getInventory(items());
+            source=new PlayerSource(player,host);
         }
 
         @Override public int limit() {
-            return (int)Math.min(Integer.MAX_VALUE, Math.floor(host.extractAEPower(Integer.MAX_VALUE, Actionable.SIMULATE, PowerMultiplier.CONFIG)));
-        }
-
-        @Override public List<InventoryTransaction.Stock> find(List<Material> requirements) {
-            int budget = limit();
-            List<InventoryTransaction.Stock> matching = new ArrayList<>();
-            for (var entry : storage.getAvailableStacks()) {
-                if (!(entry.getKey() instanceof AEItemKey item) || entry.getLongValue() <= 0) continue;
-                ItemStack stack = item.toStack();
-                if (requirements.stream().noneMatch(requirement -> requirement.matches(stack))) continue;
-                long amount = StorageHelper.poweredExtraction(host, storage, item, Math.min(budget, entry.getLongValue()), source, Actionable.SIMULATE);
-                if (amount > 0) matching.add(new InventoryTransaction.Stock(stack, (int)amount));
+            // rv6 terminals answer all-or-nothing power simulations.
+            int low=0,high=Integer.MAX_VALUE;
+            while(low<high) {
+                int middle=low+(int)(((long)high-low+1)/2);
+                if(host.extractAEPower(middle,Actionable.SIMULATE,PowerMultiplier.CONFIG)>=middle) low=middle;
+                else high=middle-1;
             }
-            matching.sort(Comparator.comparing(stock -> BuiltInRegistries.ITEM.getKey(stock.item().getItem())));
-            return matching;
+            return low;
         }
 
-        @Override public int extract(InventoryTransaction.Stock stock, int amount) {
-            return (int)StorageHelper.poweredExtraction(host, storage, AEItemKey.of(stock.item()), amount, source);
+        @Override public List<InventoryTransaction.Stock> find(List<Material> needs) {
+            int budget=limit();
+            List<InventoryTransaction.Stock> result=new ArrayList<>();
+            if(budget<=0) return result;
+            for(IAEItemStack entry:storage.getStorageList()) {
+                if(entry.getStackSize()<=0) continue;
+                ItemStack stack=entry.getDefinition().copy();
+                if(needs.stream().noneMatch(m->m.matches(stack))) continue;
+                int count=take(entry.copy().setStackSize(Math.min(entry.getStackSize(),budget)),Actionable.SIMULATE);
+                if(count>0) result.add(new InventoryTransaction.Stock(stack,count));
+            }
+            result.sort(Comparator.comparing(stock->stock.item().getItem().getRegistryName()));
+            return result;
         }
 
-        @Override public int putBack(InventoryTransaction.Stock stock, int amount) {
-            return (int)storage.insert(AEItemKey.of(stock.item()), amount, Actionable.MODULATE, source);
+        private int take(IAEItemStack stack,Actionable action) {
+            IAEItemStack extracted=AEApi.instance().storage().poweredExtraction(host,storage,stack,source,action);
+            return extracted==null?0:(int)extracted.getStackSize();
+        }
+
+        @Override public int extract(InventoryTransaction.Stock stock,int count) {
+            if(!host.rangeCheck()) return 0;
+            return take(items().createStack(stock.item()).setStackSize(count),Actionable.MODULATE);
+        }
+
+        @Override public int putBack(InventoryTransaction.Stock stock,int count) {
+            IAEItemStack left=storage.injectItems(items().createStack(stock.item()).setStackSize(count),Actionable.MODULATE,source);
+            return count-(left==null?0:(int)left.getStackSize());
         }
     }
 
-    public static void transfer(ServerPlayer player, CompoundTag request) {
-        if (!(player.containerMenu instanceof PatternEncodingTermMenu menu)
-                || player.isSpectator() || menu.containerId != request.getInt("menu") || !menu.stillValid(player)
-                || !(menu.getHost() instanceof IPatternTerminalMenuHost host)) {
+    public static void transfer(EntityPlayerMP player,NBTTagCompound request) {
+        if(!(player.openContainer instanceof ContainerPatternTerm)||player.isSpectator()
+            ||player.openContainer.windowId!=request.getInteger("menu")||!player.openContainer.canInteractWith(player))
             throw new UserMessageException("ae.transfer_invalid");
-        }
-        var recipeId = ResourceLocation.tryParse(request.getString("structure"));
-        var definition = recipeId == null ? null : StructureCatalog.ALL.get(recipeId);
-        if (definition == null || !definition.buildable() || !ServerActions.canView(player, recipeId)) {
+        ContainerPatternTerm menu=(ContainerPatternTerm)player.openContainer;
+        PartPatternTerminal terminal=menu.getPatternTerminal();
+        ResourceLocation id=BuildSwarm.parse(request.getString("structure"));
+        Definition definition=id==null?null:StructureCatalog.ALL.get(id);
+        if(terminal==null||!menu.isValidContainer()||definition==null||!definition.buildable()||!ServerActions.canView(player,id))
             throw new UserMessageException("ae.transfer_invalid");
-        }
-        var logic = host.getLogic();
-        var slots = logic.getEncodedInputInv();
-        var storage = host.getInventory();
-        var inventory = storage == null ? new KeyCounter() : storage.getAvailableStacks();
-        var inputs = new LinkedHashMap<AEItemKey, Long>();
-        for (var material : definition.materials()) {
-            var key = concreteItem(material, inventory);
-            if (key == null) throw new UserMessageException("ae.transfer_cannot_resolve", material.displayName());
-            inputs.merge(key, (long)material.count(), Long::sum);
-        }
-        if (inputs.size() > slots.size()) throw new UserMessageException("ae.transfer_full", slots.size());
-        var encoded = inputs.entrySet().stream().map(input -> new GenericStack(input.getKey(), input.getValue())).toList();
-        for (int i = 0; i < encoded.size(); i++) {
-            if (!slots.isAllowed(encoded.get(i))) throw new UserMessageException("ae.transfer_invalid");
-        }
-
-        slots.beginBatch();
-        try {
-            // The other modes clamp input quantities to one in the change listener.
-            if (logic.getMode() != EncodingMode.PROCESSING) logic.setMode(EncodingMode.PROCESSING);
-            for (int i = 0; i < slots.size(); i++) {
-                slots.setStack(i, i < encoded.size() ? encoded.get(i) : null);
+        IItemHandler inventory=terminal.getInventoryByName("crafting");
+        if(!(inventory instanceof IItemHandlerModifiable)) throw new UserMessageException("ae.transfer_invalid");
+        IItemHandlerModifiable slots=(IItemHandlerModifiable)inventory;
+        IMEMonitor<IAEItemStack> available=terminal.getInventory(items());
+        List<ItemStack> inputs=new ArrayList<>();
+        for(Material material:definition.materials()) {
+            ItemStack item=concrete(material,available);
+            if(item.isEmpty()) throw new UserMessageException("ae.transfer_cannot_resolve",material.displayName());
+            int remaining=material.count();
+            for(ItemStack previous:inputs) if(ItemStack.areItemsEqual(item,previous)&&ItemStack.areItemStackTagsEqual(item,previous)) {
+                int n=Math.min(remaining,64-previous.getCount());
+                previous.grow(n);
+                remaining-=n;
             }
-        } finally {
-            slots.endBatch();
+            while(remaining>0) {
+                if(inputs.size()>=slots.getSlots()) throw new UserMessageException("ae.transfer_full",slots.getSlots());
+                ItemStack next=item.copy();
+                next.setCount(Math.min(remaining,64));
+                inputs.add(next);
+                remaining-=next.getCount();
+            }
         }
-        if (menu.getMode() != EncodingMode.PROCESSING) menu.setMode(EncodingMode.PROCESSING);
-        menu.broadcastChanges();
+        // This is a ghost input grid. Never touch real pattern items or output slots.
+        terminal.setCraftingRecipe(false);
+        menu.craftingMode=false;
+        for(int i=0;i<slots.getSlots();i++) slots.setStackInSlot(i,i<inputs.size()?inputs.get(i):ItemStack.EMPTY);
+        menu.saveChanges();
+        player.openContainer.detectAndSendChanges();
     }
 
-    private static AEItemKey concreteItem(Material material, KeyCounter inventory) {
-        AEItemKey best = null;
-        long stored = 0;
-        for (var entry : inventory) {
-            if (!(entry.getKey() instanceof AEItemKey item) || !material.matches(item.toStack())) continue;
-            long amount = entry.getLongValue();
-            if (amount > stored || amount == stored && best != null && item.getId().compareTo(best.getId()) < 0) {
-                best = item;
-                stored = amount;
-            }
+    private static ItemStack concrete(Material material,IMEMonitor<IAEItemStack> available) {
+        long stored=0;
+        ItemStack best=ItemStack.EMPTY;
+        if(available!=null) for(IAEItemStack entry:available.getStorageList()) {
+            if(entry.getStackSize()<=stored||!material.matches(entry.getDefinition())) continue;
+            best=entry.getDefinition();
+            stored=entry.getStackSize();
         }
-        if (best != null) return best;
-        return material.alternatives().stream().filter(material::matches)
-            .min(Comparator.comparing(stack -> BuiltInRegistries.ITEM.getKey(stack.getItem())))
-            .map(AEItemKey::of).orElse(null);
+        if(!best.isEmpty()) return best;
+        return material.alternatives().stream().filter(material::matches).findFirst().orElse(ItemStack.EMPTY);
     }
 }

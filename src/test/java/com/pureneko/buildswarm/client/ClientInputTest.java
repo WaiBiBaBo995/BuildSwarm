@@ -2,19 +2,20 @@ package com.pureneko.buildswarm.client;
 
 import com.pureneko.buildswarm.data.Cell;
 import com.pureneko.buildswarm.data.Definition;
-import java.util.List;
+import java.util.Arrays;
 import java.util.UUID;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
-import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.Vec3;
+import lombok.var;
+import net.minecraft.util.EnumFacing;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.RayTraceResult;
+import net.minecraft.util.math.Vec3d;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class ClientInputTest {
     private static final BlockPos START=new BlockPos(0,64,0);
-    private static final Vec3 EYE=new Vec3(0.5,68,0.5);
+    private static final Vec3d EYE=new Vec3d(0.5,68,0.5);
 
     @Test void staleHoverCannotHighlightThePreviousStructure() {
         var id=UUID.randomUUID();
@@ -32,32 +33,32 @@ class ClientInputTest {
         }
     }
 
-    private static BlockPos aimAtAir(BlockPos start,Vec3 end) {
-        var miss=BlockHitResult.miss(end,Direction.WEST,BlockPos.containing(end));
+    private static BlockPos aimAtAir(BlockPos start,Vec3d end) {
+        var miss=new RayTraceResult(RayTraceResult.Type.MISS,end,EnumFacing.WEST,new BlockPos(end));
         return ClientInput.projectionTarget(miss,EYE,start);
     }
 
     @Test void onlySnapBeforeTheFirstClickAndWhileCtrlIsHeld() {
-        var parts=List.of(new Definition(null,"test",List.of(
-            new Cell(BlockPos.ZERO,null,null),new Cell(new BlockPos(4,2,6),null,null)),List.of(),true,false));
-        var hit=new BlockHitResult(new Vec3(1,64.5,0.5),Direction.EAST,START,false);
+        var parts=Arrays.asList(new Definition(null,"test",Arrays.asList(
+            new Cell(BlockPos.ORIGIN,null,null),new Cell(new BlockPos(4,2,6),null,null)),Arrays.asList(),true,false));
+        var hit=new RayTraceResult(new Vec3d(1,64.5,0.5),EnumFacing.EAST,START);
         ClientState.blueprint=parts;
         ClientState.paste=true;
         try {
             ClientInput.aim(hit,EYE,false,START::equals);
             assertEquals(START.east(),ClientState.origin);
             ClientInput.aim(hit,EYE,true,START::equals);
-            assertEquals(START.east(3).below(),ClientState.origin);
+            assertEquals(START.east(3).down(),ClientState.origin);
             ClientState.rotation=1;
             ClientInput.aim(hit,EYE,true,START::equals);
-            assertEquals(START.east(4).below(),ClientState.origin);
+            assertEquals(START.east(4).down(),ClientState.origin);
             ClientState.batchStart=START;
             ClientInput.aim(hit,EYE,true,START::equals);
             assertEquals(START.east(),ClientState.origin);
             assertNull(ClientState.snap);
         } finally {
             ClientState.paste=false;
-            ClientState.blueprint=List.of();
+            ClientState.blueprint=Arrays.asList();
             ClientState.rotation=0;
             ClientState.origin=ClientState.batchStart=null;
             ClientState.snap=null;
@@ -69,7 +70,7 @@ class ClientInputTest {
         assertNull(aimAtAir(null,end));
         assertEquals(new BlockPos(12,64,-2),aimAtAir(START,end));
         assertEquals(new BlockPos(6,64,-1),aimAtAir(START,EYE.add(24,-16,-4)));
-        assertEquals(new BlockPos(-12,72,2),aimAtAir(START.above(8),EYE.add(-24,8,4)));
+        assertEquals(new BlockPos(-12,72,2),aimAtAir(START.up(8),EYE.add(-24,8,4)));
     }
 
     @Test void parallelUpwardAndShallowRaysStayWithinReach() {

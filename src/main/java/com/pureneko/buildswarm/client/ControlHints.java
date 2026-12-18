@@ -1,8 +1,8 @@
 package com.pureneko.buildswarm.client;
 
 import java.util.List;
-import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import lombok.var;
+import net.minecraft.util.math.MathHelper;
 
 /** Timing and layout of the key list are independent of the status above the hotbar. */
 final class ControlHints {
@@ -13,25 +13,36 @@ final class ControlHints {
     void used(long now) { lastUse=now; }
     boolean expanded(long now) { return now-entered<INTRO||now-lastUse>=IDLE; }
 
-    record Hint(String key,String action) {
+    @lombok.Value @lombok.experimental.Accessors(fluent=true)
+    static class Hint {
+        String key;
+        String action;
+
         int capWidth(Font font) { return Math.max(18,font.width(key)+13); }
     }
 
-    record Layout(int step,float scale,float top) {}
+    @lombok.Value @lombok.experimental.Accessors(fluent=true)
+    static class Layout {
+        int step;
+        float scale;
+        float top;
+    }
     static Layout layout(int width,int height,int[] widths,int bottom,int statusWidth) {
-        int count=widths.length,available=height-10;
+        int count=widths.length;
+        int center=height/2-Math.min(Math.max(0,bottom-61),height/6);
+        int available=2*center-10;
         int clearWidth=(width-Math.max(190,statusWidth))/2-9;
         // Only rows wide enough to reach the status line need the extra vertical clearance.
         for(int i=count-1;2*(i+1)>count;i--) {
             if(widths[i]<=clearWidth) continue;
-            int gap=height-2*Math.min(bottom,height/3);
+            int gap=2*(height-center-Math.min(bottom,height/2));
             available=Math.min(available,gap*count/(2*(i+1)-count));
             break;
         }
-        int step=net.minecraft.util.Mth.clamp(available/count,13,18);
+        int step=MathHelper.clamp(available/count,13,18);
         int total=count*step-1;
         float scale=Math.min(1f,(float)available/total);
-        return new Layout(step,scale,(float)Math.floor((height-total*scale)/2));
+        return new Layout(step,scale,(float)Math.floor(center-total*scale/2));
     }
 
     @SuppressWarnings("deprecation") // Batch the pixel bevels with GuiGraphics.

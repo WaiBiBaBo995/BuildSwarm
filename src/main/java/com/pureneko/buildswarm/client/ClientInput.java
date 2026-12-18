@@ -1,55 +1,55 @@
 package com.pureneko.buildswarm.client;
 
-import com.mojang.blaze3d.platform.InputConstants;
 import com.pureneko.buildswarm.*;
 import com.pureneko.buildswarm.data.Placement;
 import com.pureneko.buildswarm.network.Network;
 import java.util.function.Predicate;
-import net.minecraft.client.KeyMapping;
+import lombok.var;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.core.*;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.phys.*;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
+import net.minecraft.client.multiplayer.WorldClient;
+import net.minecraft.client.settings.KeyBinding;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.EnumFacing;
+import net.minecraft.util.math.*;
 import net.minecraftforge.client.event.*;
-import org.lwjgl.glfw.GLFW;
+import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
+import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
+import net.minecraftforge.fml.relauncher.Side;
+import org.lwjgl.input.Keyboard;
 
-@EventBusSubscriber(modid=BuildSwarm.ID,value=Dist.CLIENT)
+@EventBusSubscriber(modid=BuildSwarm.ID,value=Side.CLIENT)
 public final class ClientInput {
     private static int pickRequest,pickSlot=-1;
     private static void operated() {
         pickSlot=-1;
         ClientGui.operated();
     }
-    private static boolean consume(KeyMapping binding) {
-        if(!binding.consumeClick()) return false;
+    private static boolean consume(KeyBinding binding) {
+        if(!binding.isPressed()) return false;
         operated();
         return true;
     }
-    static void picked(CompoundTag response) {
-        var mc=Minecraft.getInstance();
-        if(response.getInt("request")!=pickRequest||pickSlot<0) return;
+    static void picked(NBTTagCompound response) {
+        var mc=Minecraft.getMinecraft();
+        if(response.getInteger("request")!=pickRequest||pickSlot<0) return;
         int slot=pickSlot;
         pickSlot=-1;
-        if(!holding()||mc.screen!=null||mc.player.getInventory().selected!=slot||ClientState.mode!=ClientState.Mode.BUILD
+        if(!holding()||mc.currentScreen!=null||mc.player.inventory.currentItem!=slot||ClientState.mode!=ClientState.Mode.BUILD
             ||ClientState.pendingBuild!=0||response.getLong("revision")!=ClientState.serverRevision) return;
-        var definition=ClientState.lookup(ResourceLocation.tryParse(response.getString("id")));
+        var definition=ClientState.lookup(Legacy.id(response.getString("id")));
         if(definition==null||!definition.buildable()) return;
         ClientState.select(definition);
-        ClientState.rotation=Math.floorMod(response.getInt("rotation"),4);
+        ClientState.rotation=Math.floorMod(response.getInteger("rotation"),4);
         updateProjection();
     }
-    public static boolean holding() { var p=Minecraft.getInstance().player; return p!=null&&p.getMainHandItem().is(BuildSwarm.RAY.get()); }
-    public static boolean ctrl() { return InputConstants.isKeyDown(Minecraft.getInstance().getWindow().getWindow(),GLFW.GLFW_KEY_LEFT_CONTROL); }
-    @SubscribeEvent public static void logout(ClientPlayerNetworkEvent.LoggingOut e) { pickSlot=-1; ClientGui.resetHints(); ClientState.reset(); }
-    @SubscribeEvent public static void stopTracking(net.minecraftforge.event.entity.EntityLeaveLevelEvent event) {
-        if(event.getEntity() instanceof net.minecraft.client.player.AbstractClientPlayer player) RaySwitch.forget(player.getUUID());
+    public static boolean holding() { var p=Minecraft.getMinecraft().player; return p!=null&&p.getHeldItemMainhand().getItem()==BuildSwarm.RAY.get(); }
+    public static boolean ctrl() { return Keyboard.isKeyDown(Keyboard.KEY_LCONTROL)||Keyboard.isKeyDown(Keyboard.KEY_RCONTROL); }
+
+    @SubscribeEvent public static void logout(net.minecraftforge.fml.common.network.FMLNetworkEvent.ClientDisconnectionFromServerEvent e) {
+        Minecraft.getMinecraft().addScheduledTask(()->{ pickSlot=-1; ClientGui.resetHints(); ClientState.reset(); });
     }
-    @SubscribeEvent public static void changedDimension(ClientPlayerNetworkEvent.Clone e) {
+    @SubscribeEvent public static void changedDimension(net.minecraftforge.event.world.WorldEvent.Unload e) {
+        if(!e.getWorld().isRemote) return;
         pickSlot=-1;
         ClientGui.resetHints();
         RaySwitch.clearLocal();
@@ -57,14 +57,14 @@ public final class ClientInput {
         ClientState.clearHover();
         ClientState.jobs.clear(); ClientState.upcoming.clear(); ClientState.structures.clear(); HologramRenderer.reset();
     }
-    @SubscribeEvent public static void tick(net.minecraftforge.event.TickEvent.ClientTickEvent e) {
-        if (e.phase != net.minecraftforge.event.TickEvent.Phase.END) return;
-        var mc=Minecraft.getInstance(); if(mc.level==null||mc.player==null) return; ClientState.tick++;
+    @SubscribeEvent public static void tick(net.minecraftforge.fml.common.gameevent.TickEvent.ClientTickEvent e) {
+        if (e.phase != net.minecraftforge.fml.common.gameevent.TickEvent.Phase.END) return;
+        var mc=Minecraft.getMinecraft(); if(mc.world==null||mc.player==null) return; ClientState.tick++;
         RaySwitch.tick(mc.player);
         while(!ClientState.queued.isEmpty()) ClientState.receive(ClientState.queued.remove());
         while(consume(ClientBootstrap.DEVELOPER)) Network.request(Network.message("developer"));
-        if(pickSlot!=mc.player.getInventory().selected) pickSlot=-1;
-        if(!holding()||mc.screen!=null) {
+        if(pickSlot!=mc.player.inventory.currentItem) pickSlot=-1;
+        if(!holding()||mc.currentScreen!=null) {
             pickSlot=-1;
             if(!holding()) ClientGui.resetHints();
             ClientState.snap=null;
@@ -75,7 +75,7 @@ public final class ClientInput {
         if(!mc.player.isSpectator()) QuickWheel.prepare();
         if(ClientState.tick%100==0&&ClientState.catalog.isEmpty()) Network.request(Network.message("sync"));
         while(consume(ClientBootstrap.LOCK)) if(ClientState.mode==ClientState.Mode.BUILD) ClientState.locked=ClientState.locked==null?ClientState.origin:null;
-        while(consume(ClientBootstrap.MODE)) if(ClientState.mode==ClientState.Mode.BUILD) mc.setScreen(new ModeScreen());
+        while(consume(ClientBootstrap.MODE)) if(ClientState.mode==ClientState.Mode.BUILD) mc.displayGuiScreen(new ModeScreen());
         while(consume(ClientBootstrap.DEMOLISH)) if(ClientState.mode==ClientState.Mode.BUILD) { ClientState.switchMode(ClientState.Mode.DEMOLISH); ClientState.batchStart=null; Network.request(Network.message("demo_clear")); }
         while(consume(ClientBootstrap.UNDO)) Network.request(Network.message("undo"));
         while(consume(ClientBootstrap.COPY)) {
@@ -84,23 +84,23 @@ public final class ClientInput {
         }
         while(consume(ClientBootstrap.PASTE)) ClientState.previewBlueprint();
         if(ClientState.mode==ClientState.Mode.DEMOLISH) {
-            var hit=mc.player.pick(Config.RANGE.get(),1.0f,false);
-            if(hit instanceof BlockHitResult block&&hit.getType()==HitResult.Type.BLOCK) {
-                var pos=block.getBlockPos();
+            var hit=mc.player.rayTrace(Config.RANGE.get(),1.0f);
+            if(hit!=null&&hit.typeOfHit==RayTraceResult.Type.BLOCK) {
+                var pos=hit.getBlockPos();
                 if(!pos.equals(ClientState.aimedPos)||ClientState.tick%5==0) Network.request(Network.message("demo_hover"));
                 ClientState.aimedPos=pos;
             } else ClientState.clearHover();
         } else ClientState.clearHover();
-        if(ClientState.mode==ClientState.Mode.BUILD && mc.screen==null) {
+        if(ClientState.mode==ClientState.Mode.BUILD && mc.currentScreen==null) {
             if(ClientState.locked!=null) {
-                var f=Direction.fromYRot(mc.player.getYRot());
-                while(consume(ClientBootstrap.UP)) ClientState.locked=ClientState.locked.above();
-                while(consume(ClientBootstrap.DOWN)) ClientState.locked=ClientState.locked.below();
-                while(consume(ClientBootstrap.FORWARD)) ClientState.locked=ClientState.locked.relative(f);
-                while(consume(ClientBootstrap.BACK)) ClientState.locked=ClientState.locked.relative(f.getOpposite());
-                while(consume(ClientBootstrap.LEFT)) ClientState.locked=ClientState.locked.relative(f.getCounterClockWise());
-                while(consume(ClientBootstrap.RIGHT)) ClientState.locked=ClientState.locked.relative(f.getClockWise());
-            } else { ClientBootstrap.UP.consumeClick(); ClientBootstrap.DOWN.consumeClick(); ClientBootstrap.FORWARD.consumeClick(); ClientBootstrap.BACK.consumeClick(); ClientBootstrap.LEFT.consumeClick(); ClientBootstrap.RIGHT.consumeClick(); }
+                var f=EnumFacing.fromAngle(mc.player.rotationYaw);
+                while(consume(ClientBootstrap.UP)) ClientState.locked=ClientState.locked.up();
+                while(consume(ClientBootstrap.DOWN)) ClientState.locked=ClientState.locked.down();
+                while(consume(ClientBootstrap.FORWARD)) ClientState.locked=ClientState.locked.offset(f);
+                while(consume(ClientBootstrap.BACK)) ClientState.locked=ClientState.locked.offset(f.getOpposite());
+                while(consume(ClientBootstrap.LEFT)) ClientState.locked=ClientState.locked.offset(f.rotateYCCW());
+                while(consume(ClientBootstrap.RIGHT)) ClientState.locked=ClientState.locked.offset(f.rotateY());
+            } else { ClientBootstrap.UP.isPressed(); ClientBootstrap.DOWN.isPressed(); ClientBootstrap.FORWARD.isPressed(); ClientBootstrap.BACK.isPressed(); ClientBootstrap.LEFT.isPressed(); ClientBootstrap.RIGHT.isPressed(); }
             updateProjection();
         } else ClientState.snap=null;
         if(ClientState.leftHeld&&ClientState.mode==ClientState.Mode.DEMOLISH&&ClientState.tick%2==0) {
@@ -115,19 +115,21 @@ public final class ClientInput {
             ClientState.origin=ClientState.locked;
             return;
         }
-        var mc=Minecraft.getInstance();
-        long window=mc.getWindow().getWindow();
-        boolean snap=InputConstants.isKeyDown(window,GLFW.GLFW_KEY_LEFT_CONTROL)
-            || InputConstants.isKeyDown(window,GLFW.GLFW_KEY_RIGHT_CONTROL);
-        var hit=mc.player.pick(Config.RANGE.get(),1.0f,false);
-        aim(hit,mc.player.getEyePosition(1.0f),snap,pos->!mc.level.getBlockState(pos).canBeReplaced(),mc.level);
+        var mc=Minecraft.getMinecraft();
+        boolean snap=ctrl();
+        var hit=mc.player.rayTrace(Config.RANGE.get(),1.0f);
+        if(hit==null) {
+            Vec3d miss=mc.player.getPositionEyes(1).add(mc.player.getLook(1).scale(Config.RANGE.get()));
+            hit=new RayTraceResult(RayTraceResult.Type.MISS,miss,null,new BlockPos(miss));
+        }
+        aim(hit,mc.player.getPositionEyes(1.0f),snap,pos->!mc.world.getBlockState(pos).getMaterial().isReplaceable(),mc.world);
     }
 
-    static void aim(HitResult hit,Vec3 eye,boolean ctrl,Predicate<BlockPos> solid) {
+    static void aim(RayTraceResult hit,Vec3d eye,boolean ctrl,Predicate<BlockPos> solid) {
         aim(hit,eye,ctrl,solid,null);
     }
 
-    private static void aim(HitResult hit,Vec3 eye,boolean ctrl,Predicate<BlockPos> solid,net.minecraft.client.multiplayer.ClientLevel world) {
+    private static void aim(RayTraceResult hit,Vec3d eye,boolean ctrl,Predicate<BlockPos> solid,WorldClient world) {
         var parts=ClientState.parts();
         ClientState.snap=ctrl && ClientState.batchStart==null && !parts.isEmpty()
             ? SnapTarget.find(eye,hit,solid,ClientState.snap) : null;
@@ -139,55 +141,55 @@ public final class ClientInput {
         }
     }
 
-    static BlockPos projectionTarget(HitResult hit,Vec3 eye,BlockPos batchStart) {
-        if(hit instanceof BlockHitResult block && hit.getType()==HitResult.Type.BLOCK)
-            return block.getBlockPos().relative(block.getDirection());
-        if(batchStart==null || hit.getType()!=HitResult.Type.MISS) return null;
+    static BlockPos projectionTarget(RayTraceResult hit,Vec3d eye,BlockPos batchStart) {
+        if(hit!=null && hit.typeOfHit==RayTraceResult.Type.BLOCK)
+            return hit.getBlockPos().offset(hit.sideHit);
+        if(batchStart==null || hit.typeOfHit!=RayTraceResult.Type.MISS) return null;
 
         // A miss ends at the configured reach. Project that endpoint onto the start
         // plane if the sight line is parallel, points away or would intersect beyond reach.
-        var ray=hit.getLocation().subtract(eye);
+        var ray=hit.hitVec.subtract(eye);
         double height=batchStart.getY()-eye.y;
         double t=height*ray.y>0 ? Math.min(1.0,height/ray.y) : 1.0;
-        return BlockPos.containing(eye.x+ray.x*t,batchStart.getY(),eye.z+ray.z*t);
+        return new BlockPos(eye.x+ray.x*t,batchStart.getY(),eye.z+ray.z*t);
     }
 
-    @SubscribeEvent public static void mouse(InputEvent.MouseButton.Pre e) {
-        var mc=Minecraft.getInstance(); if(mc.screen!=null||!holding()) return;
-        if(e.getButton()==GLFW.GLFW_MOUSE_BUTTON_MIDDLE&&ClientState.mode==ClientState.Mode.BUILD&&!mc.player.isSpectator()) {
+    @SubscribeEvent public static void mouse(MouseEvent e) {
+        var mc=Minecraft.getMinecraft(); if(mc.currentScreen!=null||!holding()) return;
+        if(e.getButton()==2&&ClientState.mode==ClientState.Mode.BUILD&&!mc.player.isSpectator()) {
             // Intercept before vanilla's shorter-range pick-block check, including misses.
             e.setCanceled(true);
-            if(e.getAction()!=GLFW.GLFW_PRESS||ClientState.pendingBuild!=0) return;
+            if(!e.isButtonstate()||ClientState.pendingBuild!=0) return;
             operated();
-            pickSlot=mc.player.getInventory().selected;
+            pickSlot=mc.player.inventory.currentItem;
             var pick=Network.message("pick_structure");
-            pick.putInt("request",++pickRequest);
+            pick.setInteger("request",++pickRequest);
             Network.request(pick);
-        } else if(e.getButton()==GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+        } else if(e.getButton()==0) {
             if(ClientState.mode==ClientState.Mode.BUILD && ClientState.parts().isEmpty()) return;
             e.setCanceled(true);
-            if(e.getAction()==GLFW.GLFW_RELEASE) {
+            if(!e.isButtonstate()) {
                 if(ClientState.leftHeld) { operated(); Network.request(Network.message("demo_stop")); }
                 ClientState.leftHeld=false; ClientState.selectionStroke=false; ClientState.demolitionCount=0; return;
             }
-            if(e.getAction()!=GLFW.GLFW_PRESS) return;
             operated();
             if(ClientState.mode==ClientState.Mode.COPY&&Screen.hasShiftDown()) corner(false);
             else if(ClientState.mode==ClientState.Mode.DEMOLISH) { ClientState.leftHeld=true; ClientState.selectionStroke=ctrl(); Network.request(Network.message(ctrl()?"demo_select":"demo_start")); }
-            else if(ClientState.mode==ClientState.Mode.BUILD) build((e.getModifiers()&GLFW.GLFW_MOD_ALT)!=0);
-        } else if(e.getButton()==GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
-            e.setCanceled(true); if(e.getAction()!=GLFW.GLFW_PRESS) return;
+            else if(ClientState.mode==ClientState.Mode.BUILD) build(Screen.hasAltDown());
+        } else if(e.getButton()==1) {
+            if(ClientState.mode==ClientState.Mode.BUILD&&!Screen.hasShiftDown()&&mc.player.getHeldItemOffhand().getItem()==BuildSwarm.DRONE.get()) return;
+            e.setCanceled(true); if(!e.isButtonstate()) return;
             operated();
             if(ClientState.mode==ClientState.Mode.COPY&&Screen.hasShiftDown()) { corner(true); return; }
-            if(Screen.hasShiftDown()) { mc.setScreen(new BuildScreen()); return; }
+            if(Screen.hasShiftDown()) { mc.displayGuiScreen(new BuildScreen()); return; }
             if(ClientState.mode==ClientState.Mode.DEMOLISH) { ClientState.switchMode(ClientState.Mode.BUILD); Network.request(Network.message("demo_clear")); return; }
             if(ClientState.mode==ClientState.Mode.BUILD) {
-                if(ClientState.parts().isEmpty()) mc.setScreen(new BuildScreen());
+                if(ClientState.parts().isEmpty()) mc.displayGuiScreen(new BuildScreen());
                 else ClientState.clearProjection();
             }
         }
     }
-    private static void corner(boolean second) { var t=Network.message("corner"); t.putBoolean("second",second); Network.request(t); }
+    private static void corner(boolean second) { var t=Network.message("corner"); t.setBoolean("second",second); Network.request(t); }
     private static void build(boolean continueProjection) {
         if(ClientState.origin==null||ClientState.pendingBuild!=0) return;
         if(ClientState.batch&&ClientState.batchStart==null) {
@@ -195,14 +197,14 @@ public final class ClientInput {
             ClientState.snap=null;
             return;
         }
-        var t=Network.message("build"); t.putLong("origin",(ClientState.batchStart==null?ClientState.origin:ClientState.batchStart).asLong()); t.putInt("rotation",ClientState.rotation);
-        t.putInt("gap",ClientState.gap());
-        var layout=batchLayout(); t.putInt("dx",layout[0]); t.putInt("dz",layout[1]); t.putInt("count",layout[2]);
-        if(ClientState.personalProjection!=null) t.putUUID("personal",ClientState.personalProjection);
+        var t=Network.message("build"); t.setLong("origin",(ClientState.batchStart==null?ClientState.origin:ClientState.batchStart).toLong()); t.setInteger("rotation",ClientState.rotation);
+        t.setInteger("gap",ClientState.gap());
+        var layout=batchLayout(); t.setInteger("dx",layout[0]); t.setInteger("dz",layout[1]); t.setInteger("count",layout[2]);
+        if(ClientState.personalProjection!=null) t.setUniqueId("personal",ClientState.personalProjection);
         ClientState.pendingBuild=++ClientState.buildRequest;
         ClientState.continueProjection=continueProjection;
-        t.putBoolean("continueProjection",ClientState.continueProjection);
-        t.putInt("request",ClientState.pendingBuild); Network.request(t);
+        t.setBoolean("continueProjection",ClientState.continueProjection);
+        t.setInteger("request",ClientState.pendingBuild); Network.request(t);
     }
     public static int[] batchLayout() {
         if(ClientState.batchStart==null||ClientState.origin==null||ClientState.parts().isEmpty()) return new int[]{0,0,1};
@@ -213,27 +215,19 @@ public final class ClientInput {
         boolean x=Math.abs(delta.getX())>=Math.abs(delta.getZ()); int dx=x?Integer.signum(delta.getX()):0,dz=x?0:Integer.signum(delta.getZ());
         int count=1+(x?Math.abs(delta.getX())/Math.max(1,size.getX()):Math.abs(delta.getZ())/Math.max(1,size.getZ())); return new int[]{dx,dz,Math.min(maxCount,count)};
     }
-    @SubscribeEvent public static void scroll(InputEvent.MouseScrollingEvent e) {
-        if(e.getScrollDelta()==0) return;
-        var mc=Minecraft.getInstance();
-        if(!holding()||mc.screen!=null||ClientState.mode!=ClientState.Mode.BUILD) return;
+    @SubscribeEvent public static void scroll(MouseEvent e) {
+        if(e.getDwheel()==0) return;
+        var mc=Minecraft.getMinecraft();
+        if(!holding()||mc.currentScreen!=null||ClientState.mode!=ClientState.Mode.BUILD) return;
         if(Screen.hasAltDown()&&!mc.player.isSpectator()) {
             operated();
             e.setCanceled(true);
-            if(ClientState.pendingBuild==0) mc.setScreen(new QuickWheel());
+            if(ClientState.pendingBuild==0) mc.displayGuiScreen(new QuickWheel());
         } else if(!ClientState.parts().isEmpty()) {
             operated();
-            ClientState.rotation=Math.floorMod(ClientState.rotation+(e.getScrollDelta()>0?-1:1),4);
+            ClientState.rotation=Math.floorMod(ClientState.rotation+(e.getDwheel()>0?-1:1),4);
             updateProjection();
             e.setCanceled(true);
-        }
-    }
-    @SubscribeEvent public static void key(InputEvent.Key e) {
-        if(!holding()||Minecraft.getInstance().screen!=null) return;
-        if((e.getKey()==GLFW.GLFW_KEY_LEFT_CONTROL||e.getKey()==GLFW.GLFW_KEY_RIGHT_CONTROL)
-            && e.getAction()!=GLFW.GLFW_REPEAT && ClientState.mode==ClientState.Mode.BUILD) {
-            if(ClientState.locked==null&&ClientState.batchStart==null&&!ClientState.parts().isEmpty()) operated();
-            updateProjection();
         }
     }
     private static boolean cancelAction() {
@@ -245,16 +239,11 @@ public final class ClientInput {
         Network.request(Network.message("demo_clear"));
         return true;
     }
-    @SubscribeEvent public static void opening(ScreenEvent.Opening e) {
-        if(!(e.getNewScreen() instanceof net.minecraft.client.gui.screens.PauseScreen)
-            ||e.getCurrentScreen()!=null||!holding()||!cancelAction()) return;
-        e.setCanceled(true);
-        var mc=Minecraft.getInstance();
-        // In a private world pauseGame pauses every channel *after* setScreen returns,
-        // even if Opening was canceled. Queue the resume so the switch sound plays once.
-        var server=mc.getSingleplayerServer();
-        if(server!=null&&!server.isPublished()) mc.tell(()->{
-            if(mc.screen==null||!mc.screen.isPauseScreen()) mc.getSoundManager().resume();
-        });
+    @SubscribeEvent public static void opening(GuiOpenEvent e) {
+        if(e.getGui() instanceof net.minecraft.client.gui.GuiIngameMenu
+                &&Minecraft.getMinecraft().currentScreen==null&&holding()&&cancelAction()) {
+            e.setCanceled(true);
+            Minecraft.getMinecraft().setIngameFocus();
+        }
     }
 }

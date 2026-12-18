@@ -1,9 +1,12 @@
 package com.pureneko.buildswarm.client;
 
 import com.pureneko.buildswarm.data.QuickLayout;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
+import lombok.var;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.math.MathHelper;
 import org.junit.jupiter.api.Test;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class QuickWheelTest {
@@ -15,7 +18,7 @@ class QuickWheelTest {
         for(int[] size:new int[][]{{320,240},{427,240},{456,256},{480,270},{640,360},{960,540},{1920,1080}}) {
             int width=size[0],height=size[1];
             int w=Math.min(650,width-16),h=Math.min(430,height-12);
-            int x=(width-w)/2,y=(height-h)/2,split=x+net.minecraft.util.Mth.clamp(w*2/5,104,225)+16;
+            int x=(width-w)/2,y=(height-h)/2,split=x+MathHelper.clamp(w*2/5,104,225)+16;
             try(var wheel=QuickDial.overlay(width,height); var editor=QuickDial.editor(split,y+31,x+w-8,y+h-27)) {
                 assertTrue(wheel.cx-wheel.radius>0&&wheel.cx+wheel.radius<width);
                 assertTrue(wheel.cy-wheel.radius>0&&wheel.tabBottom()+13<height);
@@ -72,7 +75,7 @@ class QuickWheelTest {
         wheel.swap(9,31);
         wheel.swap(24,31);
         wheel.clearPage(0);
-        var decoded=QuickLayout.load(wheel.save(new CompoundTag()));
+        var decoded=QuickLayout.load(wheel.save(new NBTTagCompound()));
         assertEquals(3,decoded.page());
         assertEquals(25,decoded.firstFree());
         assertEquals(PRIVATE,decoded.get(24));

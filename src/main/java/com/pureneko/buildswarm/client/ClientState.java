@@ -1,15 +1,20 @@
 package com.pureneko.buildswarm.client;
 
-import com.pureneko.buildswarm.data.*;
+import com.google.common.collect.ImmutableList;
+import com.pureneko.buildswarm.BuildSwarm;
 import com.pureneko.buildswarm.compat.MachinePresets;
+import com.pureneko.buildswarm.data.*;
 import com.pureneko.buildswarm.network.Network;
 import java.util.*;
+import lombok.var;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.ConfirmScreen;
-import net.minecraft.core.BlockPos;
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.*;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraftforge.fml.ModList;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.text.TextComponentTranslation;
+import net.minecraftforge.common.util.Constants.NBT;
+import net.minecraftforge.fml.common.Loader;
 
 public final class ClientState {
     public enum Mode { BUILD, DEMOLISH, COPY }
@@ -29,14 +34,14 @@ public final class ClientState {
     public static int catalogRevision;
     public static boolean developer;
     public static long serverRevision;
-    public static final Map<ResourceLocation,CompoundTag> editorData=new HashMap<>();
+    public static final Map<ResourceLocation,NBTTagCompound> editorData=new HashMap<>();
     public static BlockPos aimedPos,hoverPos;
     public static UUID hoverId;
     public static final Set<UUID> selection=new HashSet<>();
-    public static final List<CompoundTag> structures=new ArrayList<>(),jobs=new ArrayList<>();
+    public static final List<NBTTagCompound> structures=new ArrayList<>(),jobs=new ArrayList<>();
     public static final Map<UUID,List<Cell>> upcoming=new HashMap<>();
-    public static final Queue<CompoundTag> queued=new ArrayDeque<>();
-    public static List<Definition> blueprint=List.of();
+    public static final Queue<NBTTagCompound> queued=new ArrayDeque<>();
+    public static List<Definition> blueprint=Arrays.asList();
     static UUID personalProjection;
     public static ResourceLocation selected;
     public static BlockPos origin,locked,batchStart,cornerA,cornerB;
@@ -48,79 +53,87 @@ public final class ClientState {
     public static float displayedProgress;
     public static int buildRequest, pendingBuild;
     public static boolean continueProjection,aeEnabled,aeConnected;
-    public static void receive(CompoundTag tag) {
-        var mc=Minecraft.getInstance(); if(mc.level==null) { if(queued.size()<2048) queued.add(tag); return; }
+    public static void receive(NBTTagCompound tag) {
+        var mc=Minecraft.getMinecraft(); if(mc.world==null) { if(queued.size()<2048) queued.add(tag); return; }
         switch(tag.getString("op")) {
-            case "library" -> {
-                if(tag.getString("action").equals("projectDraft")&&tag.contains("error")&&tag.hasUUID("token")
-                    &&tag.getUUID("token").equals(personalProjection)) clearProjection();
-                if(tag.getString("action").equals("project")&&tag.contains("error")&&tag.hasUUID("id")
-                    &&tag.getUUID("id").equals(personalProjection)) clearProjection();
-                if(mc.screen instanceof ClientLibrary.Host host) host.library().receive(tag,mc.screen);
+            case "library": {
+                if(tag.getString("action").equals("projectDraft")&&tag.hasKey("error")&&tag.hasUniqueId("token")
+                    &&tag.getUniqueId("token").equals(personalProjection)) clearProjection();
+                if(tag.getString("action").equals("project")&&tag.hasKey("error")&&tag.hasUniqueId("id")
+                    &&tag.getUniqueId("id").equals(personalProjection)) clearProjection();
+                if(mc.currentScreen instanceof ClientLibrary.Host) ((ClientLibrary.Host)mc.currentScreen).library().receive(tag,(Screen)mc.currentScreen);
+                break;
             }
-            case "quick_slots" -> QuickWheel.receive(tag);
-            case "external_create" -> ExternalBlueprintScreen.receiveCreate(tag);
-            case "ray_mode" -> RaySwitch.receive(tag);
-            case "pick_structure" -> ClientInput.picked(tag);
-            case "catalog_clear" -> {
+            case "quick_slots": QuickWheel.receive(tag); break;
+
+            case "ray_mode": RaySwitch.receive(tag); break;
+            case "pick_structure": ClientInput.picked(tag); break;
+            case "catalog_clear": {
                 developer=tag.getBoolean("developer");
                 serverRevision=tag.getLong("revision");
                 custom=null; editorData.clear(); catalog.clear(); categories.clear(); catalogRevision++;
-                if(!developer&&mc.screen instanceof StructureEditor) mc.setScreen(null);
+                if(!developer&&mc.currentScreen instanceof StructureEditor) mc.displayGuiScreen(null);
+                break;
             }
-            case "catalog_entry" -> {
-                var d=Definition.load(tag.getCompound("definition"),mc.level.registryAccess());
+            case "catalog_entry": {
+                var d=Definition.load(tag.getCompoundTag("definition"));
                 catalog.put(d.id(),d);
                 if(developer) {
-                    var settings=new CompoundTag();
-                    for(var key:List.of("hidden","auto","manual")) if(tag.contains(key)) settings.put(key,tag.get(key));
+                    var settings=new NBTTagCompound();
+                    for(var key:Arrays.asList("hidden","auto","manual")) if(tag.hasKey(key)) settings.setTag(key,tag.getTag(key));
                     editorData.put(d.id(),settings);
                 }
+                break;
             }
-            case "catalog_category" -> categories.add(StructureCategory.load(tag.getCompound("category")));
-            case "catalog_done" -> {
+            case "catalog_category": categories.add(StructureCategory.load(tag.getCompoundTag("category"))); break;
+            case "catalog_done": {
                 if(selected!=null&&lookup(selected)==null) {
                     selected=null;
                     if(!paste) { origin=locked=batchStart=null; snap=null; }
                 }
                 catalogRevision++;
-                if(ModList.get().isLoaded("jei")) com.pureneko.buildswarm.compat.JeiIntegration.refresh();
+                if(Loader.isModLoaded("jei")) com.pureneko.buildswarm.compat.JeiIntegration.refresh();
+                break;
             }
-            case "editor_result" -> {
-                if(mc.screen instanceof StructureEditor screen) screen.result(tag);
+            case "editor_result": {
+                if(mc.currentScreen instanceof StructureEditor) ((StructureEditor)mc.currentScreen).result(tag);
+                break;
             }
-            case "review_structure" -> mc.setScreen(new BuildScreen());
-            case "demo_hover" -> {
-                if(aimedPos==null||!tag.getString("Dimension").equals(mc.level.dimension().location().toString())) return;
-                hoverPos=tag.contains("pos")?BlockPos.of(tag.getLong("pos")):null;
-                hoverId=tag.hasUUID("id")?tag.getUUID("id"):null;
+            case "review_structure": mc.displayGuiScreen(new BuildScreen()); break;
+            case "demo_hover": {
+                if(aimedPos==null||!tag.getString("Dimension").equals(String.valueOf(mc.player.dimension))) return;
+                hoverPos=tag.hasKey("pos")?BlockPos.fromLong(tag.getLong("pos")):null;
+                hoverId=tag.hasUniqueId("id")?tag.getUniqueId("id"):null;
+                break;
             }
-            case "world" -> {
-                if(!tag.getString("Dimension").equals(mc.level.dimension().location().toString())) return;
+            case "world": {
+                if(!tag.getString("Dimension").equals(String.valueOf(mc.player.dimension))) return;
                 structures.clear(); jobs.clear(); upcoming.clear();
-                for(var e:tag.getList("Structures",Tag.TAG_COMPOUND)) structures.add((CompoundTag)e);
-                for(var e:tag.getList("Jobs",Tag.TAG_COMPOUND)) {
-                    var job=(CompoundTag)e; jobs.add(job);
-                    if(job.contains("Upcoming")) {
-                        var cells=Voxels.read(job.getCompound("Upcoming"),mc.level.registryAccess());
-                        ScanSurface.groupBySite(cells,job.getInt("Drones"),job.getBoolean("AlongZ"));
-                        upcoming.put(job.getUUID("Id"),cells);
+                for(var e:tag.getTagList("Structures",NBT.TAG_COMPOUND)) structures.add((NBTTagCompound)e);
+                for(var e:tag.getTagList("Jobs",NBT.TAG_COMPOUND)) {
+                    var job=(NBTTagCompound)e; jobs.add(job);
+                    if(job.hasKey("Upcoming")) {
+                        var cells=Voxels.read(job.getCompoundTag("Upcoming"));
+                        ScanSurface.groupBySite(cells,job.getInteger("Drones"),job.getBoolean("AlongZ"));
+                        upcoming.put(job.getUniqueId("Id"),cells);
                     }
                 }
-                pendingDrones=tag.getInt("PendingDrones");
+                pendingDrones=tag.getInteger("PendingDrones");
+                break;
             }
-            case "ae_status" -> { aeEnabled=tag.getBoolean("enabled"); aeConnected=tag.getBoolean("connected"); }
-            case "material_flight" -> HologramRenderer.materials(tag,mc.level);
-            case "swarm_sound" -> ClientSound.receive(tag);
-            case "corners" -> { if(tag.contains("a")) cornerA=BlockPos.of(tag.getLong("a")); if(tag.contains("b")) cornerB=BlockPos.of(tag.getLong("b")); }
-            case "selection" -> { selection.clear(); for(var e:tag.getList("Ids",Tag.TAG_INT_ARRAY)) selection.add(NbtUtils.loadUUID(e)); }
-            case "progress" -> {
-                progress=tag.getInt("value"); total=tag.getInt("total"); demolitionCount=tag.getInt("count");
+            case "ae_status": { aeEnabled=tag.getBoolean("enabled"); aeConnected=tag.getBoolean("connected");  break; }
+            case "material_flight": HologramRenderer.materials(tag,mc.world); break;
+            case "swarm_sound": ClientSound.receive(tag); break;
+            case "corners": { if(tag.hasKey("a")) cornerA=BlockPos.fromLong(tag.getLong("a")); if(tag.hasKey("b")) cornerB=BlockPos.fromLong(tag.getLong("b"));  break; }
+            case "selection": { selection.clear(); for(var e:tag.getTagList("Ids",10)) selection.add(NBTUtil.getUUIDFromTag((NBTTagCompound)e));  break; }
+            case "progress": {
+                progress=tag.getInteger("value"); total=tag.getInteger("total"); demolitionCount=tag.getInteger("count");
                 if(progress==0||demolitionCount==0) displayedProgress=0;
                 progressReceived=System.nanoTime();
+                break;
             }
-            case "build_result" -> {
-                if(pendingBuild!=0 && tag.getInt("request")==pendingBuild) {
+            case "build_result": {
+                if(pendingBuild!=0 && tag.getInteger("request")==pendingBuild) {
                     pendingBuild=0;
                     if(tag.getBoolean("accepted")) {
                         origin=locked=batchStart=null;
@@ -132,28 +145,31 @@ public final class ClientState {
                         }
                     }
                 }
+                break;
             }
-            case "drone_inventory" -> {
+            case "drone_inventory": {
                 if(mc.player!=null) {
-                    var gun=mc.player.getInventory().getItem(tag.getInt("slot"));
-                    if(gun.is(com.pureneko.buildswarm.BuildSwarm.RAY.get())) com.pureneko.buildswarm.item.GunData.droneSlots(gun,tag.getIntArray("slots"));
-                    mc.player.containerMenu.setCarried(net.minecraft.world.item.ItemStack.of(tag.getCompound("cursor")));
+                    var gun=mc.player.inventory.getStackInSlot(tag.getInteger("slot"));
+                    if(gun.getItem()==BuildSwarm.RAY.get()) com.pureneko.buildswarm.item.GunData.droneSlots(gun,tag.getIntArray("slots"));
+                    mc.player.inventory.setItemStack(new ItemStack(tag.getCompoundTag("cursor")));
                 }
+                break;
             }
-            case "confirm_overwrite" -> mc.setScreen(new ConfirmScreen(yes->{ mc.setScreen(null); if(yes) { var out=Network.message("copy"); out.putBoolean("overwrite",true); Network.request(out); } },net.minecraft.network.chat.Component.translatable("buildswarm.overwrite"),net.minecraft.network.chat.Component.translatable("buildswarm.overwrite_detail")));
-            case "blueprint" -> {
+            case "confirm_overwrite": mc.displayGuiScreen(new ConfirmScreen(yes->{ mc.displayGuiScreen(null); if(yes) { var out=Network.message("copy"); out.setBoolean("overwrite",true); Network.request(out); } },new TextComponentTranslation("buildswarm.overwrite"),new TextComponentTranslation("buildswarm.overwrite_detail"))); break;
+            case "blueprint": {
                 var parts=new ArrayList<Definition>();
-                for(var e:tag.getList("Parts",Tag.TAG_COMPOUND)) parts.add(Definition.load((CompoundTag)e,mc.level.registryAccess()));
-                if(tag.getBoolean("paste")) projectBlueprint(null,List.copyOf(parts));
-                else mc.setScreen(new BlueprintScreen(List.copyOf(parts),tag.getCompound("skipped")));
+                for(var e:tag.getTagList("Parts",NBT.TAG_COMPOUND)) parts.add(Definition.load((NBTTagCompound)e));
+                if(tag.getBoolean("paste")) projectBlueprint(null,ImmutableList.copyOf(parts));
+                else mc.displayGuiScreen(new BlueprintScreen(ImmutableList.copyOf(parts),tag.getCompoundTag("skipped")));
+                break;
             }
-            default -> { }
+            default: {  break; }
         }
     }
     static int machineGap=1;
     private static Definition custom;
     static int gap() { return Placement.hasMek(parts())?machineGap:0; }
-    static BlockPos stride(BlockPos size) { return size.offset(gap(),0,gap()); }
+    static BlockPos stride(BlockPos size) { return size.add(gap(),0,gap()); }
     static Definition lookup(ResourceLocation id) {
         if(id==null) return null;
         var fixed=catalog.get(id);
@@ -161,13 +177,13 @@ public final class ClientState {
         if(custom!=null&&custom.id().equals(id)) return custom;
         return MachinePresets.custom(id);
     }
-    public static List<Definition> parts() { if(paste) return blueprint; var d=lookup(selected); return d==null?List.of():List.of(d); }
+    public static List<Definition> parts() { if(paste) return blueprint; var d=lookup(selected); return d==null?Arrays.asList():Arrays.asList(d); }
     public static void select(Definition d) {
         personalProjection=null;
         pendingBuild=0;
         leftHeld=false; Network.request(Network.message("demo_clear"));
         selected=d.id(); custom=catalog.containsKey(selected)?null:d; paste=false; switchMode(Mode.BUILD); origin=locked=batchStart=null; snap=null;
-        var out=Network.message("select"); out.putString("id",d.id().toString()); out.putLong("revision",serverRevision); Network.request(out);
+        var out=Network.message("select"); out.setString("id",d.id().toString()); out.setLong("revision",serverRevision); Network.request(out);
     }
     static void projectBlueprint(UUID id,List<Definition> parts) {
         personalProjection=id;
@@ -180,7 +196,7 @@ public final class ClientState {
         origin=locked=batchStart=null;
         snap=null;
         Network.request(Network.message("demo_clear"));
-        Minecraft.getInstance().setScreen(null);
+        Minecraft.getMinecraft().displayGuiScreen(null);
     }
     static void previewBlueprint() {
         if(leftHeld) { leftHeld=selectionStroke=false; Network.request(Network.message("demo_stop")); }
@@ -198,7 +214,7 @@ public final class ClientState {
         RaySwitch.reset(); QuickWheel.reset(); custom=null; machineGap=1;
         developer=false; serverRevision=0; editorData.clear();
         clearHover();
-        mode=Mode.BUILD; catalog.clear(); categories.clear(); catalogRevision++; selection.clear(); structures.clear(); jobs.clear(); upcoming.clear(); queued.clear(); blueprint=List.of(); selected=null; HologramRenderer.reset();
+        mode=Mode.BUILD; catalog.clear(); categories.clear(); catalogRevision++; selection.clear(); structures.clear(); jobs.clear(); upcoming.clear(); queued.clear(); blueprint=Arrays.asList(); selected=null; HologramRenderer.reset();
         origin=locked=batchStart=cornerA=cornerB=null; batch=paste=leftHeld=selectionStroke=false; rotation=progress=total=demolitionCount=0;
         pendingBuild=0; aeEnabled=aeConnected=false; snap=null;
     }

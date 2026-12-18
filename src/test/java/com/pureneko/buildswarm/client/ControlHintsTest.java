@@ -1,6 +1,9 @@
 package com.pureneko.buildswarm.client;
 
+import java.util.Arrays;
+import lombok.var;
 import org.junit.jupiter.api.Test;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class ControlHintsTest {
@@ -30,7 +33,7 @@ class ControlHintsTest {
         for(int[] size:new int[][]{{320,240},{427,240},{640,360},{854,480}}) {
             for(int count:new int[]{2,3,7,14,15}) {
                 int[] widths=new int[count];
-                java.util.Arrays.fill(widths,125);
+                Arrays.fill(widths,125);
                 var layout=ControlHints.layout(size[0],size[1],widths,61,200);
                 float height=(layout.step()*count-1)*layout.scale();
                 assertEquals(size[1]/2f,layout.top()+height/2,1);
@@ -38,6 +41,16 @@ class ControlHintsTest {
                 assertTrue(5+125*layout.scale()<size[0]/2f-8);
                 if(size[0]==320) assertTrue(layout.top()+height<=size[1]-60);
             }
+        }
+    }
+
+    @Test void projectionAndDemolitionReserveSpaceAboveTheActionBar() {
+        int[] widths=new int[15];
+        Arrays.fill(widths,130);
+        for(int bottom:new int[]{91,105}) {
+            var layout=ControlHints.layout(427,240,widths,bottom,268);
+            assertTrue(layout.top()>=4);
+            assertTrue(layout.top()+(layout.step()*15-1)*layout.scale()<=240-bottom);
         }
     }
 

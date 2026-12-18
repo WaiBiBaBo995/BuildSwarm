@@ -1,11 +1,12 @@
 package com.pureneko.buildswarm.data;
 
+import lombok.var;
 import com.pureneko.buildswarm.compat.MachinePresets;
 import java.util.*;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
-import net.minecraft.world.level.block.LiquidBlock;
-import net.minecraft.world.level.block.Rotation;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.EnumFacing;
+import net.minecraft.block.BlockLiquid;
+import net.minecraft.util.Rotation;
 
 public final class Placement {
     public static BlockPos minimum(BlockPos a, BlockPos b) {
@@ -29,7 +30,10 @@ public final class Placement {
     }
     public static Rotation rotation(int turns) { return Rotation.values()[Math.floorMod(turns,4)]; }
 
-    private record Bounds(BlockPos min, BlockPos max) {
+    @lombok.Value @lombok.experimental.Accessors(fluent=true)
+    private static class Bounds {
+        BlockPos min;
+        BlockPos max;
         BlockPos anchor() {
             return new BlockPos(Math.floorDiv(min.getX()+max.getX(),2), min.getY(),
                 Math.floorDiv(min.getZ()+max.getZ(),2));
@@ -54,51 +58,42 @@ public final class Placement {
         var cursor=new BlockPos.MutableBlockPos();
         for(var part:parts) for(var cell:part.cells()) {
             var pos=cell.pos();
-            cursor.set((pos.getX()-anchor.getX())/step,(pos.getY()-anchor.getY())/step,
+            cursor.setPos((pos.getX()-anchor.getX())/step,(pos.getY()-anchor.getY())/step,
                 (pos.getZ()-anchor.getZ())/step);
             if(!samples.containsKey(cursor)) {
-                var key=cursor.immutable();
+                var key=cursor.toImmutable();
                 samples.put(key,new Cell(key,cell.state(),null));
             }
         }
-        // A reduced icon has no space for all nine wheel cells. Preserve its timber as
-        // a visible swatch, instead of retaining Create's invisible support blocks.
-        if(step>1) for(var part:parts) for(var wheel:part.assemblies()) {
-            if(!Assembly.WHEEL.equals(wheel.type())) continue;
-            var timber=wheel.finish().flatMap(net.minecraft.core.registries.BuiltInRegistries.BLOCK::getOptional)
-                .filter(b->b.defaultBlockState().is(net.minecraft.tags.BlockTags.PLANKS))
-                .orElse(net.minecraft.world.level.block.Blocks.SPRUCE_PLANKS).defaultBlockState();
-            var center=wheel.origin().subtract(anchor);
-            for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++) for(int z=-1;z<=1;z++) {
-                if(wheel.facing().getAxis().choose(x,y,z)!=0) continue;
-                var point=new BlockPos((center.getX()+x)/step,(center.getY()+y)/step,(center.getZ()+z)/step);
-                if(samples.containsKey(point)) samples.put(point,new Cell(point,timber,null));
-            }
-        }
-        return List.copyOf(samples.values());
+        return com.google.common.collect.ImmutableList.copyOf(samples.values());
     }
 
     public static BlockPos anchor(List<Definition> parts) {
         var box=bounds(parts);
-        return box==null ? BlockPos.ZERO : box.anchor();
+        return box==null ? BlockPos.ORIGIN : box.anchor();
     }
 
     /** Rotated cell offsets from the same bottom anchor that transform() uses. */
-    public record Footprint(BlockPos anchor, BlockPos min, BlockPos max) {
-        public int extent(Direction side) {
+    @lombok.Value @lombok.experimental.Accessors(fluent=true)
+    public static class Footprint {
+        BlockPos anchor;
+        BlockPos min;
+        BlockPos max;
+        private int coord(BlockPos p, EnumFacing.Axis axis) { return axis==EnumFacing.Axis.X ? p.getX() : axis==EnumFacing.Axis.Y ? p.getY() : p.getZ(); }
+        public int extent(EnumFacing side) {
             var axis=side.getAxis();
-            return side.getAxisDirection()==Direction.AxisDirection.POSITIVE ? max.get(axis) : -min.get(axis);
+            return side.getAxisDirection()==EnumFacing.AxisDirection.POSITIVE ? coord(max,axis) : -coord(min,axis);
         }
 
-        public BlockPos touching(BlockPos target, Direction face) {
-            var origin=target.relative(face,1+extent(face.getOpposite()));
-            return face.getAxis()==Direction.Axis.Y ? origin : origin.below(max.getY()/2);
+        public BlockPos touching(BlockPos target, EnumFacing face) {
+            var origin=target.offset(face,1+extent(face.getOpposite()));
+            return face.getAxis()==EnumFacing.Axis.Y ? origin : origin.down(max.getY()/2);
         }
     }
 
     public static Footprint footprint(List<Definition> parts,int turns) {
         var box=bounds(parts);
-        if(box==null) return new Footprint(BlockPos.ZERO,BlockPos.ZERO,BlockPos.ZERO);
+        if(box==null) return new Footprint(BlockPos.ORIGIN,BlockPos.ORIGIN,BlockPos.ORIGIN);
         var anchor=box.anchor();
         var rotation=rotation(turns);
         // Rotate around the original anchor so even widths keep the correct extra block.
@@ -107,7 +102,7 @@ public final class Placement {
         return new Footprint(anchor,minimum(a,b),maximum(a,b));
     }
 
-    public static BlockPos snappedOrigin(List<Definition> parts, int turns, BlockPos target, Direction face) {
+    public static BlockPos snappedOrigin(List<Definition> parts, int turns, BlockPos target, EnumFacing face) {
         return footprint(parts,turns).touching(target,face);
     }
     public static List<Cell> transform(Definition part,BlockPos anchorOffset,BlockPos origin,int turns) {
@@ -116,12 +111,12 @@ public final class Placement {
         var offset=origin.subtract(anchorOffset.rotate(rotation));
         return part.cells().stream().map(c->c.at(offset,rotation))
             .sorted(Comparator.comparingInt((Cell c)->c.pos().getY())
-                .thenComparingInt(c->c.state().getBlock() instanceof LiquidBlock?1:0)
-                .thenComparingInt(c->c.pos().getX()).thenComparingInt(c->c.pos().getZ())).toList();
+                .thenComparingInt(c->c.state().getBlock() instanceof BlockLiquid?1:0)
+                .thenComparingInt(c->c.pos().getX()).thenComparingInt(c->c.pos().getZ())).collect(java.util.stream.Collectors.toList());
     }
     public static BlockPos size(List<Definition> parts,int turns) {
         var box=bounds(parts);
-        if(box==null) return BlockPos.ZERO;
+        if(box==null) return BlockPos.ORIGIN;
         var span=box.max().subtract(box.min()).rotate(rotation(turns));
         return new BlockPos(Math.abs(span.getX())+1,span.getY()+1,Math.abs(span.getZ())+1);
     }

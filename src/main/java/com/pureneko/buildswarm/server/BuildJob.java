@@ -1,7 +1,10 @@
 package com.pureneko.buildswarm.server;
 
 import java.util.*;
-import net.minecraft.nbt.*;
+import lombok.var;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
+import net.minecraft.nbt.NBTUtil;
 
 public final class BuildJob {
     public UUID id = UUID.randomUUID(), owner, gun;
@@ -14,29 +17,29 @@ public final class BuildJob {
     public boolean paused;
     boolean sectional;
     public int activeDrones() { return drones+virtualDrones; }
-    public CompoundTag save() {
+    public NBTTagCompound save() {
         var t=summary();
-        if(sectional) t.putBoolean("Sections",true);
-        t.putInt("Drones",drones);
-        t.putInt("UpdatePart",updatePart);
-        t.putInt("UpdateCell",updateCell);
-        if(virtualDrones>0) t.putInt("VirtualDrones",virtualDrones);
-        if(materials!=null) t.put("MaterialFlow",materials.save());
+        if(sectional) t.setBoolean("Sections",true);
+        t.setInteger("Drones",drones);
+        t.setInteger("UpdatePart",updatePart);
+        t.setInteger("UpdateCell",updateCell);
+        if(virtualDrones>0) t.setInteger("VirtualDrones",virtualDrones);
+        if(materials!=null) t.setTag("MaterialFlow",materials.save());
         return t;
     }
-    CompoundTag summary() {
-        var t = new CompoundTag(); t.putUUID("Id",id); t.putUUID("Owner",owner); t.putUUID("Gun",gun); t.putInt("Drones",activeDrones()); t.putInt("Budget",budget);
-        t.putInt("LaunchTicks",launchTicks); t.putInt("ReturnTicks",returnTicks);
-        var a = new ListTag(); for(var id : parts) a.add(NbtUtils.createUUID(id)); t.put("Parts",a); return t;
+    NBTTagCompound summary() {
+        var t = new NBTTagCompound(); t.setUniqueId("Id",id); t.setUniqueId("Owner",owner); t.setUniqueId("Gun",gun); t.setInteger("Drones",activeDrones()); t.setInteger("Budget",budget);
+        t.setInteger("LaunchTicks",launchTicks); t.setInteger("ReturnTicks",returnTicks);
+        var a = new NBTTagList(); for(var id : parts) a.appendTag(NBTUtil.createUUIDTag(id)); t.setTag("Parts",a); return t;
     }
-    public static BuildJob load(CompoundTag t) {
-        var j = new BuildJob(); j.id = t.getUUID("Id"); j.owner = t.getUUID("Owner"); j.gun = t.getUUID("Gun"); j.drones = t.getInt("Drones"); j.budget = t.getInt("Budget");
-        j.launchTicks=t.getInt("LaunchTicks"); j.returnTicks=t.getInt("ReturnTicks");
+    public static BuildJob load(NBTTagCompound t) {
+        var j = new BuildJob(); j.id = t.getUniqueId("Id"); j.owner = t.getUniqueId("Owner"); j.gun = t.getUniqueId("Gun"); j.drones = t.getInteger("Drones"); j.budget = t.getInteger("Budget");
+        j.launchTicks=t.getInteger("LaunchTicks"); j.returnTicks=t.getInteger("ReturnTicks");
         j.sectional=t.getBoolean("Sections");
-        j.virtualDrones=t.getInt("VirtualDrones");
-        j.updatePart=t.getInt("UpdatePart");
-        j.updateCell=t.getInt("UpdateCell");
-        if(t.contains("MaterialFlow")) j.materials=MaterialFlow.load(t.getCompound("MaterialFlow"));
-        for(var id : t.getList("Parts",Tag.TAG_INT_ARRAY)) j.parts.add(NbtUtils.loadUUID(id)); return j;
+        j.virtualDrones=t.getInteger("VirtualDrones");
+        j.updatePart=t.getInteger("UpdatePart");
+        j.updateCell=t.getInteger("UpdateCell");
+        if(t.hasKey("MaterialFlow")) j.materials=MaterialFlow.load(t.getCompoundTag("MaterialFlow"));
+        for(var id : t.getTagList("Parts",10)) j.parts.add(NBTUtil.getUUIDFromTag((NBTTagCompound)id)); return j;
     }
 }

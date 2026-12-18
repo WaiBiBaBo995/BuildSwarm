@@ -1,51 +1,43 @@
 package com.pureneko.buildswarm.client;
 
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.pureneko.buildswarm.BuildSwarm;
 import java.io.IOException;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.renderer.PostChain;
-import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.client.renderer.GlStateManager;
+import net.minecraft.client.renderer.OpenGlHelper;
+import net.minecraft.client.shader.ShaderGroup;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.text.ITextComponent;
 
-/** The 1.20.1 Screen API does not yet expose the vanilla blur pass. */
 abstract class SwarmScreen extends Screen {
-    private PostChain blur;
-    private int targetWidth, targetHeight;
+    private ShaderGroup blur;
+    private int targetWidth,targetHeight;
     private boolean unavailable;
-
-    SwarmScreen(Component title) { super(title); }
+    SwarmScreen(ITextComponent title) { super(title); }
 
     protected void renderBlurredBackground(float partial) {
-        if (unavailable) return;
-        var target = minecraft.getMainRenderTarget();
+        if(unavailable||!OpenGlHelper.isFramebufferEnabled()||!OpenGlHelper.shadersSupported) return;
         try {
-            if (blur == null) {
-                blur = new PostChain(minecraft.getTextureManager(), minecraft.getResourceManager(),
-                    target, new ResourceLocation("shaders/post/blur.json"));
-                targetWidth = targetHeight = -1;
+            if(blur==null) {
+                blur=new ShaderGroup(minecraft.getTextureManager(),minecraft.getResourceManager(),
+                    minecraft.getFramebuffer(),new ResourceLocation("shaders/post/blur.json"));
+                targetWidth=targetHeight=-1;
             }
-            if (target.width != targetWidth || target.height != targetHeight) {
-                targetWidth = target.width;
-                targetHeight = target.height;
-                blur.resize(targetWidth, targetHeight);
+            if(targetWidth!=minecraft.displayWidth||targetHeight!=minecraft.displayHeight) {
+                targetWidth=minecraft.displayWidth;
+                targetHeight=minecraft.displayHeight;
+                blur.createBindFramebuffers(targetWidth,targetHeight);
             }
-            RenderSystem.disableDepthTest();
-            blur.process(partial);
-        } catch (IOException | com.google.gson.JsonParseException ex) {
-            unavailable = true;
-            BuildSwarm.LOG.warn("Unable to load the menu blur effect", ex);
+            GlStateManager.disableDepth();
+            blur.render(partial);
+        } catch(IOException|RuntimeException unavailableShader) {
+            unavailable=true;
         } finally {
-            target.bindWrite(true);
-            RenderSystem.enableDepthTest();
+            minecraft.getFramebuffer().bindFramebuffer(true);
+            GlStateManager.enableDepth();
+            GlStateManager.color(1,1,1,1);
         }
     }
-
     @Override public void removed() {
-        if (blur != null) {
-            blur.close();
-            blur = null;
-        }
+        if(blur!=null) { blur.deleteShaderGroup(); blur=null; }
         super.removed();
     }
 }

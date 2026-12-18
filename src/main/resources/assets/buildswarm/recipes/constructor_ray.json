@@ -1,0 +1,33 @@
+{
+  "type": "forge:ore_shaped",
+  "pattern": [
+    "ICI",
+    "RGR",
+    "ICI"
+  ],
+  "key": {
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "C": [
+      {
+        "item": "minecraft:gold_ingot"
+      },
+      {
+        "type": "forge:ore_dict",
+        "ore": "ingotCopper"
+      }
+    ],
+    "R": {
+      "item": "minecraft:redstone"
+    },
+    "G": {
+      "item": "minecraft:glass",
+      "data": 0
+    }
+  },
+  "result": {
+    "item": "buildswarm:constructor_ray",
+    "count": 1
+  }
+}

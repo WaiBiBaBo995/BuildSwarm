@@ -1,9 +1,10 @@
 package com.pureneko.buildswarm.server;
 
 import com.pureneko.buildswarm.util.UserMessageException;
-import java.util.List;
-import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.level.ServerPlayer;
+import java.util.*;
+import lombok.var;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.world.WorldServer;
 
 /**
  * Time-sliced undo of one oversized plain-block record. Mixed bills, machines and block entities
@@ -16,7 +17,7 @@ final class LargeUndo {
     private boolean paused;
 
     static boolean eligible(StructureRecord record) {
-        return record.glue.isEmpty() && record.simpleBlocks && record.placed==record.cells.size() && record.placed>THRESHOLD;
+        return record.simpleBlocks && record.placed==record.cells.size() && record.placed>THRESHOLD;
     }
 
     LargeUndo(int removed) {
@@ -25,12 +26,12 @@ final class LargeUndo {
 
     int removed() { return removed; }
 
-    static void begin(SwarmSavedData data,StructureRecord record,ServerPlayer player) {
-        if(!record.owner.equals(player.getUUID())||!record.refundable||!record.complete)
+    static void begin(SwarmSavedData data,StructureRecord record,EntityPlayerMP player) {
+        if(!record.owner.equals(player.getUniqueID())||!record.refundable||!record.complete)
             throw new UserMessageException("error.undo_invalid");
-        if(record.bounds.distanceToSqr(player.position())>64*64)
+        if(Legacy.distance(record.bounds,player.getPositionVector())>64*64)
             throw new UserMessageException("error.undo_range");
-        for(var pos:record.chunkSamples) if(!player.serverLevel().hasChunkAt(pos))
+        for(var pos:record.chunkSamples) if(!player.getServerWorld().isBlockLoaded(pos))
             throw new UserMessageException("error.undo_invalid");
         record.complete=false;
         record.undo=new LargeUndo(0);
@@ -39,22 +40,22 @@ final class LargeUndo {
         ServerActions.notice(player,"notice.undo_checking");
     }
 
-    static void tick(ServerLevel level,SwarmSavedData data) {
+    static void tick(WorldServer level,SwarmSavedData data) {
         if(data.undoing.isEmpty()) return;
-        for(var record:List.copyOf(data.undoing)) {
-            var player=level.getServer().getPlayerList().getPlayer(record.owner);
-            if(player==null || player.serverLevel()!=level || record.undo==null) continue;
+        for(var record:com.google.common.collect.ImmutableList.copyOf(data.undoing)) {
+            var player=level.getMinecraftServer().getPlayerList().getPlayerByUUID(record.owner);
+            if(player==null || player.getServerWorld()!=level || record.undo==null) continue;
             record.undo.advance(level,data,record,player);
         }
     }
 
-    private void advance(ServerLevel level,SwarmSavedData data,StructureRecord record,ServerPlayer player) {
+    private void advance(WorldServer level,SwarmSavedData data,StructureRecord record,EntityPlayerMP player) {
         if(retry>0) { retry--; return; }
-        if(player.isSpectator() || record.bounds.distanceToSqr(player.position())>64*64) {
+        if(player.isSpectator() || Legacy.distance(record.bounds,player.getPositionVector())>64*64) {
             stop(data,record,player,"error.undo_range");
             return;
         }
-        for(var pos:record.chunkSamples) if(!level.hasChunkAt(pos)) {
+        for(var pos:record.chunkSamples) if(!level.isBlockLoaded(pos)) {
             stop(data,record,player,"error.undo_invalid");
             return;
         }
@@ -68,7 +69,7 @@ final class LargeUndo {
             // Recheck the cleared prefix after a restart. Never pay out a second copy
             // if the saved world and the saved cursor disagree.
             if(preflight && checked<removed) {
-                if(!level.getBlockState(pos).isAir()) { stop(data,record,player,"error.undo_invalid"); return; }
+                if(!level.isAirBlock(pos)) { stop(data,record,player,"error.undo_invalid"); return; }
             } else {
                 // Complete the whole permission pass before deleting the first block.
                 // Check again on the actual deletion tick in case a claim changed.
@@ -88,7 +89,7 @@ final class LargeUndo {
                 if(i==0) data.changed();
                 if(++removed==record.placed) {
                     // A new job may have finished in the meantime. Keep its undo history.
-                    data.undo.remove(record.owner,List.of(record.id));
+                    data.undo.remove(record.owner,Arrays.asList(record.id));
                     data.remove(record);
                     InventoryTransaction.refund(player,record.paid);
                     ServerActions.notice(player,"notice.build_undone");
@@ -101,7 +102,7 @@ final class LargeUndo {
         paused=false;
     }
 
-    private void stop(SwarmSavedData data,StructureRecord record,ServerPlayer player,String reason) {
+    private void stop(SwarmSavedData data,StructureRecord record,EntityPlayerMP player,String reason) {
         if(removed==0) {
             // Rejection during validation leaves the entire original record available.
             record.complete=true;

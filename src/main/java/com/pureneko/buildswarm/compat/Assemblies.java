@@ -1,14 +1,15 @@
 package com.pureneko.buildswarm.compat;
 
+import lombok.var;
 import com.pureneko.buildswarm.data.*;
 import com.pureneko.buildswarm.server.WorldSafety;
 import com.pureneko.buildswarm.util.UserMessageException;
 import java.util.*;
-import net.minecraft.core.BlockPos;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraftforge.fml.ModList;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.world.WorldServer;
+import net.minecraft.block.state.IBlockState;
+import net.minecraftforge.fml.common.Loader;
 
 /** Optional adapters are loaded only on installations with the corresponding mod. */
 public final class Assemblies {
@@ -17,19 +18,13 @@ public final class Assemblies {
     // Calling register() in another mod's setup must not read a block registry still being populated.
     private static final class Builtins {
         static {
-            if(ModList.get().isLoaded("mekanism")) {
+            if(Loader.isModLoaded("mekanism")) {
                 try { register(new MekanismAdapter()); }
                 catch(LinkageError e) {
                     com.pureneko.buildswarm.BuildSwarm.LOG.warn("Mekanism multiblock API unavailable",e);
                 }
             }
-            if(ModList.get().isLoaded("create")) {
-                try { register(new WaterWheelAdapter()); }
-                catch(IllegalArgumentException | LinkageError e) {
-                    com.pureneko.buildswarm.BuildSwarm.LOG.warn("Large water wheel blocks unavailable",e);
-                }
-            }
-            if(ModList.get().isLoaded("immersiveengineering")) {
+            if(Loader.isModLoaded("immersiveengineering")) {
                 try { register(new ImmersiveAdapter()); register(new IEDummyAdapter()); }
                 catch(LinkageError e) {
                     com.pureneko.buildswarm.BuildSwarm.LOG.warn("Immersive Engineering assembly API unavailable",e);
@@ -50,7 +45,7 @@ public final class Assemblies {
         return ()->ADAPTERS.remove(adapter);
     }
 
-    public static AssemblyAdapter owner(BlockState state) {
+    public static AssemblyAdapter owner(IBlockState state) {
         Builtins.initialize();
         if(ADAPTERS.isEmpty()) return null;
         for(var adapter:ADAPTERS) if(adapter.owns(state)) return adapter;
@@ -63,30 +58,34 @@ public final class Assemblies {
         throw new UserMessageException("machine.unavailable",type.toString());
     }
 
-    public record Plan(Assembly assembly,AssemblyAdapter adapter,List<Cell> cells) {
-        public boolean formed(ServerLevel level) {
+    @lombok.Value @lombok.experimental.Accessors(fluent=true)
+    public static class Plan {
+        Assembly assembly;
+        AssemblyAdapter adapter;
+        List<Cell> cells;
+        public boolean formed(WorldServer level) {
             for(var cell:cells)
-                if(!level.hasChunkAt(cell.pos())||!adapter.matches(level,assembly,cell)) return false;
+                if(!level.isBlockLoaded(cell.pos())||!adapter.matches(level,assembly,cell)) return false;
             return true;
         }
     }
 
-    public static Plan resolve(ServerLevel level,Assembly assembly) {
+    public static Plan resolve(WorldServer level,Assembly assembly) {
         var adapter=adapter(assembly.type());
-        var cells=List.copyOf(adapter.layout(level,assembly));
+        var cells=com.google.common.collect.ImmutableList.copyOf(adapter.layout(level,assembly));
         if(cells.isEmpty()) throw invalid();
         var unique=new HashSet<BlockPos>();
-        for(var c:cells) if(c.state().isAir()||WorldSafety.special(c.state())||c.nbt()!=null||!unique.add(c.pos()))
+        for(var c:cells) if(c.state().getBlock()==net.minecraft.init.Blocks.AIR||WorldSafety.special(c.state())||c.nbt()!=null||!unique.add(c.pos()))
             throw invalid();
         return new Plan(assembly,adapter,cells);
     }
 
     // Require exact coverage: a raw wheel part or a formed machine cannot masquerade as ordinary blocks.
-    public static List<Plan> validate(ServerLevel level,List<Cell> cells,List<Assembly> references) {
+    public static List<Plan> validate(WorldServer level,List<Cell> cells,List<Assembly> references) {
         Builtins.initialize();
         if(references.isEmpty()) {
             if(!ADAPTERS.isEmpty()) for(var cell:cells) if(owner(cell.state())!=null) throw invalid();
-            return List.of();
+            return com.google.common.collect.ImmutableList.of();
         }
         var plans=new ArrayList<Plan>(references.size());
         var layout=new HashMap<BlockPos,Cell>();
@@ -108,11 +107,11 @@ public final class Assemblies {
         if(!layout.isEmpty()) throw invalid();
         // Keep a stable order across restores, including multiple machines inside one catalog record.
         plans.sort(Comparator.comparing(p->p.adapter().formsNeighbors(p.assembly())));
-        return List.copyOf(plans);
+        return com.google.common.collect.ImmutableList.copyOf(plans);
     }
 
-    private static boolean isWheelPart(BlockState state) {
-        return Assembly.WHEEL_PART.equals(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()));
+    private static boolean isWheelPart(IBlockState state) {
+        return Assembly.WHEEL_PART.equals(state.getBlock().getRegistryName());
     }
 
     public static UserMessageException invalid() { return new UserMessageException("machine.invalid"); }

@@ -1,47 +1,66 @@
 package com.pureneko.buildswarm.external;
 
+import com.google.common.collect.ImmutableList;
 import com.google.gson.JsonParser;
 import com.pureneko.buildswarm.util.UserMessageException;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
+import lombok.var;
 import net.minecraft.nbt.*;
-import net.minecraft.world.level.block.Mirror;
-import net.minecraft.world.level.block.Rotation;
+import net.minecraft.util.Mirror;
+import net.minecraft.util.Rotation;
+import net.minecraftforge.common.util.Constants.NBT;
 
 /** External formats remain independent of any client or mod class. Keep unknown IDs until the user resolves them. */
-public record ExternalBlueprint(String name,List<Region> regions) {
+@lombok.Value @lombok.experimental.Accessors(fluent=true)
+public class ExternalBlueprint {
+    String name;
+    List<Region> regions;
+
     public static final int MAX_BYTES=8*1024*1024;
     public static final int MAX_AXIS=512,MAX_BLOCKS=500_000;
     private static final long MAX_NBT=64L*1024*1024;
 
     @FunctionalInterface public interface Cell { void accept(int x,int y,int z,int palette); }
     @FunctionalInterface public interface Source { void visit(int[] min,int[] max,Cell cell); }
-    public record Region(String name,int[] origin,int[] size,ListTag palette,Source source,ListTag decor,ListTag glue,
-                         Mirror mirror,Rotation rotation) {
+    @lombok.Value @lombok.experimental.Accessors(fluent=true)
+    public static class Region {
+        String name;
+        int[] origin;
+        int[] size;
+        NBTTagList palette;
+        Source source;
+        NBTTagList decor;
+        NBTTagList glue;
+        Mirror mirror;
+        Rotation rotation;
+
         public boolean swapped() { return rotation==Rotation.CLOCKWISE_90||rotation==Rotation.COUNTERCLOCKWISE_90; }
         public int span(int axis) { return size[swapped()?2-axis:axis]; }
         // The stored anchor is world-specific. Only retain the orientation; the projection gets a fresh anchor.
         public int x(int x,int z) {
             if(mirror==Mirror.FRONT_BACK) x=size[0]-1-x;
             if(mirror==Mirror.LEFT_RIGHT) z=size[2]-1-z;
-            return origin[0]+switch(rotation) {
-                case NONE->x;
-                case CLOCKWISE_90->size[2]-1-z;
-                case CLOCKWISE_180->size[0]-1-x;
-                case COUNTERCLOCKWISE_90->z;
-            };
+            switch(rotation) {
+                case NONE: return origin[0]+x;
+                case CLOCKWISE_90: return origin[0]+size[2]-1-z;
+                case CLOCKWISE_180: return origin[0]+size[0]-1-x;
+                case COUNTERCLOCKWISE_90: return origin[0]+z;
+                default: throw invalid();
+            }
         }
         public int z(int x,int z) {
             if(mirror==Mirror.FRONT_BACK) x=size[0]-1-x;
             if(mirror==Mirror.LEFT_RIGHT) z=size[2]-1-z;
-            return origin[2]+switch(rotation) {
-                case NONE->z;
-                case CLOCKWISE_90->x;
-                case CLOCKWISE_180->size[2]-1-z;
-                case COUNTERCLOCKWISE_90->size[0]-1-x;
-            };
+            switch(rotation) {
+                case NONE: return origin[2]+z;
+                case CLOCKWISE_90: return origin[2]+x;
+                case CLOCKWISE_180: return origin[2]+size[2]-1-z;
+                case COUNTERCLOCKWISE_90: return origin[2]+size[0]-1-x;
+                default: throw invalid();
+            }
         }
     }
 
@@ -57,90 +76,90 @@ public record ExternalBlueprint(String name,List<Region> regions) {
         byte[] data=readFile(path);
         if(file.toLowerCase(Locale.ROOT).endsWith(".json")) return gadgets(new String(data,StandardCharsets.UTF_8),name);
         var tag=compressed(data);
-        if(tag.contains("Regions")) return litematica(tag,name);
+        if(tag.hasKey("Regions")) return litematica(tag,name);
         return create(structure(tag,name));
     }
 
     static byte[] readFile(Path path) throws IOException {
         if(!Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS)) throw invalid();
         if(Files.size(path)>MAX_BYTES) throw large();
-        try(var in=Files.newInputStream(path,LinkOption.NOFOLLOW_LINKS)) {
-            var data=in.readNBytes(MAX_BYTES+1);
+        try(InputStream in=Files.newInputStream(path,LinkOption.NOFOLLOW_LINKS)) {
+            byte[] data=com.google.common.io.ByteStreams.toByteArray(com.google.common.io.ByteStreams.limit(in,MAX_BYTES+1L));
             if(data.length>MAX_BYTES) throw large();
             return data;
         }
     }
 
-    static CompoundTag compressed(byte[] data) throws IOException {
+    static NBTTagCompound compressed(byte[] data) throws IOException {
         return com.pureneko.buildswarm.util.LimitedNbt.read(new ByteArrayInputStream(data),MAX_NBT);
     }
 
     /** Vanilla structure format, including Create. Only this normalized representation may leave the server. */
-    static CompoundTag structure(CompoundTag input,String name) {
-        var result=new CompoundTag();
+    static NBTTagCompound structure(NBTTagCompound input,String name) {
+        var result=new NBTTagCompound();
         int[] size=vector(input,"size");
         for(int i:size) if(i<1||i>32_000_000) throw invalid();
-        result.putIntArray("size",size);
-        result.putString("name",name);
-        var raw=input.getList("palette",Tag.TAG_COMPOUND);
-        if(raw.isEmpty()) raw=input.getList("palettes",Tag.TAG_LIST).getList(0);
+        result.setIntArray("size",size);
+        result.setString("name",name);
+        var raw=input.getTagList("palette",NBT.TAG_COMPOUND);
+        if(raw.isEmpty()) raw=(NBTTagList)input.getTagList("palettes",NBT.TAG_LIST).get(0);
         var palette=palette(raw);
-        result.put("palette",palette);
-        var decor=new ListTag();
-        var list=input.getList("blocks",Tag.TAG_COMPOUND);
+        result.setTag("palette",palette);
+        var decor=new NBTTagList();
+        var list=input.getTagList("blocks",NBT.TAG_COMPOUND);
         if(list.isEmpty()) throw invalid();
-        int[] blocks=new int[list.size()*4];
+        int[] blocks=new int[list.tagCount()*4];
         int n=0;
         for(var value:list) {
-            var block=(CompoundTag)value;
+            var block=(NBTTagCompound)value;
             int[] pos=vector(block,"pos");
-            int state=block.getInt("state");
-            if(!block.contains("state",Tag.TAG_INT)||state<0||state>=palette.size()) throw invalid();
+            int state=block.getInteger("state");
+            if(!block.hasKey("state",NBT.TAG_INT)||state<0||state>=palette.tagCount()) throw invalid();
             for(int i=0;i<3;i++) {
                 if(pos[i]<0||pos[i]>=size[i]) throw invalid();
                 blocks[n++]=pos[i];
             }
             blocks[n++]=state;
-            if(block.contains("nbt",Tag.TAG_COMPOUND)) {
-                var data=ExternalDecoration.read(block.getCompound("nbt"),pos[0],pos[1],pos[2]);
-                if(!data.isEmpty()) decor.add(data);
+            if(block.hasKey("nbt",NBT.TAG_COMPOUND)) {
+                var data=ExternalDecoration.read(block.getCompoundTag("nbt"),pos[0],pos[1],pos[2]);
+                if(!data.isEmpty()) decor.appendTag(data);
             }
         }
-        var glue=new ListTag();
-        for(var value:input.getList("entities",Tag.TAG_COMPOUND)) {
-            var entity=(CompoundTag)value;
-            ExternalDecoration.glue(glue,entity.getCompound("nbt"),entity.getList("pos",Tag.TAG_DOUBLE),0,0,0);
+        var glue=new NBTTagList();
+        for(var value:input.getTagList("entities",NBT.TAG_COMPOUND)) {
+            var entity=(NBTTagCompound)value;
+            ExternalDecoration.glue(glue,entity.getCompoundTag("nbt"),entity.getTagList("pos",NBT.TAG_DOUBLE),0,0,0);
         }
-        result.putIntArray("blocks",blocks);
-        result.put("decor",decor);
-        result.put("glue",glue);
+        result.setIntArray("blocks",blocks);
+        result.setTag("decor",decor);
+        result.setTag("glue",glue);
         return result;
     }
 
-    public static ExternalBlueprint create(CompoundTag data) {
+    public static ExternalBlueprint create(NBTTagCompound data) {
         String name=data.getString("name");
         int[] size=data.getIntArray("size"),blocks=data.getIntArray("blocks");
         if(size.length!=3||blocks.length%4!=0||blocks.length==0) throw invalid();
         Source source=(min,max,consumer)->{
             for(int i=0;i<blocks.length;i+=4) consumer.accept(blocks[i],blocks[i+1],blocks[i+2],blocks[i+3]);
         };
-        var region=new Region(name,new int[3],size,data.getList("palette",Tag.TAG_COMPOUND),source,
-            data.getList("decor",Tag.TAG_COMPOUND),data.getList("glue",Tag.TAG_INT_ARRAY),
-            data.contains("mirror")?Mirror.valueOf(data.getString("mirror")):Mirror.NONE,
-            data.contains("rotation")?Rotation.valueOf(data.getString("rotation")):Rotation.NONE);
-        return new ExternalBlueprint(name,List.of(region));
+        var region=new Region(name,new int[3],size,data.getTagList("palette",NBT.TAG_COMPOUND),source,
+            data.getTagList("decor",NBT.TAG_COMPOUND),data.getTagList("glue",NBT.TAG_INT_ARRAY),
+            data.hasKey("mirror")?Mirror.valueOf(data.getString("mirror")):Mirror.NONE,
+            data.hasKey("rotation")?Rotation.valueOf(data.getString("rotation")):Rotation.NONE);
+        return new ExternalBlueprint(name,Arrays.asList(region));
     }
 
-    static ExternalBlueprint litematica(CompoundTag input,String fallback) {
-        int version=input.getInt("Version");
+    static ExternalBlueprint litematica(NBTTagCompound input,String fallback) {
+        int version=input.getInteger("Version");
         if(version<4||version>7) throw new UserMessageException("external.version",version);
-        var regions=input.getCompound("Regions");
+        var regions=input.getCompoundTag("Regions");
         if(regions.isEmpty()) throw invalid();
-        if(regions.size()>4096) throw large();
+        if(regions.getKeySet().size()>4096) throw large();
         var all=new ArrayList<Region>();
-        for(var key:new TreeSet<>(regions.getAllKeys())) {
-            var tag=regions.getCompound(key);
-            int[] origin=xyz(tag.getCompound("Position"),"xyz"),size=xyz(tag.getCompound("Size"),"xyz");
+        for(var key:new TreeSet<>(regions.getKeySet())) {
+            var tag=regions.getCompoundTag(key);
+            int[] origin=xyz(tag.getCompoundTag("Position"),"xyz"),size=xyz(tag.getCompoundTag("Size"),"xyz");
             int[] delta=new int[3];
             for(int i=0;i<3;i++) {
                 if(size[i]==0||Math.abs((long)size[i])>32_000_000||Math.abs((long)origin[i])>32_000_000) throw invalid();
@@ -149,27 +168,46 @@ public record ExternalBlueprint(String name,List<Region> regions) {
                 size[i]=Math.abs(size[i]);
                 origin[i]-=delta[i];
             }
-            var palette=palette(tag.getList("BlockStatePalette",Tag.TAG_COMPOUND));
-            long[] states=tag.getLongArray("BlockStates");
-            int bits=Math.max(2,32-Integer.numberOfLeadingZeros(palette.size()-1));
+            var palette=palette(tag.getTagList("BlockStatePalette",NBT.TAG_COMPOUND));
+            long[] states=longs(tag.getTag("BlockStates"));
+            int bits=Math.max(2,32-Integer.numberOfLeadingZeros(palette.tagCount()-1));
             long volume=volume(size);
             if(states.length!=(volume*bits+63)/64) throw invalid();
-            var decor=new ListTag();
-            for(var item:tag.getList("TileEntities",Tag.TAG_COMPOUND)) {
-                var be=(CompoundTag)item;
+            var decor=new NBTTagList();
+            for(var item:tag.getTagList("TileEntities",NBT.TAG_COMPOUND)) {
+                var be=(NBTTagCompound)item;
                 int[] p=xyz(be,"xyz");
                 var entry=ExternalDecoration.read(be,p[0],p[1],p[2]);
-                if(!entry.isEmpty()) decor.add(entry);
+                if(!entry.isEmpty()) decor.appendTag(entry);
             }
-            var glue=new ListTag();
-            for(var item:tag.getList("Entities",Tag.TAG_COMPOUND)) {
-                var entity=(CompoundTag)item;
-                ExternalDecoration.glue(glue,entity,entity.getList("Pos",Tag.TAG_DOUBLE),delta[0],delta[1],delta[2]);
+            var glue=new NBTTagList();
+            for(var item:tag.getTagList("Entities",NBT.TAG_COMPOUND)) {
+                var entity=(NBTTagCompound)item;
+                ExternalDecoration.glue(glue,entity,entity.getTagList("Pos",NBT.TAG_DOUBLE),delta[0],delta[1],delta[2]);
             }
             all.add(new Region(key,origin,size,palette,dense(size,i->packed(states,bits,i),true),decor,glue,Mirror.NONE,Rotation.NONE));
         }
-        String name=input.getCompound("Metadata").getString("Name");
-        return new ExternalBlueprint(name.isBlank()?fallback:name,List.copyOf(all));
+        String name=input.getCompoundTag("Metadata").getString("Name");
+        return new ExternalBlueprint(name.trim().isEmpty()?fallback:name,ImmutableList.copyOf(all));
+    }
+
+    // 1.12 can read the long-array NBT type, but has no public accessor for its contents.
+    private static long[] longs(NBTBase tag) {
+        if(!(tag instanceof NBTTagLongArray)) throw invalid();
+        try {
+            NBTTagCompound wrapper=new NBTTagCompound();
+            wrapper.setTag("L",tag);
+            ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+            CompressedStreamTools.write(wrapper,new DataOutputStream(bytes));
+            DataInputStream data=new DataInputStream(new ByteArrayInputStream(bytes.toByteArray()));
+            data.readByte(); data.readUTF(); // root compound
+            data.readByte(); data.readUTF(); // sole long-array field
+            int count=data.readInt();
+            if(count<0||count>MAX_NBT/Long.BYTES) throw large();
+            long[] result=new long[count];
+            for(int i=0;i<count;i++) result[i]=data.readLong();
+            return result;
+        } catch(IOException broken) { throw invalid(); }
     }
 
     // Litematica uses a continuous bit stream, including entries that straddle two longs.
@@ -184,27 +222,27 @@ public record ExternalBlueprint(String name,List<Region> regions) {
     public static ExternalBlueprint gadgets(String json,String fallback) {
         if(json.length()>MAX_BYTES||json.getBytes(StandardCharsets.UTF_8).length>MAX_BYTES) throw large();
         checkDepth(json);
-        var obj=JsonParser.parseString(json).getAsJsonObject();
+        var obj=new JsonParser().parse(json).getAsJsonObject();
         if(!obj.has("statePosArrayList")) throw new UserMessageException("external.bg_invalid");
         String snbt=obj.get("statePosArrayList").getAsString();
         checkDepth(snbt);
-        CompoundTag data;
-        try { data=TagParser.parseTag(snbt); }
-        catch(com.mojang.brigadier.exceptions.CommandSyntaxException e) { throw invalid(); }
+        NBTTagCompound data;
+        try { data=JsonToNBT.getTagFromJson(snbt); }
+        catch(NBTException e) { throw invalid(); }
         String name=obj.has("name")?obj.get("name").getAsString():fallback;
-        if(name.isBlank()) name=fallback;
-        int[] start=xyz(data.getCompound("startpos"),"XYZ"),end=xyz(data.getCompound("endpos"),"XYZ"),size=new int[3];
+        if(name.trim().isEmpty()) name=fallback;
+        int[] start=xyz(data.getCompoundTag("startpos"),"XYZ"),end=xyz(data.getCompoundTag("endpos"),"XYZ"),size=new int[3];
         for(int i=0;i<3;i++) {
             long span=Math.abs((long)end[i]-start[i])+1;
             if(span>32_000_000) throw large();
             size[i]=(int)span;
         }
-        var palette=palette(data.getList("blockstatemap",Tag.TAG_COMPOUND));
+        var palette=palette(data.getTagList("blockstatemap",NBT.TAG_COMPOUND));
         var states=data.getIntArray("statelist");
         if(volume(size)!=states.length) throw invalid();
         var region=new Region(name,new int[3],size,palette,dense(size,i->states[i],false),
-            new ListTag(),new ListTag(),Mirror.NONE,Rotation.NONE);
-        return new ExternalBlueprint(name,List.of(region));
+            new NBTTagList(),new NBTTagList(),Mirror.NONE,Rotation.NONE);
+        return new ExternalBlueprint(name,Arrays.asList(region));
     }
 
     private static long volume(int[] size) {
@@ -223,39 +261,40 @@ public record ExternalBlueprint(String name,List<Region> regions) {
         };
     }
 
-    private static ListTag palette(ListTag input) {
-        if(input.isEmpty()||input.size()>65536) throw invalid();
-        var result=new ListTag();
+    private static NBTTagList palette(NBTTagList input) {
+        if(input.isEmpty()||input.tagCount()>65536) throw invalid();
+        var result=new NBTTagList();
         for(var value:input) {
-            if(!(value instanceof CompoundTag state)) throw invalid();
+            if(!(value instanceof NBTTagCompound)) throw invalid();
+            NBTTagCompound state=(NBTTagCompound)value;
             String name=state.getString("Name");
-            if(name.isBlank()||name.length()>256) throw invalid();
-            var clean=new CompoundTag();
-            clean.putString("Name",name);
-            var props=state.getCompound("Properties");
-            if(props.size()>128) throw invalid();
-            for(String key:props.getAllKeys())
-                if(!props.contains(key,Tag.TAG_STRING)||key.length()>128||props.getString(key).length()>256) throw invalid();
-            if(!props.isEmpty()) clean.put("Properties",props);
-            result.add(clean);
+            if(name.trim().isEmpty()||name.length()>256) throw invalid();
+            var clean=new NBTTagCompound();
+            clean.setString("Name",name);
+            var props=state.getCompoundTag("Properties");
+            if(props.getKeySet().size()>128) throw invalid();
+            for(String key:props.getKeySet())
+                if(!props.hasKey(key,NBT.TAG_STRING)||key.length()>128||props.getString(key).length()>256) throw invalid();
+            if(!props.isEmpty()) clean.setTag("Properties",props);
+            result.appendTag(clean);
         }
         return result;
     }
 
-    private static int[] vector(CompoundTag data,String key) {
+    private static int[] vector(NBTTagCompound data,String key) {
         int[] a=data.getIntArray(key);
         if(a.length==3) return a;
-        var list=data.getList(key,Tag.TAG_INT);
-        if(list.size()!=3) throw invalid();
-        return new int[]{list.getInt(0),list.getInt(1),list.getInt(2)};
+        var list=data.getTagList(key,NBT.TAG_INT);
+        if(list.tagCount()!=3) throw invalid();
+        return new int[]{list.getIntAt(0),list.getIntAt(1),list.getIntAt(2)};
     }
 
-    private static int[] xyz(CompoundTag data,String keys) {
+    private static int[] xyz(NBTTagCompound data,String keys) {
         int[] a=new int[3];
         for(int i=0;i<3;i++) {
             var key=keys.substring(i,i+1);
-            if(!data.contains(key,Tag.TAG_INT)) throw invalid();
-            a[i]=data.getInt(key);
+            if(!data.hasKey(key,NBT.TAG_INT)) throw invalid();
+            a[i]=data.getInteger(key);
         }
         return a;
     }

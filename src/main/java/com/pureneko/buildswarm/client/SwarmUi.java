@@ -1,12 +1,9 @@
 package com.pureneko.buildswarm.client;
 
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.sounds.SoundManager;
-import net.minecraft.network.chat.Component;
+import lombok.var;
+import net.minecraft.client.audio.SoundHandler;
+import net.minecraft.util.text.ITextComponent;
+import net.minecraft.util.text.TextComponentString;
 
 /** Pixel-aligned controls shared by the construction terminal and its secondary screens. */
 public final class SwarmUi {
@@ -27,14 +24,14 @@ public final class SwarmUi {
         }
     }
 
-    public static void window(GuiGraphics g,Font font,int x,int y,int w,int h,Component title) {
+    public static void window(GuiGraphics g,Font font,int x,int y,int w,int h,ITextComponent title) {
         g.fill(x+3,y+4,x+w+3,y+h+4,0x55000000);
         box(g,x,y,w,h,PANEL,0xFF505B67);
         g.fill(x+1,y+1,x+w-1,y+24,0xFF242C35);
         g.fill(x+1,y+24,x+w-1,y+25,LINE);
         g.fill(x+1,y+1,x+43,y+2,AMBER);
         mark(g,x+8,y+7,AMBER);
-        g.drawString(font,font.plainSubstrByWidth(title.getString(),w-38),x+28,y+8,TEXT,false);
+        g.drawString(font,font.plainSubstrByWidth(title.getUnformattedText(),w-38),x+28,y+8,TEXT,false);
     }
 
     public static void face(GuiGraphics g,int x,int y,int w,int h,boolean primary,boolean enabled,boolean hover) {
@@ -53,20 +50,20 @@ public final class SwarmUi {
         }
     }
 
-    public static Button button(int x,int y,int w,int h,Component label,boolean primary,Button.OnPress action) {
-        return new Button(x,y,w,h,label,action,text->text.get()) {
+    public static Button button(int x,int y,int w,int h,ITextComponent label,boolean primary,Button.OnPress action) {
+        return new Button(x,y,w,h,label,action) {
             @Override protected void renderWidget(GuiGraphics g,int mx,int my,float partial) {
                 face(g,getX(),getY(),getWidth(),getHeight(),primary,active,isHoveredOrFocused());
-                var font=Minecraft.getInstance().font;
-                String text=font.plainSubstrByWidth(getMessage().getString(),getWidth()-6);
+                var font=Font.DEFAULT;
+                String text=font.plainSubstrByWidth(getMessage().getUnformattedText(),getWidth()-6);
                 g.drawString(font,text,getX()+(getWidth()-font.width(text))/2,getY()+(getHeight()-8)/2,
                     !active?0xFF82909D:primary?DEEP:TEXT,false);
             }
-            @Override public void playDownSound(SoundManager sound) { ClientSound.click(); }
+            @Override public void playDownSound(SoundHandler sound) { ClientSound.click(); }
         };
     }
 
-    static EditBox input(Font font,int x,int y,int w,int h,Component label) {
+    static EditBox input(Font font,int x,int y,int w,int h,ITextComponent label) {
         var field=new EditBox(font,x,y,w,h,label) {
             @Override public void renderWidget(GuiGraphics g,int mx,int my,float partial) {
                 box(g,getX(),getY(),getWidth(),getHeight(),DEEP,isFocused()?CYAN:isHovered()?0xFF607180:LINE);
@@ -81,11 +78,11 @@ public final class SwarmUi {
         field.setBordered(false);
         field.setTextColor(TEXT);
         field.setTextColorUneditable(MUTED);
-        field.setHint(Component.literal(font.plainSubstrByWidth(label.getString(),w-8)));
+        field.setHint(new TextComponentString(font.plainSubstrByWidth(label.getUnformattedText(),w-8)));
         return field;
     }
 
-    static void right(GuiGraphics g,Font font,Component text,int right,int y,int color) {
+    static void right(GuiGraphics g,Font font,ITextComponent text,int right,int y,int color) {
         g.drawString(font,text,right-font.width(text),y,color,false);
     }
 

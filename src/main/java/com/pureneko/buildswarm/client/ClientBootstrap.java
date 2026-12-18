@@ -1,46 +1,47 @@
 package com.pureneko.buildswarm.client;
 
-import com.mojang.blaze3d.platform.InputConstants;
-import com.pureneko.buildswarm.*;
+import com.pureneko.buildswarm.BuildSwarm;
 import com.pureneko.buildswarm.item.ConstructorRayItem;
 import com.pureneko.buildswarm.network.Network;
-import net.minecraft.client.*;
-import net.minecraft.client.renderer.item.ItemProperties;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
-import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
-import net.minecraftforge.client.event.*;
-import net.minecraftforge.client.gui.overlay.VanillaGuiOverlay;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.block.model.ModelResourceLocation;
+import net.minecraft.client.settings.KeyBinding;
+import net.minecraft.item.Item;
+import net.minecraftforge.client.event.ModelRegistryEvent;
+import net.minecraftforge.client.model.ModelLoader;
 import net.minecraftforge.client.settings.*;
-import org.lwjgl.glfw.GLFW;
+import net.minecraftforge.fml.client.registry.ClientRegistry;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
+import net.minecraftforge.fml.relauncher.Side;
+import org.lwjgl.input.Keyboard;
 
-@EventBusSubscriber(modid=BuildSwarm.ID,bus=EventBusSubscriber.Bus.MOD,value=Dist.CLIENT)
+@Mod.EventBusSubscriber(modid=BuildSwarm.ID,value=Side.CLIENT)
 public final class ClientBootstrap {
-    public static final KeyMapping DEVELOPER=key("developer",GLFW.GLFW_KEY_UNKNOWN,false);
-    private static KeyMapping key(String name,int code,boolean control) { return new KeyMapping("key.buildswarm."+name,KeyConflictContext.IN_GAME,control?KeyModifier.CONTROL:KeyModifier.NONE,InputConstants.Type.KEYSYM,code,"key.categories.buildswarm"); }
-    public static final KeyMapping LOCK=key("lock",GLFW.GLFW_KEY_H,false),MODE=key("mode",GLFW.GLFW_KEY_R,false),DEMOLISH=key("demolish",GLFW.GLFW_KEY_X,true),UNDO=key("undo",GLFW.GLFW_KEY_Z,true),COPY=key("copy",GLFW.GLFW_KEY_C,true),PASTE=key("paste",GLFW.GLFW_KEY_V,true);
-    public static final KeyMapping UP=key("up",GLFW.GLFW_KEY_PAGE_UP,false),DOWN=key("down",GLFW.GLFW_KEY_PAGE_DOWN,false),FORWARD=key("forward",GLFW.GLFW_KEY_UP,false),BACK=key("back",GLFW.GLFW_KEY_DOWN,false),LEFT=key("left",GLFW.GLFW_KEY_LEFT,false),RIGHT=key("right",GLFW.GLFW_KEY_RIGHT,false);
-    @SubscribeEvent public static void shaders(RegisterShadersEvent event) throws java.io.IOException {
-        var shader = new net.minecraft.client.renderer.ShaderInstance(event.getResourceProvider(), BuildSwarm.id("mode_wheel"),
-            com.mojang.blaze3d.vertex.DefaultVertexFormat.POSITION_TEX);
-        event.registerShader(shader, loaded -> ModeWheelRender.shader = loaded);
-        var scan=new net.minecraft.client.renderer.ShaderInstance(event.getResourceProvider(), BuildSwarm.id("scan_beam"),
-            com.mojang.blaze3d.vertex.DefaultVertexFormat.POSITION_TEX_COLOR);
-        event.registerShader(scan, loaded -> ScanBeam.shader=loaded);
+    // Forge increments a binding's pending press count even if nothing polls it that tick.
+    // Ignore Ray shortcuts outside their context so an old Ctrl+Z cannot trigger on equip.
+    private static final IKeyConflictContext HOLDING_RAY=new IKeyConflictContext() {
+        public boolean isActive() { return KeyConflictContext.IN_GAME.isActive()&&ClientInput.holding(); }
+        public boolean conflicts(IKeyConflictContext other) { return other==this||KeyConflictContext.IN_GAME.conflicts(other); }
+    };
+    public static final KeyBinding DEVELOPER=new KeyBinding("key.buildswarm.developer",KeyConflictContext.IN_GAME,
+        Keyboard.KEY_NONE,"key.categories.buildswarm");
+    private static KeyBinding key(String name,int code,boolean control) {
+        return new KeyBinding("key.buildswarm."+name,HOLDING_RAY,control?KeyModifier.CONTROL:KeyModifier.NONE,code,"key.categories.buildswarm");
     }
-    @SubscribeEvent public static void setup(FMLClientSetupEvent event) {
-        event.enqueueWork(()->{
-            Network.clientReceiver=ClientState::receive;
-            ConstructorRayItem.openMenu=()->Minecraft.getInstance().setScreen(new BuildScreen());
-            // The hotbar and hand render the same stack. Identical spare tools must keep the build model.
-            ItemProperties.register(BuildSwarm.RAY.get(),BuildSwarm.id("demolish"),(stack,level,entity,seed)->
-                RaySwitch.redModel(entity,stack)?1.0F:0.0F);
-        });
+    public static final KeyBinding LOCK=key("lock",Keyboard.KEY_H,false),MODE=key("mode",Keyboard.KEY_R,false),DEMOLISH=key("demolish",Keyboard.KEY_X,true),UNDO=key("undo",Keyboard.KEY_Z,true),COPY=key("copy",Keyboard.KEY_C,true),PASTE=key("paste",Keyboard.KEY_V,true);
+    public static final KeyBinding UP=key("up",Keyboard.KEY_PRIOR,false),DOWN=key("down",Keyboard.KEY_NEXT,false),FORWARD=key("forward",Keyboard.KEY_UP,false),BACK=key("back",Keyboard.KEY_DOWN,false),LEFT=key("left",Keyboard.KEY_LEFT,false),RIGHT=key("right",Keyboard.KEY_RIGHT,false);
+    @SubscribeEvent public static void models(ModelRegistryEvent event) {
+        for(Item item:new Item[]{BuildSwarm.RAY.get(),BuildSwarm.DRONE.get()})
+            ModelLoader.setCustomModelResourceLocation(item,0,new ModelResourceLocation(item.getRegistryName(),"inventory"));
+        BuildSwarm.RAY.get().addPropertyOverride(BuildSwarm.id("demolish"),
+            (stack,world,entity)->RaySwitch.redModel(entity,stack)?1F:0F);
     }
-    @SubscribeEvent public static void keys(RegisterKeyMappingsEvent event) { for(var k:new KeyMapping[]{LOCK,MODE,DEMOLISH,UNDO,COPY,PASTE,UP,DOWN,FORWARD,BACK,LEFT,RIGHT,DEVELOPER}) event.register(k); }
-    @SubscribeEvent public static void hud(RegisterGuiOverlaysEvent event) {
-        event.registerAbove(VanillaGuiOverlay.AIR_LEVEL.id(),"tool_status",(gui,graphics,tick,width,height) -> ClientGui.status(gui,graphics));
-        event.registerAboveAll("controls",(gui,graphics,tick,width,height) -> ClientGui.render(gui,graphics));
+
+    public static void init() {
+        Network.clientReceiver=ClientState::receive;
+        ConstructorRayItem.openMenu=()->Minecraft.getMinecraft().displayGuiScreen(new BuildScreen());
+        for(KeyBinding binding:new KeyBinding[]{LOCK,MODE,DEMOLISH,UNDO,COPY,PASTE,UP,DOWN,FORWARD,BACK,LEFT,RIGHT,DEVELOPER})
+            ClientRegistry.registerKeyBinding(binding);
     }
 }

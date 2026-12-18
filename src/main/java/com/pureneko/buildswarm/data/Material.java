@@ -1,140 +1,107 @@
 package com.pureneko.buildswarm.data;
 
 import com.google.gson.*;
-import com.mojang.serialization.Codec;
-import com.mojang.serialization.DataResult;
-import com.mojang.serialization.DynamicOps;
-import com.mojang.serialization.JsonOps;
-import com.mojang.serialization.MapCodec;
-import com.mojang.serialization.MapLike;
-import com.mojang.serialization.codecs.OptionalFieldCodec;
-import com.mojang.serialization.codecs.RecordCodecBuilder;
-import net.minecraft.network.chat.Component;
 import java.util.*;
-import net.minecraft.core.*;
-import net.minecraft.nbt.TagParser;
-import net.minecraft.core.registries.*;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.NbtOps;
-import net.minecraft.nbt.Tag;
-import net.minecraft.resources.*;
-import net.minecraft.tags.TagKey;
-import net.minecraft.world.item.*;
+import net.minecraft.init.Items;
+import net.minecraft.item.*;
+import net.minecraft.nbt.*;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.text.*;
+import net.minecraftforge.oredict.OreDictionary;
+import net.minecraftforge.fml.common.registry.ForgeRegistries;
 
-public record Material(String id, int count, CompoundTag components) {
-    private record Fields(Optional<ResourceLocation> item, Optional<ResourceLocation> tag, int count, CompoundTag components) {}
+/** Keep the legacy item subtype in the material identity, including when the editor changes quantities. */
+@lombok.Value @lombok.experimental.Accessors(fluent=true)
+public class Material {
+    String id;
+    int count;
+    NBTTagCompound components;
 
-    // DFU 6's optionalFieldOf silently treats a decoding error as an absent field.
-    // Apply this at both levels so a bad NBT predicate cannot relax or remove a recipe cost.
-    static class StrictOptionalField<A> extends OptionalFieldCodec<A> {
-        private final String key;
-        private final Codec<A> codec;
-
-        StrictOptionalField(String key, Codec<A> codec) {
-            super(key, codec);
-            this.key = key;
-            this.codec = codec;
-        }
-
-        @Override public <T> DataResult<Optional<A>> decode(DynamicOps<T> ops, MapLike<T> input) {
-            T value = input.get(key);
-            if (value != null) return codec.parse(ops, value).map(Optional::of);
-            // JsonOps.get also returns null for a key whose value is explicitly null.
-            if (hasKey(ops, input, key)) return DataResult.error(() -> "Invalid null for " + key);
-            return DataResult.success(Optional.empty());
-        }
+    public Material(String id,int count,NBTTagCompound components) {
+        if(count<1 || count>1000000) throw new IllegalArgumentException("Invalid material count");
+        this.id=id; this.count=count; this.components=Objects.requireNonNull(components);
     }
-
-    private static <T> boolean hasKey(DynamicOps<T> ops, MapLike<T> input, String key) {
-        T name = ops.createString(key);
-        return input.entries().anyMatch(entry -> name.equals(entry.getFirst()));
-    }
-
-    // Typed SNBT preserves numeric widths and arrays when exporting JSON for a data pack.
-    private static final Codec<CompoundTag> SNBT = Codec.STRING.comapFlatMap(text -> {
-        try { return DataResult.success(TagParser.parseTag(text)); }
-        catch (com.mojang.brigadier.exceptions.CommandSyntaxException ex) {
-            return DataResult.error(ex::getMessage);
-        }
-    }, CompoundTag::toString);
-    private static final MapCodec<Optional<CompoundTag>> NBT = new StrictOptionalField<>("nbt", SNBT) {
-        @Override public <T> DataResult<Optional<CompoundTag>> decode(DynamicOps<T> ops, MapLike<T> input) {
-            if (hasKey(ops, input, "components")) {
-                return DataResult.error(() -> "Convert 'components' to 1.20.1 SNBT in the 'nbt' string");
-            }
-            return super.decode(ops, input).mapError(message -> "Expected an SNBT compound string in 'nbt': " + message);
-        }
-    };
-    private static final Codec<Fields> FIELDS = RecordCodecBuilder.create(instance -> instance.group(
-        ResourceLocation.CODEC.optionalFieldOf("item").forGetter(Fields::item),
-        ResourceLocation.CODEC.optionalFieldOf("tag").forGetter(Fields::tag),
-        Codec.intRange(1, 1_000_000).fieldOf("count").forGetter(Fields::count),
-        NBT.xmap(value -> value.orElseGet(CompoundTag::new), tag -> tag.isEmpty() ? Optional.empty() : Optional.of(tag))
-            .forGetter(Fields::components)
-    ).apply(instance, Fields::new));
-    public static final Codec<Material> CODEC = FIELDS.comapFlatMap(fields -> {
-        if (fields.item().isPresent() == fields.tag().isPresent()) return DataResult.error(() -> "Specify exactly one of item or tag");
-        if (fields.item().isPresent() && !BuiltInRegistries.ITEM.containsKey(fields.item().get())) {
-            return DataResult.error(() -> "Unknown material: " + fields.item().get());
-        }
-        String id = fields.item().map(ResourceLocation::toString).orElseGet(() -> "#" + fields.tag().orElseThrow());
-        return DataResult.success(new Material(id, fields.count(), fields.components()));
-    }, material -> {
-        boolean tag = material.id.startsWith("#");
-        var id = new ResourceLocation(tag ? material.id.substring(1) : material.id);
-        return new Fields(tag ? Optional.empty() : Optional.of(id), tag ? Optional.of(id) : Optional.empty(), material.count, material.components);
-    });
-    private static final Codec<List<Material>> LIST_CODEC = CODEC.listOf();
-
-    public static void writeList(CompoundTag tag, String key, List<Material> materials, HolderLookup.Provider lookup) {
-        var ops = NbtOps.INSTANCE;
-        tag.put(key, LIST_CODEC.encodeStart(ops, materials).getOrThrow(false, message -> {}));
-    }
-
-    public static List<Material> readList(CompoundTag tag, String key, HolderLookup.Provider lookup) {
-        // Previously saved blueprints stored one JSON string rather than an NBT list.
-        if (tag.contains(key, Tag.TAG_STRING)) {
-            var ops = JsonOps.INSTANCE;
-            return LIST_CODEC.parse(ops, JsonParser.parseString(tag.getString(key))).getOrThrow(false, message -> {});
-        }
-        if (!tag.contains(key, Tag.TAG_LIST)) throw new IllegalArgumentException("Missing material list: " + key);
-        return LIST_CODEC.parse(NbtOps.INSTANCE, tag.get(key)).getOrThrow(false, message -> {});
-    }
-
-    public Component displayName() {
-        if (!id.startsWith("#")) return icon().getHoverName();
-        var tag = new ResourceLocation(id.substring(1));
-        return Component.translatableWithFallback("tag.item." + tag.getNamespace() + "." + tag.getPath().replace('/', '.'),
-            Definition.readablePath(tag.getPath()));
-    }
-    public Material {
-        if (count <= 0 || count > 1000000) throw new IllegalArgumentException("Material count out of bounds");
+    private String itemId() { return id.split("@",2)[0]; }
+    private int meta() { return id.contains("@") ? Integer.parseInt(id.substring(id.indexOf('@')+1)) : 0; }
+    private String ore() { return id.equals("#minecraft:planks") ? "plankWood" : id.substring(1); }
+    public static Material exact(ItemStack stack) {
+        if(stack.isEmpty()) throw new IllegalArgumentException("Empty material");
+        String key=stack.getItem().getRegistryName().toString();
+        if(stack.getItemDamage()!=0) key+="@"+stack.getItemDamage();
+        return new Material(key,stack.getCount(),stack.hasTagCompound()?stack.getTagCompound().copy():new NBTTagCompound());
     }
     public boolean matches(ItemStack stack) {
-        if (stack.isEmpty()) return false;
-        boolean item = id.startsWith("#") ? stack.is(TagKey.create(Registries.ITEM, new ResourceLocation(id.substring(1)))) : BuiltInRegistries.ITEM.getKey(stack.getItem()).toString().equals(id);
-        if (!item) return false;
-        return components.isEmpty() || net.minecraft.nbt.NbtUtils.compareNbt(components, stack.getTag(), false);
+        if(stack.isEmpty()) return false;
+        if(id.startsWith("#")) {
+            if(OreDictionary.getOres(ore(),false).stream().noneMatch(ore->OreDictionary.itemMatches(ore,stack,false))) return false;
+        } else if(!itemId().equals(stack.getItem().getRegistryName().toString()) || stack.getItemDamage()!=meta()) return false;
+        return components.isEmpty() || NBTUtil.areNBTEquals(components,stack.getTagCompound(),false);
     }
-    public ItemStack icon() {
-        Item item;
-        if (id.startsWith("#")) {
-            var values = BuiltInRegistries.ITEM.getTag(TagKey.create(Registries.ITEM, new ResourceLocation(id.substring(1))));
-            item = values.flatMap(v -> v.stream().findFirst()).map(Holder::value).orElse(Items.BARRIER);
-        } else item = BuiltInRegistries.ITEM.get(new ResourceLocation(id));
-        var stack = new ItemStack(item, Math.min(count, 64)); if (!components.isEmpty()) stack.setTag(components.copy()); return stack;
+    public ITextComponent displayName() {
+        return id.startsWith("#") ? new TextComponentString(ore()) : icon().getTextComponent();
+    }
+    private ItemStack decorate(ItemStack source) {
+        ItemStack stack=source.copy(); stack.setCount(count);
+        if(stack.getMetadata()==OreDictionary.WILDCARD_VALUE) stack.setItemDamage(0);
+        if(!components.isEmpty()) stack.setTagCompound(components.copy());
+        return stack;
     }
     public List<ItemStack> alternatives() {
-        if(!id.startsWith("#")) return List.of(icon().copyWithCount(count));
-        var tag=BuiltInRegistries.ITEM.getTag(TagKey.create(Registries.ITEM,new ResourceLocation(id.substring(1))));
-        if(tag.isEmpty()) return List.of(icon());
-        return tag.get().stream().map(holder->{ var stack=new ItemStack(holder.value(),count); if (!components.isEmpty()) stack.setTag(components.copy()); return stack; }).toList();
+        if(!id.startsWith("#")) {
+            Item item=ForgeRegistries.ITEMS.getValue(com.pureneko.buildswarm.BuildSwarm.requireId(itemId()));
+            return Collections.singletonList(decorate(new ItemStack(item==null?Item.getItemFromBlock(net.minecraft.init.Blocks.BARRIER):item,1,meta())));
+        }
+        List<ItemStack> choices=new ArrayList<>();
+        for(ItemStack stack:OreDictionary.getOres(ore(),false)) choices.add(decorate(stack));
+        return choices;
     }
-    public static Material parse(JsonObject obj, HolderLookup.Provider lookup) {
-        return CODEC.parse(JsonOps.INSTANCE, obj).getOrThrow(false, message -> {});
+    public ItemStack icon() {
+        List<ItemStack> choices=alternatives();
+        if(choices.isEmpty()) return new ItemStack(Item.getItemFromBlock(net.minecraft.init.Blocks.BARRIER));
+        ItemStack result=choices.get(0);
+        result.setCount(Math.min(count,64));
+        return result;
     }
-    public JsonObject json(HolderLookup.Provider lookup) {
-        return CODEC.encodeStart(JsonOps.INSTANCE, this).getOrThrow(false, message -> {}).getAsJsonObject();
+    public static Material parse(JsonObject obj) {
+        if(obj.has("item")==obj.has("tag") || obj.has("components")) throw new IllegalArgumentException("Expected one item or ore tag");
+        String key;
+        if(obj.has("item")) {
+            ResourceLocation id=com.pureneko.buildswarm.BuildSwarm.requireId(obj.get("item").getAsString());
+            if(!ForgeRegistries.ITEMS.containsKey(id)||ForgeRegistries.ITEMS.getValue(id)==Items.AIR) throw new IllegalArgumentException("Missing item "+id);
+            int damage=obj.has("data")?obj.get("data").getAsInt():0;
+            if(damage<0 || damage>=OreDictionary.WILDCARD_VALUE) throw new IllegalArgumentException("Invalid metadata");
+            key=id.toString()+(damage>0?"@"+damage:"");
+        } else key="#"+obj.get("tag").getAsString();
+        try {
+            NBTTagCompound nbt=obj.has("nbt")?JsonToNBT.getTagFromJson(obj.get("nbt").getAsString()):new NBTTagCompound();
+            return new Material(key,obj.get("count").getAsInt(),nbt);
+        } catch(NBTException e) { throw new IllegalArgumentException("Invalid material NBT",e); }
     }
-    public static Material exact(ItemStack stack) { return new Material(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), stack.getCount(), stack.hasTag() ? stack.getTag().copy() : new CompoundTag()); }
+    public JsonObject json() {
+        JsonObject obj=new JsonObject();
+        if(id.startsWith("#")) obj.addProperty("tag",id.substring(1));
+        else { obj.addProperty("item",itemId()); if(meta()!=0) obj.addProperty("data",meta()); }
+        obj.addProperty("count",count);
+        if(!components.isEmpty()) obj.addProperty("nbt",components.toString());
+        return obj;
+    }
+    public static void writeList(NBTTagCompound tag,String key,List<Material> materials) {
+        NBTTagList list=new NBTTagList();
+        for(Material material:materials) {
+            NBTTagCompound t=new NBTTagCompound();
+            t.setString("id",material.id); t.setInteger("count",material.count);
+            if(!material.components.isEmpty()) t.setTag("nbt",material.components.copy());
+            list.appendTag(t);
+        }
+        tag.setTag(key,list);
+    }
+    public static List<Material> readList(NBTTagCompound tag,String key) {
+        if(!tag.hasKey(key,9)) throw new IllegalArgumentException("Missing material list");
+        List<Material> result=new ArrayList<>();
+        for(NBTBase entry:tag.getTagList(key,10)) {
+            NBTTagCompound t=(NBTTagCompound)entry;
+            result.add(new Material(t.getString("id"),t.getInteger("count"),t.getCompoundTag("nbt")));
+        }
+        return result;
+    }
 }

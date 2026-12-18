@@ -1,28 +1,31 @@
 package com.pureneko.buildswarm.client;
 
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.*;
 import com.pureneko.buildswarm.data.Definition;
 import com.pureneko.buildswarm.data.QuickLayout;
 import java.util.*;
-import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
+import lombok.var;
+import net.minecraft.client.renderer.GlStateManager;
+import net.minecraft.init.Items;
+import net.minecraft.item.ItemStack;
+import net.minecraft.util.ResourceLocation;
+import org.lwjgl.opengl.GL11;
 
-import static com.pureneko.buildswarm.client.SwarmUi.*;
 import static com.pureneko.buildswarm.client.QuickWheel.*;
+import static com.pureneko.buildswarm.client.SwarmUi.*;
 
 /** Shared wheel geometry keeps the editor, pointer sectors and quick selector aligned. */
 final class QuickDial implements AutoCloseable {
     private static final double STEP=2*Math.PI/QuickLayout.SLOTS;
     private static final int TAB_WIDTH=22;
     final int cx,cy,radius,inner;
-    private final ModeWheelRender wheel=new ModeWheelRender();
+
     private final Map<ResourceLocation,Icon> icons=new HashMap<>();
-    private record Icon(Definition source,Definition small,ScenePreview view) {}
+    @lombok.Value @lombok.experimental.Accessors(fluent=true)
+    private static class Icon {
+        Definition source;
+        Definition small;
+        ScenePreview view;
+    }
 
     QuickDial(int cx,int cy,int radius) {
         this.cx=cx;
@@ -65,26 +68,21 @@ final class QuickDial implements AutoCloseable {
             icon=new Icon(row,ScenePreview.compact(row),scene);
             icons.put(row.id(),icon);
         }
-        icon.view().draw(g,List.of(icon.small()),x-size/2,y-size/2,size,size,false);
+        icon.view().draw(g,Arrays.asList(icon.small()),x-size/2,y-size/2,size,size,false);
     }
     void render(GuiGraphics g,Font font,int hover,float scale) {
         if(scale<.03f) return;
         g.pose().pushPose();
         g.pose().translate(cx,cy,0);
         g.pose().scale(scale,scale,1);
-        float angle=(float)(hover*STEP);
-        boolean shader=wheel.draw(g,radius,inner,angle,0,0,hover<0?0:1);
-        g.flush();
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.disableCull();
-        RenderSystem.disableDepthTest();
-        RenderSystem.setShader(GameRenderer::getPositionColorShader);
-        if(!shader) {
-            arc(g,0,radius,0,2*Math.PI,0xED161C24);
-            arc(g,inner-1,inner,0,2*Math.PI,0xCCD9E3E7);
-            arc(g,radius-1,radius,0,2*Math.PI,0xCCD9E3E7);
-        }
+        GlStateManager.enableBlend();
+        GlStateManager.tryBlendFuncSeparate(770,771,1,0);
+        GlStateManager.disableCull();
+        GlStateManager.disableDepth();
+        GlStateManager.disableTexture2D();
+        arc(g,0,radius,0,2*Math.PI,0xED161C24);
+        arc(g,inner-1,inner,0,2*Math.PI,0xCCD9E3E7);
+        arc(g,radius-1,radius,0,2*Math.PI,0xCCD9E3E7);
         for(int i=0;i<QuickLayout.SLOTS;i++) {
             double edge=(i-.5)*STEP;
             arc(g,inner+1,radius-1,edge-.008,edge+.008,0x77485967);
@@ -93,9 +91,11 @@ final class QuickDial implements AutoCloseable {
                 arc(g,radius-3,radius,edge+.016,edge+STEP-.016,AMBER);
             }
         }
-        RenderSystem.enableDepthTest();
-        RenderSystem.enableCull();
-        RenderSystem.disableBlend();
+        GlStateManager.enableTexture2D();
+        GlStateManager.color(1,1,1,1);
+        GlStateManager.enableDepth();
+        GlStateManager.enableCull();
+        GlStateManager.disableBlend();
         int mid=(radius+inner)/2;
         for(int i=0;i<QuickLayout.SLOTS;i++) {
             int x=(int)Math.round(Math.sin(i*STEP)*mid);
@@ -140,17 +140,16 @@ final class QuickDial implements AutoCloseable {
         }
     }
     private static void arc(GuiGraphics g,int min,int max,double start,double end,int color) {
-        var buffer=Tesselator.getInstance().getBuilder();
-        buffer.begin(VertexFormat.Mode.TRIANGLE_STRIP,DefaultVertexFormat.POSITION_COLOR);
-        var matrix=g.pose().last().pose();
+        GlStateManager.color((color>>16&255)/255f,(color>>8&255)/255f,(color&255)/255f,(color>>>24)/255f);
+        GL11.glBegin(GL11.GL_TRIANGLE_STRIP);
         int steps=Math.max(1,(int)Math.ceil((end-start)*Math.sqrt(max)*2));
         for(int i=0;i<=steps;i++) {
             double angle=start+(end-start)*i/steps;
-            float x=(float)Math.sin(angle),y=(float)-Math.cos(angle);
-            buffer.vertex(matrix,x*min,y*min,0).color(color).endVertex();
-            buffer.vertex(matrix,x*max,y*max,0).color(color).endVertex();
+            double x=Math.sin(angle),y=-Math.cos(angle);
+            GL11.glVertex2d(x*min,y*min);
+            GL11.glVertex2d(x*max,y*max);
         }
-        BufferUploader.drawWithShader(buffer.end());
+        GL11.glEnd();
     }
-    @Override public void close() { wheel.close(); }
+    @Override public void close() { icons.clear(); }
 }

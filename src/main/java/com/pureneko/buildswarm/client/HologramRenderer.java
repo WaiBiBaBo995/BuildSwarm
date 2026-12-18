@@ -1,281 +1,310 @@
 package com.pureneko.buildswarm.client;
 
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.*;
-import static com.pureneko.buildswarm.client.SwarmRenderTypes.*;
-import com.mojang.math.Axis;
 import com.pureneko.buildswarm.*;
-import com.pureneko.buildswarm.data.*;
 import java.util.*;
+import lombok.var;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.client.renderer.*;
-import net.minecraft.client.renderer.texture.OverlayTexture;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.world.item.*;
-import net.minecraft.world.phys.*;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraft.client.renderer.block.model.ItemCameraTransforms;
+import net.minecraft.client.renderer.culling.Frustum;
+import net.minecraft.entity.Entity;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.*;
+import net.minecraft.util.math.*;
+import net.minecraftforge.client.event.RenderWorldLastEvent;
 import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
-import net.minecraftforge.client.event.RenderLevelStageEvent;
+import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
+import net.minecraftforge.fml.relauncher.Side;
+import org.lwjgl.opengl.GL11;
 
-@EventBusSubscriber(modid=BuildSwarm.ID,value=Dist.CLIENT)
+@EventBusSubscriber(modid=BuildSwarm.ID,value=Side.CLIENT)
 public final class HologramRenderer {
-    private static final float SKY_R=0x87/255f, SKY_G=0xCE/255f, SKY_B=0xEB/255f;
     private static final long FLIGHT_MS=DroneMotion.FLIGHT_MS;
-    private static final RenderType DRONE_LAYER=RenderType.entityCutout(BuildSwarm.id("textures/item/swarm_drone.png"));
     private static final SwarmDroneModel DRONE_MODEL=new SwarmDroneModel();
-    private record Flight(CompoundTag tag,long appeared,long returned,List<DroneMotion> drones,List<ScanBeam> beams) {}
+    @lombok.Value @lombok.experimental.Accessors(fluent=true)
+    private static class Flight {
+        NBTTagCompound tag;
+        long appeared,returned;
+        List<DroneMotion> drones;
+    }
     private static final Map<UUID,Flight> flights=new HashMap<>();
-    private record MaterialFlight(UUID job,ItemStack item,MaterialMotion path,long start,long duration) {}
+    @lombok.Value @lombok.experimental.Accessors(fluent=true)
+    private static class MaterialFlight {
+        UUID job;
+        ItemStack item;
+        MaterialMotion path;
+        long start,duration;
+    }
     private static final List<MaterialFlight> materials=new ArrayList<>();
-    private static net.minecraft.client.multiplayer.ClientLevel lastLevel;
-    static void reset() { Projection.clear(); flights.clear(); materials.clear(); RayEmitter.clear(); lastLevel=null; }
-    static void materials(CompoundTag packet,net.minecraft.client.multiplayer.ClientLevel level) {
+    private static WorldClient lastLevel;
+    static void reset() { Projection.clear(); flights.clear(); materials.clear(); lastLevel=null; }
+    static void materials(NBTTagCompound packet,WorldClient level) {
         if(lastLevel!=level) { reset(); lastLevel=level; }
-        if(packet.contains("Dimension")&&!packet.getString("Dimension").equals(level.dimension().location().toString())) return;
-        var owner=packet.hasUUID("Owner")?level.getPlayerByUUID(packet.getUUID("Owner")):null;
-        Vec3 from=owner==null?point(packet,"From"):owner.position().add(0,owner.getBbHeight()*0.62,0);
-        Vec3 to=point(packet,"To");
-        UUID job=packet.hasUUID("Job")?packet.getUUID("Job"):UUID.randomUUID();
+        if(packet.hasKey("Dimension")&&!packet.getString("Dimension").equals(String.valueOf(level.provider.getDimension()))) return;
+        var owner=packet.hasUniqueId("Owner")?level.getPlayerEntityByUUID(packet.getUniqueId("Owner")):null;
+        Vec3d from=owner==null?point(packet,"From"):owner.getPositionVector().add(0,owner.height*0.62,0);
+        Vec3d to=point(packet,"To");
+        UUID job=packet.hasUniqueId("Job")?packet.getUniqueId("Job"):UUID.randomUUID();
         long sequence=packet.getLong("Sequence"), now=System.nanoTime()/1_000_000, start=now;
-        long duration=packet.contains("Ticks")?net.minecraft.util.Mth.clamp(packet.getInt("Ticks"),1,20)*50L:500;
+        long duration=packet.hasKey("Ticks")?MathHelper.clamp(packet.getInteger("Ticks"),1,20)*50L:500;
         // Network bursts should neither launch a pile in one frame nor leave a backlog.
         for(var previous:materials) if(previous.job().equals(job)) start=Math.max(start,previous.start()+95);
         if(start-now>140) return;
-        for(var entry:packet.getList("Items",net.minecraft.nbt.Tag.TAG_COMPOUND)) {
+        for(var entry:packet.getTagList("Items",10)) {
             if(materials.size()>=120) break;
-            var item=ItemStack.of((CompoundTag)entry);
+            var item=new ItemStack((NBTTagCompound)entry);
             if(!item.isEmpty()) {
                 materials.add(new MaterialFlight(job,item,MaterialMotion.launch(from,to,sequence++),start,duration));
                 start+=150;
             }
         }
     }
-    private static Vec3 point(CompoundTag tag,String prefix) {
-        return new Vec3(tag.getDouble(prefix+"X"),tag.getDouble(prefix+"Y"),tag.getDouble(prefix+"Z"));
+    private static Vec3d point(NBTTagCompound tag,String prefix) {
+        return new Vec3d(tag.getDouble(prefix+"X"),tag.getDouble(prefix+"Y"),tag.getDouble(prefix+"Z"));
     }
-    @SubscribeEvent public static void render(RenderLevelStageEvent event) {
-        if(event.getStage()==RenderLevelStageEvent.Stage.AFTER_LEVEL&&ClientState.mode==ClientState.Mode.DEMOLISH&&ClientInput.holding()) {
-            demolitionHighlights(event);
-            return;
-        }
-        if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) return;
-        var mc=Minecraft.getInstance(); if(mc.level==null||mc.player==null) { reset(); return; }
-        if(lastLevel!=mc.level) { reset(); lastLevel=mc.level; }
-        var pose=event.getPoseStack(); var buffers=mc.renderBuffers().bufferSource(); var cam=event.getCamera().getPosition();
-        if(ClientInput.holding()) {
-            if(ClientState.mode==ClientState.Mode.BUILD&&ClientState.origin!=null&&!ClientState.parts().isEmpty()) {
-                if(ClientState.snap!=null) {
-                    // Draw the contact marker before the translucent blocks write depth.
-                    highlightSnap(pose,buffers,cam,ClientState.snap);
-                    buffers.endBatch(RenderType.lines());
-                }
-                ghost(event,pose,buffers,cam);
-            } else Projection.clear();
-            if(ClientState.mode==ClientState.Mode.COPY||(ClientState.mode==ClientState.Mode.BUILD&&ClientState.paste)) for(var summary:ClientState.structures) {
-                var box=bounds(summary); boolean chosen=ClientState.selection.contains(summary.getUUID("Id"));
-                if(event.getFrustum().isVisible(box)) line(pose,buffers,box,cam,chosen?1f:0.9f,chosen?0.30f:0.75f,chosen?0.10f:0.32f,0.9f);
-            }
-            if(ClientState.mode==ClientState.Mode.COPY&&ClientState.cornerA!=null) {
-                var end=ClientState.cornerB==null?ClientState.cornerA:ClientState.cornerB;
-                var a=ClientState.cornerA; var box=new AABB(Math.min(a.getX(),end.getX()),Math.min(a.getY(),end.getY()),Math.min(a.getZ(),end.getZ()),Math.max(a.getX(),end.getX())+1,Math.max(a.getY(),end.getY())+1,Math.max(a.getZ(),end.getZ())+1);
-                line(pose,buffers,box,cam,1,1,1,1);
-            }
-        }
-        drones(event,pose,buffers,cam);
-        RayEmitter.clear();
-        renderMaterials(pose,buffers,cam);
-        buffers.endBatch(RenderType.translucent()); buffers.endBatch(RenderType.lines());
-    }
-    private static void demolitionHighlights(RenderLevelStageEvent event) {
-        // Forge 1.20.1 passes the projection stack at AFTER_LEVEL. Restore only the
-        // camera rotation here. The overlay shader applies projection during the draw.
-        var pose=RenderTransforms.worldPose(RenderSystem.getInverseViewRotationMatrix());
-        var camera=event.getCamera().getPosition();
-        var buffers=Minecraft.getInstance().renderBuffers().bufferSource();
-        var hovered=ClientState.hoveredStructure();
-        for(var summary:ClientState.structures) {
-            var box=bounds(summary);
-            if(!event.getFrustum().isVisible(box)) continue;
-            var id=summary.getUUID("Id");
-            boolean chosen=ClientState.selection.contains(id);
-            if(!chosen&&!id.equals(hovered)) {
-                line(pose,buffers,box,camera,0.9f,0.75f,0.32f,0.55f);
-                continue;
-            }
-            var local=box.move(-camera.x,-camera.y,-camera.z);
-            float green=chosen?0.16f:0.67f;
-            LevelRenderer.addChainedFilledBoxVertices(pose,buffers.getBuffer(FACES),local.minX,local.minY,local.minZ,
-                local.maxX,local.maxY,local.maxZ,1f,green,0.1f,0.12f);
-            LevelRenderer.renderLineBox(pose,buffers.getBuffer(EDGES),local,1f,green,0.1f,0.95f);
-        }
-        buffers.endBatch(FACES);
-        buffers.endBatch(EDGES);
-        buffers.endBatch(RenderType.lines());
+    private static Vec3d interpolated(Entity e,float t) {
+        return new Vec3d(e.lastTickPosX+(e.posX-e.lastTickPosX)*t,
+            e.lastTickPosY+(e.posY-e.lastTickPosY)*t,e.lastTickPosZ+(e.posZ-e.lastTickPosZ)*t);
     }
 
-    private static void highlightSnap(PoseStack pose,MultiBufferSource buffers,Vec3 camera,SnapTarget snap) {
-        var lines=buffers.getBuffer(RenderType.lines());
-        var center=Vec3.atCenterOf(snap.block()).relative(snap.surface(),0.506).subtract(camera);
-        var normal=Vec3.atLowerCornerOf(snap.surface().getNormal());
-        for(var side:Direction.values()) {
-            if(side.getAxis()==snap.surface().getAxis()) continue;
-            if(snap.edge()!=null && side!=snap.edge() && side!=snap.corner()) continue;
-            var middle=center.relative(side,0.5);
-            var half=normal.cross(Vec3.atLowerCornerOf(side.getNormal())).scale(0.5);
-            edge(lines,pose,middle.subtract(half),middle.add(half),0xFF26FFFF);
-        }
-    }
-    private static void ghost(RenderLevelStageEvent e,PoseStack pose,MultiBufferSource.BufferSource buffers,Vec3 camera) {
-        var mc=Minecraft.getInstance();
-        var parts=ClientState.parts();
-        var projection=Projection.of(parts,ClientState.rotation);
-        var size=ClientState.stride(projection.size);
-        var layout=ClientState.batchStart==null?new int[]{0,0,1}
-            :ClientInput.batchLayout(ClientState.batchStart,ClientState.origin,size,Config.MAX_BATCH.get());
-        var origin=(ClientState.batchStart==null?ClientState.origin:ClientState.batchStart).subtract(projection.offset);
-        int rendered=0;
-        var frustum=e.getFrustum();
-        var cursor=new BlockPos.MutableBlockPos();
-        for(int i=0;i<layout[2];i++) {
-            var start=origin.offset(i*layout[0]*size.getX(),0,i*layout[1]*size.getZ());
-            for(var part:projection.parts) {
-                var surface=part.surface;
-                var box=surface.bounds.move(start);
-                if(!frustum.isVisible(box)) continue;
-                var obstruction=part.conflict(mc.level,start,box);
-                boolean bad=obstruction!=null;
-                line(pose,buffers,box,camera,bad?1f:SKY_R,bad?0.15f:SKY_G,bad?0.12f:SKY_B,0.85f);
-                if(bad) line(pose,buffers,new AABB(obstruction).inflate(0.003),camera,1,0.1f,0.1f,1);
-                part.model.origin(start);
-                int joins=ClientState.gap()==0 ? surface.joins(size,layout,i) : 0;
-                for(int j=0;j<surface.exposed.size() && rendered<32768;j++) {
-                    var c=surface.exposed.get(j);
-                    cursor.setWithOffset(c.pos(),start);
-                    int view=PreviewSurface.view(camera.x-cursor.getX()-0.5,camera.y-cursor.getY()-0.5,camera.z-cursor.getZ()-0.5);
-                    boolean conflict=bad&&!mc.level.getBlockState(cursor).canBeReplaced();
-                    int faces=conflict?-1:surface.visible(j,view,joins);
-                    if(faces==0) continue;
-                    if(!frustum.isVisible(new AABB(cursor))) continue;
-                    pose.pushPose();
-                    pose.translate(cursor.getX()-camera.x,cursor.getY()-camera.y,cursor.getZ()-camera.z);
-                    MultiBufferSource tinted=type->new Tint(buffers.getBuffer(RenderType.translucent()),
-                            conflict?1f:SKY_R,conflict?0.10f:SKY_G,conflict?0.18f:SKY_B,0.38f);
-                    part.model.draw(c,pose,tinted,faces);
-                    pose.popPose();
-                    rendered++;
-                    if(conflict&&!cursor.equals(obstruction)) line(pose,buffers,new AABB(cursor).inflate(0.003),camera,1,0.1f,0.1f,1);
+    @SubscribeEvent public static void render(RenderWorldLastEvent event) {
+        var mc=Minecraft.getMinecraft();
+        if(mc.world==null||mc.player==null||mc.getRenderViewEntity()==null) { reset(); return; }
+        if(lastLevel!=mc.world) { reset(); lastLevel=mc.world; }
+        if(!ClientInput.holding()&&flights.isEmpty()&&ClientState.jobs.isEmpty()&&materials.isEmpty()) return;
+        Vec3d camera=interpolated(mc.getRenderViewEntity(),event.getPartialTicks());
+        Frustum frustum=new Frustum();
+        frustum.setPosition(camera.x,camera.y,camera.z);
+        GlStateManager.pushMatrix();
+        GlStateManager.translate(-camera.x,-camera.y,-camera.z);
+        GlStateManager.disableLighting();
+        GlStateManager.enableBlend();
+        GlStateManager.tryBlendFuncSeparate(770,771,1,0);
+        GlStateManager.depthMask(false);
+        GlStateManager.glLineWidth(2f);
+        try {
+            if(ClientInput.holding()) {
+                if(ClientState.mode==ClientState.Mode.BUILD&&ClientState.origin!=null&&!ClientState.parts().isEmpty()) {
+                    if(ClientState.snap!=null) highlightSnap(ClientState.snap);
+                    ghost(camera,frustum);
+                } else Projection.clear();
+                boolean demolition=ClientState.mode==ClientState.Mode.DEMOLISH;
+                if(demolition||ClientState.mode==ClientState.Mode.COPY||ClientState.paste) {
+                    for(var tag:ClientState.structures) {
+                        int[] lo=tag.getIntArray("Min"),hi=tag.getIntArray("Max");
+                        if(lo.length!=3||hi.length!=3) continue;
+                        AxisAlignedBB box=new AxisAlignedBB(lo[0],lo[1],lo[2],hi[0],hi[1],hi[2]);
+                        if(!frustum.isBoundingBoxInFrustum(box)) continue;
+                        var id=tag.getUniqueId("Id");
+                        boolean selected=ClientState.selection.contains(id);
+                        boolean active=selected||id.equals(ClientState.hoveredStructure());
+                        if(demolition&&active) {
+                            GlStateManager.disableTexture2D();
+                            GlStateManager.disableDepth();
+                            RenderGlobal.renderFilledBox(box,1,selected?.16F:.67F,.1F,.13F);
+                        }
+                        line(box,1,selected?.16F:.76F,active?.1F:.32F,active?.95F:.55F);
+                        GlStateManager.enableDepth();
+                    }
+                }
+                if(ClientState.mode==ClientState.Mode.COPY&&ClientState.cornerA!=null) {
+                    var a=ClientState.cornerA;
+                    var end=ClientState.cornerB==null?a:ClientState.cornerB;
+                    line(new AxisAlignedBB(a).union(new AxisAlignedBB(end)),1,1,1,1);
                 }
             }
+            drones(event,camera,frustum);
+            renderMaterials(camera);
+        } finally {
+            GlStateManager.glLineWidth(1);
+            GlStateManager.enableTexture2D();
+            GlStateManager.enableDepth();
+            GlStateManager.enableCull();
+            GlStateManager.depthMask(true);
+            GlStateManager.disableBlend();
+            GlStateManager.color(1,1,1,1);
+            GlStateManager.popMatrix();
         }
     }
-    private static void drones(RenderLevelStageEvent e,PoseStack pose,MultiBufferSource.BufferSource buffers,Vec3 camera) {
-        var mc=Minecraft.getInstance(); long now=System.nanoTime()/1_000_000; Set<UUID> alive=new HashSet<>();
-        for(var job:ClientState.jobs) {
-            var id=job.getUUID("Id"); alive.add(id); var old=flights.get(id);
-            if(old!=null&&old.returned()>0&&job.getInt("ReturnTicks")==0) old=null;
-            long returning=job.getInt("ReturnTicks")>0?(old!=null&&old.returned()>0?old.returned():now-(24-job.getInt("ReturnTicks"))*50L):0;
-            long appeared=old==null?now-(24-job.getInt("LaunchTicks"))*50L:old.appeared();
-            if(old!=null&&old.tag().getBoolean("Paused")&&job.getInt("LaunchTicks")>0) {
-                appeared=now-(24-job.getInt("LaunchTicks"))*50L;
+
+    private static void line(AxisAlignedBB box,float r,float g,float b,float a) {
+        GlStateManager.disableTexture2D();
+        GlStateManager.enableBlend();
+        RenderGlobal.drawSelectionBoundingBox(box,r,g,b,a);
+        GlStateManager.enableTexture2D();
+    }
+
+    private static void vertex(Vec3d v) { GL11.glVertex3d(v.x,v.y,v.z); }
+    private static void highlightSnap(SnapTarget snap) {
+        Vec3d center=Legacy.shift(Legacy.center(snap.block()),snap.surface(),.506);
+        Vec3d normal=new Vec3d(snap.surface().getDirectionVec());
+        GlStateManager.disableTexture2D();
+        GlStateManager.color(.15f,1,1,1);
+        GL11.glBegin(GL11.GL_LINES);
+        for(EnumFacing side:EnumFacing.values()) {
+            if(side.getAxis()==snap.surface().getAxis()) continue;
+            if(snap.edge()!=null&&side!=snap.edge()&&side!=snap.corner()) continue;
+            Vec3d middle=Legacy.shift(center,side,.5);
+            Vec3d half=normal.crossProduct(new Vec3d(side.getDirectionVec())).scale(.5);
+            vertex(middle.subtract(half)); vertex(middle.add(half));
+        }
+        GL11.glEnd();
+        GlStateManager.color(1,1,1,1);
+        GlStateManager.enableTexture2D();
+    }
+
+    private static void ghost(Vec3d camera,Frustum frustum) {
+        var mc=Minecraft.getMinecraft();
+        var projection=Projection.of(ClientState.parts(),ClientState.rotation);
+        var size=ClientState.stride(projection.size);
+        int[] layout=ClientInput.batchLayout();
+        var origin=(ClientState.batchStart==null?ClientState.origin:ClientState.batchStart).subtract(projection.offset);
+        int rendered=0;
+        for(int i=0;i<layout[2];i++) {
+            var start=origin.add(i*layout[0]*size.getX(),0,i*layout[1]*size.getZ());
+            for(var part:projection.parts) {
+                var surface=part.surface;
+                var box=surface.bounds.offset(start);
+                if(!frustum.isBoundingBoxInFrustum(box)) continue;
+                var obstruction=part.conflict(mc.world,start,box);
+                boolean bad=obstruction!=null;
+                line(box,bad?1F:.53F,bad?.15F:.8F,bad?.12F:.92F,.85F);
+                if(bad) line(new AxisAlignedBB(obstruction).grow(.003),1,.1f,.1f,1);
+                part.model.origin(start);
+                int joins=ClientState.gap()==0?surface.joins(size,layout,i):0;
+                GlStateManager.pushMatrix();
+                GlStateManager.translate(start.getX(),start.getY(),start.getZ());
+                BufferBuilder out=PreviewBlocks.begin();
+                for(int j=0;j<surface.exposed.size()&&rendered<32768;j++) {
+                    var c=surface.exposed.get(j);
+                    var cursor=start.add(c.pos());
+                    int view=PreviewSurface.view(camera.x-cursor.getX()-.5,camera.y-cursor.getY()-.5,camera.z-cursor.getZ()-.5);
+                    boolean conflict=bad&&!mc.world.getBlockState(cursor).getMaterial().isReplaceable();
+                    int faces=conflict?-1:surface.visible(j,view,joins);
+                    if(faces==0||!frustum.isBoundingBoxInFrustum(new AxisAlignedBB(cursor))) continue;
+                    part.model.draw(out,c,faces,conflict?0x80FF2633:0x6687CEEB);
+                    rendered++;
+                }
+                PreviewBlocks.end();
+                GlStateManager.popMatrix();
             }
-            if(job.getInt("LaunchTicks")==0) appeared=Math.min(appeared,now-FLIGHT_MS);
+        }
+    }
+    private static void drones(RenderWorldLastEvent e,Vec3d camera,Frustum frustum) {
+        var mc=Minecraft.getMinecraft(); long now=System.nanoTime()/1_000_000; Set<UUID> alive=new HashSet<>();
+        for(var job:ClientState.jobs) {
+            var id=job.getUniqueId("Id"); alive.add(id); var old=flights.get(id);
+            if(old!=null&&old.returned()>0&&job.getInteger("ReturnTicks")==0) old=null;
+            long returning=job.getInteger("ReturnTicks")>0?(old!=null&&old.returned()>0?old.returned():now-(24-job.getInteger("ReturnTicks"))*50L):0;
+            long appeared=old==null?now-(24-job.getInteger("LaunchTicks"))*50L:old.appeared();
+            if(old!=null&&old.tag().getBoolean("Paused")&&job.getInteger("LaunchTicks")>0) {
+                appeared=now-(24-job.getInteger("LaunchTicks"))*50L;
+            }
+            if(job.getInteger("LaunchTicks")==0) appeared=Math.min(appeared,now-FLIGHT_MS);
             var swarm=old==null?new ArrayList<DroneMotion>():old.drones();
-            int count=Math.min(32,job.getInt("Drones"));
+            int count=Math.min(32,job.getInteger("Drones"));
             while(swarm.size()<count) swarm.add(new DroneMotion(swarm.size(),count,job.getBoolean("AlongZ")));
-            flights.put(id,new Flight(job,appeared,returning,swarm,old==null?new ArrayList<>():old.beams()));
+            flights.put(id,new Flight(job,appeared,returning,swarm));
         }
         for(var iterator=flights.entrySet().iterator();iterator.hasNext();) {
             var entry=iterator.next(); var flight=entry.getValue();
             if(!alive.contains(entry.getKey())&&flight.drones().isEmpty()) { iterator.remove(); continue; }
-            if(!alive.contains(entry.getKey())&&flight.returned()==0) { flight=new Flight(flight.tag(),flight.appeared(),now,flight.drones(),flight.beams()); entry.setValue(flight); }
+            if(!alive.contains(entry.getKey())&&flight.returned()==0) { flight=new Flight(flight.tag(),flight.appeared(),now,flight.drones()); entry.setValue(flight); }
             if(flight.returned()!=0&&now-flight.returned()>=FLIGHT_MS) { if(!alive.contains(entry.getKey())) iterator.remove(); continue; }
             var tag=flight.tag();
             double x=tag.getDouble("X"),y=tag.getDouble("Y"),z=tag.getDouble("Z"),height=tag.getDouble("Height");
-            var owner=mc.level.getPlayerByUUID(tag.getUUID("Owner"));
-            var home=owner==null?new Vec3(x,y+2,z):owner.getPosition(e.getPartialTick()).add(0,1.2,0);
+            var owner=mc.world.getPlayerEntityByUUID(tag.getUniqueId("Owner"));
+            var home=owner==null?new Vec3d(x,y+2,z):interpolated(owner,e.getPartialTicks()).add(0,1.2,0);
             int count=flight.drones().size();
-            var upcoming=ClientState.upcoming.getOrDefault(entry.getKey(),List.of());
-            boolean scanning=alive.contains(entry.getKey())&&flight.returned()==0&&tag.getInt("LaunchTicks")==0&&!tag.getBoolean("Paused")&&!upcoming.isEmpty();
+            var upcoming=ClientState.upcoming.getOrDefault(entry.getKey(),Collections.emptyList());
+            boolean scanning=alive.contains(entry.getKey())&&flight.returned()==0&&tag.getInteger("LaunchTicks")==0&&!tag.getBoolean("Paused")&&!upcoming.isEmpty();
             if(scanning) {
-                var model=new PreviewBlocks(upcoming,true);
-                for(var cell:upcoming) if(e.getFrustum().isVisible(new AABB(cell.pos()))&&mc.level.getBlockState(cell.pos()).canBeReplaced()) {
-                    pose.pushPose(); pose.translate(cell.pos().getX()-camera.x,cell.pos().getY()-camera.y,cell.pos().getZ()-camera.z);
-                    model.draw(cell,pose,type->new Tint(buffers.getBuffer(UPCOMING),1,0.68f,0.24f,0.28f));
-                    pose.popPose();
-                }
-                buffers.endBatch(UPCOMING);
+                var model=new PreviewBlocks(upcoming,true,Collections.emptyList());
+                BufferBuilder out=PreviewBlocks.begin();
+                for(var cell:upcoming) if(frustum.isBoundingBoxInFrustum(new AxisAlignedBB(cell.pos()))&&mc.world.getBlockState(cell.pos()).getMaterial().isReplaceable())
+                    model.draw(out,cell,-1,0x59FFB04A);
+                PreviewBlocks.end();
                 double half=tag.getDouble("Width")/2;
-                line(pose,buffers,new AABB(x-half,y,z-half,x+half,y+height,z+half),camera,1,0.6f,0.12f,0.26f);
+                line(new AxisAlignedBB(x-half,y,z-half,x+half,y+height,z+half),1,.6F,.12F,.26F);
             }
             int emitters=ScanSurface.emitters(count,upcoming.size());
-            java.util.function.Predicate<Vec3> open=point->!mc.level.getBlockCollisions(null,AABB.ofSize(point,0.8,0.48,0.8)).iterator().hasNext();
-            VertexConsumer vertices=null;
+            java.util.function.Predicate<Vec3d> open=p->!mc.world.collidesWithAnyBlock(new AxisAlignedBB(
+                p.x-.4,p.y-.24,p.z-.4,p.x+.4,p.y+.24,p.z+.4));
             for(int i=0;i<count;i++) {
                 var drone=flight.drones().get(i);
                 int group=i%emitters;
-                Vec3 target=null;
+                Vec3d target=null;
                 if(!upcoming.isEmpty()) {
-                    target=Vec3.atCenterOf(ScanSurface.anchor(upcoming,group,emitters));
-                } else if(drone.position==null) target=new Vec3(x,y+height,z);
-                long appeared=tag.getBoolean("Paused")&&tag.getInt("LaunchTicks")>0
-                    ?now-(24-tag.getInt("LaunchTicks"))*50L:flight.appeared();
+                    target=Legacy.center(ScanSurface.anchor(upcoming,group,emitters));
+                } else if(drone.position==null) target=new Vec3d(x,y+height,z);
+                long appeared=tag.getBoolean("Paused")&&tag.getInteger("LaunchTicks")>0
+                    ?now-(24-tag.getInteger("LaunchTicks"))*50L:flight.appeared();
                 if(!drone.update(home,target,scanning,now,appeared,flight.returned(),open)) continue;
                 var center=drone.center(now,tag.getBoolean("Paused"));
-                if(!e.getFrustum().isVisible(SwarmDroneModel.bounds(center))) continue;
-                if(vertices==null) vertices=buffers.getBuffer(DRONE_LAYER);
-                DRONE_MODEL.render(pose,vertices,center,camera,drone,now,i);
+                if(!frustum.isBoundingBoxInFrustum(new AxisAlignedBB(new BlockPos(center)).grow(1))) continue;
+                GlStateManager.depthMask(true);
+                DRONE_MODEL.render(center,camera,drone,now,i);
+                GlStateManager.depthMask(false);
             }
-            // Finish the opaque batch before switching buffers for translucent scan fans.
-            if(vertices!=null) buffers.endBatch(DRONE_LAYER);
-            var beams=flight.beams();
-            if(!scanning||(count==0&&(owner==null||!owner.getMainHandItem().is(BuildSwarm.RAY.get())))) {
-                beams.clear();
-                continue;
-            }
-            while(beams.size()<emitters) beams.add(new ScanBeam());
+            if(!scanning||count==0&&(owner==null||owner.getHeldItemMainhand().getItem()!=BuildSwarm.RAY.get())) continue;
             for(int i=0;i<emitters;i++) {
-                var source=count==0?RayEmitter.position(owner,e):SwarmDroneModel.lens(flight.drones().get(i),now,camera);
-                beams.get(i).draw(mc.level,pose,buffers,e.getCamera(),source,upcoming,i,emitters,count>0,now,flight.appeared());
+                Vec3d source;
+                if(count==0) {
+                    Vec3d look=owner.getLook(e.getPartialTicks());
+                    Vec3d side=look.crossProduct(new Vec3d(0,1,0)).normalize();
+                    source=owner.getPositionEyes(e.getPartialTicks()).add(look.scale(.75))
+                        .add(side.scale(owner.getPrimaryHand()==EnumHandSide.LEFT?-.28:.28)).add(0,-.21,0);
+                } else {
+                    var drone=flight.drones().get(i);
+                    if(drone.position==null) continue;
+                    source=SwarmDroneModel.lens(drone,now,camera);
+                }
+                ScanSurface surface=ScanSurface.select(mc.world,upcoming,i,emitters,source,camera,count>0);
+                Vec3d middle=surface.line(ScanSurface.phase(now-flight.appeared(),i));
+                scan(source,middle.subtract(surface.across()),middle.add(surface.across()));
             }
-            buffers.endBatch(ScanBeam.LAYER);
         }
     }
-    private static void edge(VertexConsumer buffer,PoseStack pose,Vec3 a,Vec3 b,int color) {
-        var d=b.subtract(a).normalize();
-        for(var v:List.of(a,b)) buffer.vertex(pose.last().pose(),(float)v.x,(float)v.y,(float)v.z)
-            .color(color).normal(pose.last().normal(),(float)d.x,(float)d.y,(float)d.z).endVertex();
+
+    private static void scan(Vec3d source,Vec3d a,Vec3d b) {
+        GlStateManager.disableTexture2D();
+        GlStateManager.disableCull();
+        GlStateManager.enableBlend();
+        GlStateManager.tryBlendFuncSeparate(770,1,1,0);
+        GlStateManager.color(1,.49f,.12f,.35f);
+        GL11.glBegin(GL11.GL_TRIANGLES);
+        vertex(source); vertex(a); vertex(b);
+        GL11.glEnd();
+        GlStateManager.color(1,.75f,.25f,.94f);
+        GL11.glBegin(GL11.GL_LINE_LOOP);
+        vertex(source); vertex(a); vertex(b);
+        GL11.glEnd();
+        GlStateManager.color(1,1,1,1);
+        GlStateManager.tryBlendFuncSeparate(770,771,1,0);
+        GlStateManager.enableCull();
+        GlStateManager.enableTexture2D();
     }
-    private static void renderMaterials(PoseStack pose,MultiBufferSource buffers,Vec3 camera) {
-        var mc=Minecraft.getInstance(); long now=System.nanoTime()/1_000_000;
+
+    private static void renderMaterials(Vec3d camera) {
+        var mc=Minecraft.getMinecraft();
+        long now=System.nanoTime()/1_000_000;
         for(var iterator=materials.iterator();iterator.hasNext();) {
             var particle=iterator.next(); double t=(now-particle.start())/(double)particle.duration();
             if(t<0) continue;
             if(t>=1) { iterator.remove(); continue; }
             var path=particle.path();
-            var pos=path.at(t).subtract(camera);
+            var pos=path.at(t);
             var axis=path.axis();
-            pose.pushPose(); pose.translate(pos.x,pos.y,pos.z);
-            pose.mulPose(Axis.YP.rotation(path.yaw()));
-            pose.mulPose(new org.joml.Quaternionf().rotationAxis(MaterialMotion.rotation(t),(float)axis.x,(float)axis.y,(float)axis.z));
-            float scale=MaterialMotion.scale(t,pos.length()); pose.scale(scale,scale,scale);
-            mc.getItemRenderer().renderStatic(particle.item(),ItemDisplayContext.FIXED,15728880,OverlayTexture.NO_OVERLAY,pose,buffers,mc.level,0);
-            pose.popPose();
+            GlStateManager.pushMatrix();
+            GlStateManager.translate(pos.x,pos.y,pos.z);
+            GlStateManager.rotate((float)Math.toDegrees(path.yaw()),0,1,0);
+            GlStateManager.rotate((float)Math.toDegrees(MaterialMotion.rotation(t)),(float)axis.x,(float)axis.y,(float)axis.z);
+            float scale=MaterialMotion.scale(t,pos.distanceTo(camera));
+            GlStateManager.scale(scale,scale,scale);
+            mc.getRenderItem().renderItem(particle.item(),ItemCameraTransforms.TransformType.FIXED);
+            GlStateManager.popMatrix();
         }
-    }
-    private static AABB bounds(CompoundTag t) { var min=t.getIntArray("Min"); var max=t.getIntArray("Max"); return new AABB(min[0],min[1],min[2],max[0],max[1],max[2]); }
-    private static void line(PoseStack pose,MultiBufferSource buffers,AABB box,Vec3 camera,float r,float g,float b,float a) { LevelRenderer.renderLineBox(pose,buffers.getBuffer(RenderType.lines()),box.move(-camera.x,-camera.y,-camera.z),r,g,b,a); }
-    private record Tint(VertexConsumer target,float r,float g,float b,float a) implements VertexConsumer {
-        @Override public void endVertex() { target.endVertex(); }
-        @Override public void defaultColor(int red,int green,int blue,int alpha) { target.defaultColor(red,green,blue,alpha); }
-        @Override public void unsetDefaultColor() { target.unsetDefaultColor(); }
-        @Override public VertexConsumer vertex(double x,double y,double z) { target.vertex(x,y,z); return this; }
-        @Override public VertexConsumer color(int red,int green,int blue,int alpha) { target.color((int)(red*r),(int)(green*g),(int)(blue*b),(int)(alpha*a)); return this; }
-        @Override public VertexConsumer uv(float u,float v) { target.uv(u,v); return this; }
-        @Override public VertexConsumer overlayCoords(int u,int v) { target.overlayCoords(u,v); return this; }
-        @Override public VertexConsumer uv2(int u,int v) { target.uv2(u,v); return this; }
-        @Override public VertexConsumer normal(float x,float y,float z) { target.normal(x,y,z); return this; }
     }
 }

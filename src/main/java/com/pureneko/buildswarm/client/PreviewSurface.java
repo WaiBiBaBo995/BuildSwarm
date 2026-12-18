@@ -1,14 +1,14 @@
 package com.pureneko.buildswarm.client;
 
+import com.google.common.collect.ImmutableList;
 import com.pureneko.buildswarm.data.Cell;
 import java.util.*;
-import net.minecraft.core.*;
-import net.minecraft.world.level.EmptyBlockGetter;
-import net.minecraft.world.phys.AABB;
+import lombok.var;
+import net.minecraft.util.math.*;
 
 /** Immutable local geometry. Filtering never changes the full list used by placement or conflict checks. */
 final class PreviewSurface {
-    final AABB bounds;
+    final AxisAlignedBB bounds;
     final List<Cell> exposed;
     private final byte[] faces,wrapped;
 
@@ -20,7 +20,7 @@ final class PreviewSurface {
             y0=Math.min(y0,p.getY()); y1=Math.max(y1,p.getY());
             z0=Math.min(z0,p.getZ()); z1=Math.max(z1,p.getZ());
         }
-        bounds=cells.isEmpty()?new AABB(BlockPos.ZERO):new AABB(x0,y0,z0,x1+1.0,y1+1.0,z1+1.0);
+        bounds=cells.isEmpty()?new AxisAlignedBB(BlockPos.ORIGIN):new AxisAlignedBB(x0,y0,z0,x1+1.0,y1+1.0,z1+1.0);
         int dx=x1-x0+3,dy=y1-y0+3,dz=z1-z0+3;
         if(cells.size()<64||dx>258||dy>258||dz>258||dx<3||dy<3||dz<3) {
             exposed=cells;
@@ -32,8 +32,7 @@ final class PreviewSurface {
         var solid=new BitSet(plane*dy);
         for(var c:cells) {
             var state=c.state();
-            if(!state.hasBlockEntity() && state.getFluidState().isEmpty()
-                && state.isSolidRender(EmptyBlockGetter.INSTANCE,c.pos())) {
+            if(state.isOpaqueCube()&&!state.getBlock().hasTileEntity(state)) {
                 var p=c.pos();
                 solid.set((p.getY()-y0+1)*plane+(p.getZ()-z0+1)*dx+p.getX()-x0+1);
             }
@@ -57,7 +56,7 @@ final class PreviewSurface {
                 visible.add(c);
             }
         }
-        exposed=List.copyOf(visible);
+        exposed=ImmutableList.copyOf(visible);
         faces=Arrays.copyOf(mask,visible.size());
         wrapped=Arrays.copyOf(neighboring,visible.size());
     }
@@ -65,10 +64,10 @@ final class PreviewSurface {
     int joins(BlockPos size,int[] layout,int copy) {
         if(wrapped==null||layout[2]==1) return 0;
         int ahead,behind;
-        if(layout[0]!=0 && bounds.getXsize()==size.getX()) {
+        if(layout[0]!=0 && (bounds.maxX-bounds.minX)==size.getX()) {
             ahead=layout[0]>0?2:1;
             behind=3^ahead;
-        } else if(layout[1]!=0 && bounds.getZsize()==size.getZ()) {
+        } else if(layout[1]!=0 && (bounds.maxZ-bounds.minZ)==size.getZ()) {
             ahead=layout[1]>0?32:16;
             behind=48^ahead;
         } else return 0;

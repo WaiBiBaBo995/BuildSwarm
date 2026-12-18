@@ -3,12 +3,13 @@ package com.pureneko.buildswarm.client;
 import com.pureneko.buildswarm.compat.JeiIntegration;
 import com.pureneko.buildswarm.data.Definition;
 import com.pureneko.buildswarm.data.Material;
+import java.util.Arrays;
 import java.util.List;
-import net.minecraft.ChatFormatting;
-import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.network.chat.Component;
-import net.minecraftforge.fml.ModList;
+import lombok.var;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.text.TextComponentTranslation;
+import net.minecraft.util.text.TextFormatting;
+import net.minecraftforge.fml.common.Loader;
 
 import static com.pureneko.buildswarm.client.SwarmUi.*;
 
@@ -17,14 +18,14 @@ final class PreviewPane {
     private final int x,y,w,h;
     private final Font font;
     private ScenePreview scene=new ScenePreview();
-    private List<Material> materials=List.of();
+    private List<Material> materials=Arrays.asList();
     private int offset,columns,rows,cellWidth,maxOffset;
     private int noRecipes=-1;
 
     PreviewPane(Font font,int x,int y,int w,int h) {
         this.font=font;
         this.x=x; this.y=y; this.w=w; this.h=h;
-        setMaterials(List.of());
+        setMaterials(Arrays.asList());
     }
 
     void setMaterials(List<Material> entries) {
@@ -60,18 +61,18 @@ final class PreviewPane {
         int height=viewHeight();
         viewport(g,x,y,w,height);
         if(!parts.isEmpty()) scene.draw(g,parts,x+1,y+1,w-2,height-2,false);
-        var hint=Component.translatable("buildswarm.preview_controls");
+        var hint=new TextComponentTranslation("buildswarm.preview_controls");
         if(parts.stream().anyMatch(part->!part.assemblies().isEmpty())) {
-            hint=Component.translatable("buildswarm.machine.preview");
-            var controls=Component.translatable("buildswarm.ui.controls_short");
-            if(font.width(hint)+font.width(controls)+14<w) hint.append("  ·  ").append(controls);
-        } else if(font.width(hint)>w) hint=Component.translatable("buildswarm.ui.controls_short");
-        g.drawString(font,font.plainSubstrByWidth(hint.getString(),w),x,y+height+4,MUTED,false);
+            hint=new TextComponentTranslation("buildswarm.machine.preview");
+            var controls=new TextComponentTranslation("buildswarm.ui.controls_short");
+            if(font.width(hint)+font.width(controls)+14<w) hint.appendText("  ·  ").appendSibling(controls);
+        } else if(font.width(hint)>w) hint=new TextComponentTranslation("buildswarm.ui.controls_short");
+        g.drawString(font,font.plainSubstrByWidth(hint.getUnformattedText(),w),x,y+height+4,MUTED,false);
     }
 
     void renderTray(GuiGraphics g,int mx,int my,boolean editable,boolean buildable) {
         int label=labelY(),right=x+w-(editable?24:0);
-        var heading=Component.translatable("buildswarm.ui.materials");
+        var heading=new TextComponentTranslation("buildswarm.ui.materials");
         g.drawString(font,heading,x,label+6,TEXT,false);
         int start=x+font.width(heading)+7;
         if(maxOffset>0) {
@@ -82,8 +83,8 @@ final class PreviewPane {
         if(right>start) g.fill(start,label+10,right,label+11,LINE);
         int top=label+22;
         if(!buildable||materials.isEmpty()) {
-            var text=Component.translatable(buildable?"buildswarm.ui.free":"buildswarm.missing_recipe");
-            g.drawString(font,font.plainSubstrByWidth(text.getString(),w),x,top+6,buildable?MUTED:RED,false);
+            var text=new TextComponentTranslation(buildable?"buildswarm.ui.free":"buildswarm.missing_recipe");
+            g.drawString(font,font.plainSubstrByWidth(text.getUnformattedText(),w),x,top+6,buildable?MUTED:RED,false);
             return;
         }
         int hovered=materialAt(mx,my);
@@ -99,11 +100,11 @@ final class PreviewPane {
         if(noRecipes!=hovered) noRecipes=-1;
         if(hovered<0) return;
         var material=materials.get(hovered);
-        var description=Component.translatable("buildswarm.missing_material_entry",material.displayName(),material.count());
+        var description=new TextComponentTranslation("buildswarm.missing_material_entry",material.displayName(),material.count());
         if(hasJei()) {
-            var hint=Component.translatable(noRecipes==hovered?"buildswarm.jei.no_recipes":"buildswarm.jei.show_recipes")
-                .withStyle(noRecipes==hovered?ChatFormatting.GOLD:ChatFormatting.GRAY);
-            g.renderComponentTooltip(font,List.of(description,hint),mx,my);
+            var hint=new TextComponentTranslation(noRecipes==hovered?"buildswarm.jei.no_recipes":"buildswarm.jei.show_recipes");
+            hint.getStyle().setColor(noRecipes==hovered?TextFormatting.GOLD:TextFormatting.GRAY);
+            g.renderComponentTooltip(font,Arrays.asList(description,hint),mx,my);
         } else g.renderTooltip(font,description,mx,my);
     }
 
@@ -114,7 +115,7 @@ final class PreviewPane {
         return index<materials.size()?index:-1;
     }
 
-    private static boolean hasJei() { return ModList.get().isLoaded("jei")&&JeiIntegration.available(); }
+    private static boolean hasJei() { return Loader.isModLoaded("jei")&&JeiIntegration.available(); }
     boolean clickMaterial(double mx,double my) {
         int index=materialAt(mx,my);
         if(index<0||!hasJei()) return false;
@@ -134,7 +135,7 @@ final class PreviewPane {
     boolean scroll(double mx,double my,double delta) {
         if(inView(mx,my)) scene.scroll(delta);
         else if(mx>=x&&mx<x+w&&my>=labelY()&&my<y+h)
-            offset=net.minecraft.util.Mth.clamp(offset-(int)Math.signum(delta)*columns,0,maxOffset);
+            offset=MathHelper.clamp(offset-(int)Math.signum(delta)*columns,0,maxOffset);
         else return false;
         return true;
     }

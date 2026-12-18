@@ -1,26 +1,39 @@
 package com.pureneko.buildswarm.server;
 
-import com.pureneko.buildswarm.compat.MachinePresets;
-import com.pureneko.buildswarm.compat.IEDummyAdapter;
-import com.pureneko.buildswarm.compat.Assemblies;
-import com.pureneko.buildswarm.util.UserMessageException;
 import com.pureneko.buildswarm.*;
+import com.pureneko.buildswarm.compat.Assemblies;
+import com.pureneko.buildswarm.compat.IEDummyAdapter;
+import com.pureneko.buildswarm.compat.MachinePresets;
 import com.pureneko.buildswarm.data.*;
 import com.pureneko.buildswarm.item.GunData;
+import com.pureneko.buildswarm.util.UserMessageException;
 import java.util.*;
-import net.minecraft.core.*;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.nbt.*;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.level.*;
-import net.minecraft.world.item.*;
-import net.minecraft.world.level.block.*;
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.*;
+import lombok.var;
+import net.minecraft.block.Block;
+import net.minecraft.block.BlockBanner;
+import net.minecraft.block.BlockBed;
+import net.minecraft.block.BlockFlowerPot;
+import net.minecraft.block.BlockSign;
+import net.minecraft.block.state.IBlockState;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.init.Blocks;
+import net.minecraft.init.Items;
+import net.minecraft.item.Item;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.Rotation;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.text.TextComponentString;
+import net.minecraft.world.WorldServer;
 
 public final class BlueprintService {
     public static final ResourceLocation ORDINARY=BuildSwarm.id("copied_blocks");
-    public record Preview(List<Definition> parts,Map<String,Integer> skipped) {}
+    @lombok.Value @lombok.experimental.Accessors(fluent=true)
+    public static class Preview {
+        List<Definition> parts;
+        Map<String,Integer> skipped;
+    }
 
     static BlockPos minimum(List<Cell> cells,Rotation rotation) {
         var min=cells.get(0).pos().rotate(rotation);
@@ -32,8 +45,8 @@ public final class BlueprintService {
     // angle field. Match their recorded positions and directional states to the template.
     static int matchingTurns(Definition source,List<Cell> cells,BlockPos min,List<Assembly> assemblies) {
         if(cells.size()!=source.cells().size()||cells.isEmpty()) return -1;
-        var captured=new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<BlockState>(cells.size());
-        for(var cell:cells) if(captured.put(cell.pos().asLong(),cell.state())!=null) return -1;
+        var captured=new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<IBlockState>(cells.size());
+        for(var cell:cells) if(captured.put(cell.pos().toLong(),cell.state())!=null) return -1;
         turns: for(int i=0;i<4;i++) {
             var rotation=Placement.rotation(i);
             var offset=min.subtract(minimum(source.cells(),rotation));
@@ -43,7 +56,7 @@ public final class BlueprintService {
                 &&expectedRefs.stream().anyMatch(ref->IEDummyAdapter.isDummy(ref.type()))
                 &&new HashSet<>(expectedRefs).equals(new HashSet<>(assemblies)))) continue;
             for(var cell:source.cells()) {
-                var state=captured.get(cell.pos().rotate(rotation).offset(offset).asLong());
+                var state=captured.get(cell.pos().rotate(rotation).add(offset).toLong());
                 var expected=IEDummyAdapter.rotate(cell.state(),rotation);
                 // A captured blueprint may have dried a waterlogged template.
                 if(state!=expected&&state!=dry(expected)) continue turns;
@@ -53,28 +66,28 @@ public final class BlueprintService {
         return -1;
     }
 
-    public static List<Definition> read(ServerPlayer p) {
+    public static List<Definition> read(EntityPlayerMP p) {
         return resolve(p).parts();
     }
 
     // Resolve the current price without rewriting the original blueprint on the tool.
-    public static Preview resolve(ServerPlayer p) {
-        var blueprint=GunData.blueprint(p.getMainHandItem());
-        var entries=blueprint.getList("Parts",Tag.TAG_COMPOUND);
+    public static Preview resolve(EntityPlayerMP p) {
+        var blueprint=GunData.blueprint(p.getHeldItemMainhand());
+        var entries=blueprint.getTagList("Parts",10);
         if(entries.isEmpty()) throw new UserMessageException("error.no_blueprint");
         List<Definition> parts=new ArrayList<>();
         Map<String,Integer> skipped=new TreeMap<>();
-        var omitted=blueprint.getCompound("Skipped");
-        for(var id:omitted.getAllKeys()) skipped.put(id,omitted.getInt(id));
+        var omitted=blueprint.getCompoundTag("Skipped");
+        for(var id:omitted.getKeySet()) skipped.put(id,omitted.getInteger(id));
         for(var entry:entries) {
-            for(var ref:Assembly.read((CompoundTag)entry)) Assemblies.adapter(ref.type());
-            DummyBlueprints.checkPalette((CompoundTag)entry,p.level().registryAccess());
-            var part=Definition.load((CompoundTag)entry,p.level().registryAccess());
+            for(var ref:Assembly.read((NBTTagCompound)entry)) Assemblies.adapter(ref.type());
+            DummyBlueprints.checkPalette((NBTTagCompound)entry);
+            var part=Definition.load((NBTTagCompound)entry);
             var prepared=DummyBlueprints.prepare(part.cells(),part.assemblies(),
-                ref->Assemblies.resolve(p.serverLevel(),ref).cells().stream().map(Cell::pos).toList());
+                ref->Assemblies.resolve(p.getServerWorld(),ref).cells().stream().map(Cell::pos).collect(java.util.stream.Collectors.toList()));
             if(prepared.inferred()) part=new Definition(part.id(),part.category(),prepared.cells(),
-                List.of(),true,false,prepared.assemblies());
-            var plans=Assemblies.validate(p.serverLevel(),part.cells(),part.assemblies());
+                Collections.emptyList(),true,false,prepared.assemblies());
+            var plans=Assemblies.validate(p.getServerWorld(),part.cells(),part.assemblies());
             if(part.id().equals(ORDINARY)) {
                 if(prepared.inferred()) {
                     // Before single-item IE machines were recognized they shared the ordinary
@@ -103,7 +116,7 @@ public final class BlueprintService {
             }
             parts.add(part);
         }
-        return new Preview(List.copyOf(parts),Map.copyOf(skipped));
+        return new Preview(com.google.common.collect.ImmutableList.copyOf(parts),com.google.common.collect.ImmutableMap.copyOf(skipped));
     }
 
     private static void unpack(Definition source,List<Assemblies.Plan> plans,List<Definition> parts,
@@ -117,7 +130,7 @@ public final class BlueprintService {
         for(var cell:source.cells()) {
             if(used.contains(cell.pos())) continue;
             if(ordinarySupported(cell.state())) cells.add(cell);
-            else if(hidden) skipped.merge(BuiltInRegistries.BLOCK.getKey(cell.state().getBlock()).toString(),1,Integer::sum);
+            else if(hidden) skipped.merge(Block.REGISTRY.getNameForObject(cell.state().getBlock()).toString(),1,Integer::sum);
             else throw new UserMessageException("error.unsupported_block");
         }
         if(cells.isEmpty()) return;
@@ -125,31 +138,31 @@ public final class BlueprintService {
         List<Material> costs;
         try { costs=hidden?ordinaryMaterials(cells):StructureMaterials.fromTemplate(cells); }
         catch(IllegalArgumentException ex) { throw new UserMessageException("error.unsupported_block"); }
-        parts.add(new Definition(ORDINARY,"blueprint",List.copyOf(cells),costs,true,false));
+        parts.add(new Definition(ORDINARY,"blueprint",com.google.common.collect.ImmutableList.copyOf(cells),costs,true,false));
     }
 
     private static Definition machine(Assemblies.Plan plan) {
-        return new Definition(ORDINARY,"blueprint",plan.cells(),ordinaryMaterials(plan.cells()),true,false,List.of(plan.assembly()));
+        return new Definition(ORDINARY,"blueprint",plan.cells(),ordinaryMaterials(plan.cells()),true,false,Arrays.asList(plan.assembly()));
     }
 
-    private static boolean ordinarySupported(BlockState state) {
+    private static boolean ordinarySupported(IBlockState state) {
         if(WorldSafety.special(state)) return false;
-        if(state.getBlock() instanceof FlowerPotBlock pot && pot.getContent()!=Blocks.AIR) return pot.getContent().asItem()!=Items.AIR;
-        return state.getBlock().asItem()!=Items.AIR;
+        return Item.getItemFromBlock(state.getBlock())!=Items.AIR || state.getBlock() instanceof BlockBed
+            || state.getBlock() instanceof BlockSign || state.getBlock() instanceof BlockBanner || state.getBlock() instanceof BlockFlowerPot;
     }
-    public static CompoundTag capture(ServerPlayer p,BlockPos first,BlockPos second) {
-        if(first.distToCenterSqr(p.position())>64*64||second.distToCenterSqr(p.position())>64*64) throw new UserMessageException("error.copy_range");
+    public static NBTTagCompound capture(EntityPlayerMP p,BlockPos first,BlockPos second) {
+        if(p.getDistanceSqToCenter(first)>64*64||p.getDistanceSqToCenter(second)>64*64) throw new UserMessageException("error.copy_range");
         var min=new BlockPos(Math.min(first.getX(),second.getX()),Math.min(first.getY(),second.getY()),Math.min(first.getZ(),second.getZ()));
         var max=new BlockPos(Math.max(first.getX(),second.getX()),Math.max(first.getY(),second.getY()),Math.max(first.getZ(),second.getZ()));
         if(max.getX()-min.getX()+1>Config.MAX_AXIS.get() || max.getY()-min.getY()+1>Config.MAX_AXIS.get() || max.getZ()-min.getZ()+1>Config.MAX_AXIS.get()) throw new UserMessageException("error.selection_size");
-        var level=p.serverLevel(); var data=SwarmSavedData.get(level); var parts=new ListTag();
+        var level=p.getServerWorld(); var data=SwarmSavedData.get(level); var parts=new NBTTagList();
         List<Cell> ordinary=new ArrayList<>(); Set<UUID> checked=new HashSet<>(); int total=0;
         var machines=new HashSet<Assembly>();
         var clipped=new TreeMap<String,Integer>();
-        var offset=BlockPos.ZERO.subtract(min);
-        for(var cursor:BlockPos.betweenClosed(min,max)) {
-            var pos=cursor.immutable(); if(!level.hasChunkAt(pos)) throw new UserMessageException("error.copy_unloaded");
-            if(!WorldSafety.breakAllowed(p,level,pos)) throw new UserMessageException("error.copy_denied", pos.toShortString());
+        var offset=BlockPos.ORIGIN.subtract(min);
+        for(var cursor:BlockPos.getAllInBox(min,max)) {
+            var pos=cursor.toImmutable(); if(!level.isBlockLoaded(pos)) throw new UserMessageException("error.copy_unloaded");
+            if(!WorldSafety.breakAllowed(p,level,pos)) throw new UserMessageException("error.copy_denied", pos.toString());
             var record=data.at(pos);
             boolean firstCell=record!=null&&checked.add(record.id);
             if(firstCell) {
@@ -159,55 +172,55 @@ public final class BlueprintService {
             // Only a whole, visible record carries its own recipe and refund boundary.
             if(copyWhole(record,min,max)) {
                 if(!firstCell) continue;
-                List<Cell> cells=new ArrayList<>(); for(var c:record.cells) { var be=record.isFormedCell(level,c.pos())?null:level.getBlockEntity(c.pos()); cells.add(new Cell(c.pos().subtract(min),dry(c.state()),be==null?null:WorldSafety.sanitize(be.saveWithFullMetadata(),false))); }
+                List<Cell> cells=new ArrayList<>(); for(var c:record.cells) { var be=record.isFormedCell(level,c.pos())?null:level.getTileEntity(c.pos()); cells.add(new Cell(c.pos().subtract(min),dry(c.state()),be==null?null:WorldSafety.sanitize(be.writeToNBT(new NBTTagCompound()),false))); }
                 List<Material> materials;
                 if(record.source.equals(ORDINARY)) materials=ordinaryMaterials(cells);
                 else { var def=MachinePresets.resolve(record.source); if(def==null || !def.buildable()) throw new UserMessageException("error.blueprint_recipe", record.source.toString()); materials=def.materials(); }
-                parts.add(new Definition(record.source,"blueprint",cells,materials,true,false,
-                    Assembly.transform(record.assemblies,offset,Rotation.NONE)).save(level.registryAccess())); total+=cells.size();
+                parts.appendTag(new Definition(record.source,"blueprint",cells,materials,true,false,
+                    Assembly.transform(record.assemblies,offset,Rotation.NONE)).save()); total+=cells.size();
             } else {
-                var state=level.getBlockState(pos); if(state.isAir() || state.getBlock() instanceof LiquidBlock) continue;
+                var state=level.getBlockState(pos); if(level.isAirBlock(pos) || state.getMaterial().isLiquid()) continue;
                 var adapter=Assemblies.owner(state);
                 if(adapter!=null) {
                     var ref=adapter.locate(level,pos,state);
                     if(ref!=null&&!machines.add(ref)) continue;
                     var plan=ref==null?null:Assemblies.resolve(level,ref);
                     if(plan==null||plan.cells().stream().anyMatch(c->!inside(c.pos(),min,max)||copyWhole(data.at(c.pos()),min,max))||!plan.formed(level)) {
-                        var id=ref!=null&&ref.type().equals(Assembly.WHEEL)?Assembly.WHEEL:BuiltInRegistries.BLOCK.getKey(state.getBlock());
+                        var id=ref!=null&&ref.type().equals(Assembly.WHEEL)?Assembly.WHEEL:Block.REGISTRY.getNameForObject(state.getBlock());
                         clipped.merge(id.toString(),1,Integer::sum);
                         continue;
                     }
                     var relative=Assemblies.resolve(level,ref.at(offset,Rotation.NONE));
                     total+=relative.cells().size();
                     if(total>Config.MAX_BLOCKS.get()) throw new UserMessageException("error.copy_block_count");
-                    parts.add(machine(relative).save(level.registryAccess()));
+                    parts.appendTag(machine(relative).save());
                     continue;
                 }
                 if(record!=null&&StructureCatalog.hidden(record.source)&&!ordinarySupported(state)) continue;
-                if(WorldSafety.special(state)) throw new UserMessageException("error.copy_special", pos.toShortString());
-                var item=state.getBlock().asItem(); if(item==Items.AIR&&!(state.getBlock() instanceof FlowerPotBlock)) throw new UserMessageException("error.block_no_item", pos.toShortString());
+                if(WorldSafety.special(state)) throw new UserMessageException("error.copy_special", pos.toString());
+                if(!ordinarySupported(state)) throw new UserMessageException("error.block_no_item", pos.toString());
                 if(!completeFixture(level,data,pos,state,min,max)) continue;
-                var be=level.getBlockEntity(pos); ordinary.add(new Cell(pos.subtract(min),dry(state),be==null?null:WorldSafety.sanitize(be.saveWithFullMetadata(),false))); total++;
+                var be=level.getTileEntity(pos); ordinary.add(new Cell(pos.subtract(min),dry(state),be==null?null:WorldSafety.sanitize(be.writeToNBT(new NBTTagCompound()),false))); total++;
             }
             if(total>Config.MAX_BLOCKS.get()) throw new UserMessageException("error.copy_block_count");
         }
-        if(!ordinary.isEmpty()) parts.add(new Definition(ORDINARY,"blueprint",ordinary,ordinaryMaterials(ordinary),true,false).save(level.registryAccess()));
+        if(!ordinary.isEmpty()) parts.appendTag(new Definition(ORDINARY,"blueprint",ordinary,ordinaryMaterials(ordinary),true,false).save());
         if(parts.isEmpty()&&!clipped.isEmpty()) {
-            var names=net.minecraft.network.chat.Component.empty();
+            var names=new TextComponentString("");
             int n=0;
             for(var entry:clipped.entrySet()) {
-                if(n++>0) names.append(", ");
-                var block=BuiltInRegistries.BLOCK.get(new ResourceLocation(entry.getKey()));
-                names.append(block.getName()).append(" × "+entry.getValue());
+                if(n++>0) names.appendText(", ");
+                var block=Block.REGISTRY.getObject(new ResourceLocation(entry.getKey()));
+                names.appendText(block.getLocalizedName()).appendText(" × "+entry.getValue());
             }
             throw new UserMessageException("machine.clipped",names);
         }
         if(parts.isEmpty()) throw new UserMessageException("error.copy_empty");
-        var result=new CompoundTag(); result.put("Parts",parts); result.putInt("Blocks",total);
+        var result=new NBTTagCompound(); result.setTag("Parts",parts); result.setInteger("Blocks",total);
         if(!clipped.isEmpty()) {
-            var skipped=new CompoundTag();
-            clipped.forEach(skipped::putInt);
-            result.put("Skipped",skipped);
+            var skipped=new NBTTagCompound();
+            clipped.forEach(skipped::setInteger);
+            result.setTag("Skipped",skipped);
         }
         return result;
     }
@@ -219,25 +232,11 @@ public final class BlueprintService {
             &&box.maxX<=max.getX()+1&&box.maxY<=max.getY()+1&&box.maxZ<=max.getZ()+1;
     }
 
-    private static boolean completeFixture(ServerLevel level,SwarmSavedData data,BlockPos pos,BlockState state,BlockPos min,BlockPos max) {
-        BlockPos partner;
-        BlockState expected;
-        if(state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)) {
-            boolean upper=state.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF)==DoubleBlockHalf.UPPER;
-            partner=upper?pos.below():pos.above();
-            expected=state.setValue(BlockStateProperties.DOUBLE_BLOCK_HALF,upper?DoubleBlockHalf.LOWER:DoubleBlockHalf.UPPER);
-        } else if(state.hasProperty(BedBlock.PART)) {
-            boolean head=state.getValue(BedBlock.PART)==BedPart.HEAD;
-            var facing=state.getValue(BedBlock.FACING);
-            partner=pos.relative(head?facing.getOpposite():facing);
-            expected=state.setValue(BedBlock.PART,head?BedPart.FOOT:BedPart.HEAD);
-        } else if(state.getBlock() instanceof ChestBlock&&state.getValue(ChestBlock.TYPE)!=ChestType.SINGLE) {
-            partner=pos.relative(ChestBlock.getConnectedDirection(state));
-            expected=state.setValue(ChestBlock.TYPE,state.getValue(ChestBlock.TYPE).getOpposite());
-        } else return true;
-        // Both halves must land in the same ordinary part, including after a library round trip.
-        return inside(partner,min,max)&&level.hasChunkAt(partner)&&!copyWhole(data.at(partner),min,max)
-            &&dry(level.getBlockState(partner)).equals(dry(expected));
+    private static boolean completeFixture(WorldServer level,SwarmSavedData data,BlockPos pos,IBlockState state,BlockPos min,BlockPos max) {
+        BlockPos partner=Legacy.partner(pos,state);
+        if(partner==null) return true;
+        return inside(partner,min,max)&&level.isBlockLoaded(partner)&&!copyWhole(data.at(partner),min,max)
+            && Legacy.pair(pos,state,partner,level.getBlockState(partner));
     }
 
     private static List<Material> ordinaryMaterials(List<Cell> cells) {
@@ -248,5 +247,5 @@ public final class BlueprintService {
         }
     }
     private static boolean inside(BlockPos p,BlockPos min,BlockPos max) { return p.getX()>=min.getX()&&p.getY()>=min.getY()&&p.getZ()>=min.getZ()&&p.getX()<=max.getX()&&p.getY()<=max.getY()&&p.getZ()<=max.getZ(); }
-    static BlockState dry(BlockState s) { return s.hasProperty(BlockStateProperties.WATERLOGGED)?s.setValue(BlockStateProperties.WATERLOGGED,false):s; }
+    static IBlockState dry(IBlockState s) { return s; }
 }

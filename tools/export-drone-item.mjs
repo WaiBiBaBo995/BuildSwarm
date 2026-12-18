@@ -1,4 +1,4 @@
-// node tools/export-drone-item.mjs — 导出 Java 1.20.1 静态物品模型和飞行、物品共用的贴图。
+// node tools/export-drone-item.mjs — 导出 Java 1.12.2 静态物品模型和飞行、物品共用的贴图。
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -63,7 +63,7 @@ export function exportDroneItem(
     throw new Error('无人机贴图尺寸与模型 UV 尺寸不符');
   }
   const elements = model.elements.filter(c => c.export !== false).map(c => itemCube(c, model.resolution));
-  const item = { textures: { drone: texture, particle: '#drone' }, elements, display };
+  const item = { textures: { drone: texture, particle: texture }, elements, display };
   const target = path.join(destination, 'models/item/swarm_drone.json');
   const image = path.join(destination, 'textures/item/swarm_drone.png');
   fs.mkdirSync(path.dirname(target), { recursive: true });

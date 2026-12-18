@@ -1,31 +1,29 @@
 package com.pureneko.buildswarm.client;
 
+import com.google.common.collect.ImmutableList;
 import com.pureneko.buildswarm.ClientConfig;
 import com.pureneko.buildswarm.compat.Assemblies;
 import com.pureneko.buildswarm.external.ExternalBlueprint;
 import com.pureneko.buildswarm.external.ExternalBlueprint.Region;
 import com.pureneko.buildswarm.external.ImportableBlock;
-import com.pureneko.buildswarm.network.Network;
 import com.pureneko.buildswarm.util.UserMessageException;
 import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
-import net.minecraft.Util;
+import java.util.stream.Collectors;
+import lombok.var;
+import net.minecraft.block.*;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.*;
-import net.minecraft.client.gui.screens.ConfirmScreen;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.item.Items;
-import net.minecraft.world.level.block.*;
-import net.minecraftforge.fml.ModList;
-import org.lwjgl.system.MemoryStack;
-import org.lwjgl.util.tinyfd.TinyFileDialogs;
+import net.minecraft.client.gui.GuiScreen;
+import net.minecraft.init.Blocks;
+import net.minecraft.init.Items;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.text.ITextComponent;
+import net.minecraft.util.text.TextComponentString;
+import net.minecraft.util.text.TextComponentTranslation;
 
 import static com.pureneko.buildswarm.client.SwarmUi.*;
 
@@ -35,14 +33,14 @@ final class ExternalBlueprintScreen extends SwarmScreen {
     private final BuildScreen parent;
     private Page page=Page.FILES;
     private int x,y,w,h,left,right,footer,top,bottom,offset,otherOffset,split;
-    private Component error;
+    private ITextComponent error;
     private Button next;
     private EditBox search;
-    private boolean busy,scanned;
+    private boolean busy,scanned,choosing;
     private UUID pending;
     private int waitTicks;
     private Path folder;
-    private List<Path> files=List.of(),filtered=List.of();
+    private List<Path> files=Arrays.asList(),filtered=Arrays.asList();
     private Path selected;
     private String filter="";
     private ExternalBlueprint file;
@@ -52,7 +50,7 @@ final class ExternalBlueprintScreen extends SwarmScreen {
     private ExternalSelection selection;
     private List<String> unresolved;
     private String current;
-    private List<Block> options=List.of(),matches=List.of();
+    private List<Block> options=Arrays.asList(),matches=Arrays.asList();
     private Block target;
     private String highlighted;
     private ExternalSelection.Projection plan,elevation;
@@ -63,7 +61,7 @@ final class ExternalBlueprintScreen extends SwarmScreen {
         parent.library().beginImport();
     }
 
-    private static Component tr(String key,Object... args) { return Component.translatable("buildswarm.external."+key,args); }
+    private static ITextComponent tr(String key,Object... args) { return new TextComponentTranslation("buildswarm.external."+key,args); }
     private <T extends AbstractWidget> T control(T widget) {
         widget.active=!busy;
         return addRenderableWidget(widget);
@@ -74,24 +72,20 @@ final class ExternalBlueprintScreen extends SwarmScreen {
         x=(width-w)/2; y=(height-h)/2;
         left=x+8; right=x+w-8; footer=y+h-27;
         int cancel=Math.min((w-22)/3,95);
-        addRenderableWidget(button(left,footer,cancel,20,Component.translatable(page==Page.FILES?"gui.cancel":"gui.back"),false,b->onClose()));
+        addRenderableWidget(button(left,footer,cancel,20,new TextComponentTranslation(page==Page.FILES?"gui.cancel":"gui.back"),false,b->onClose()));
         next=control(button(left+cancel+5,footer,right-left-cancel-5,20,tr(page==Page.FILES?"open":page==Page.REGIONS?"check":"preview"),
             true,b->proceed()));
         search=null;
         switch(page) {
-            case FILES -> filesPage();
-            case REGIONS -> regionsPage();
-            case REPLACE -> replacePage();
+            case FILES: filesPage(); break;
+            case REGIONS: regionsPage(); break;
+            case REPLACE: replacePage(); break;
         }
         refresh();
     }
 
     private void refresh() {
-        next.active=!busy&&switch(page) {
-            case FILES -> selected!=null;
-            case REGIONS -> !enabled.isEmpty();
-            case REPLACE -> selection.ready();
-        };
+        next.active=!busy&&(page==Page.FILES?selected!=null:page==Page.REGIONS?!enabled.isEmpty():selection.ready());
     }
 
     private void page(Page nextPage) {
@@ -104,13 +98,10 @@ final class ExternalBlueprintScreen extends SwarmScreen {
     }
 
     private void filesPage() {
-        folder=minecraft.gameDirectory.toPath().resolve("schematics");
-        int third=(right-left-8)/3;
+        folder=minecraft.gameDir.toPath().resolve("schematics");
+        int third=(right-left-4)/2;
         control(button(left,y+31,third,18,tr("browse"),false,b->browse()));
-        control(button(left+third+4,y+31,third,18,tr("paste"),false,b->paste())).setTooltip(Tooltip.create(tr("paste_tip")));
-        var held=control(button(left+2*third+8,y+31,right-left-2*third-8,18,tr("create"),false,b->offhand()));
-        held.active&=ModList.get().isLoaded("create");
-        held.setTooltip(Tooltip.create(tr("offhand")));
+        control(button(left+third+4,y+31,third,18,tr("paste"),false,b->paste())).setTooltip((tr("paste_tip")));
         search=control(input(font,left,y+53,right-left-65,18,tr("search")));
         search.setMaxLength(160);
         search.setValue(filter);
@@ -124,62 +115,64 @@ final class ExternalBlueprintScreen extends SwarmScreen {
     private void scan() {
         scanned=true;
         try {
-            if(!Files.isDirectory(folder)) files=List.of();
-            else try(var stream=Files.find(folder,8,(path,attr)->attr.isRegularFile()&&!path.startsWith(folder.resolve("uploaded"))
+            if(!Files.isDirectory(folder)) files=Arrays.asList();
+            else try(java.util.stream.Stream<Path> stream=Files.find(folder,8,(path,attr)->attr.isRegularFile()&&!path.startsWith(folder.resolve("uploaded"))
                 &&ExternalBlueprint.supported(path))) {
-                files=stream.limit(4096).sorted(Comparator.comparing(this::label,String.CASE_INSENSITIVE_ORDER)).toList();
+                files=stream.limit(4096).sorted(Comparator.comparing(this::label,String.CASE_INSENSITIVE_ORDER)).collect(Collectors.toList());
             }
             error=null;
-        } catch(IOException|RuntimeException e) { files=List.of(); error=tr("scan_failed"); }
+        } catch(IOException|RuntimeException e) { files=Arrays.asList(); error=tr("scan_failed"); }
         filterFiles();
     }
 
     private String label(Path path) { return folder.relativize(path).toString(); }
     private void filterFiles() {
         String q=filter.toLowerCase(Locale.ROOT);
-        filtered=files.stream().filter(p->label(p).toLowerCase(Locale.ROOT).contains(q)).toList();
+        filtered=files.stream().filter(p->label(p).toLowerCase(Locale.ROOT).contains(q)).collect(Collectors.toList());
         if(selected==null||!filtered.contains(selected)) selected=filtered.isEmpty()?null:filtered.get(0);
         refresh();
     }
 
     private void browse() {
-        try(var stack=MemoryStack.stackPush()) {
-            var extensions=stack.pointers(stack.UTF8("*.litematic"),stack.UTF8("*.nbt"),stack.UTF8("*.json"));
-            String path=TinyFileDialogs.tinyfd_openFileDialog(title.getString(),folder.toAbsolutePath()+java.io.File.separator,
-                extensions,"Litematica / Create / Building Gadgets 2",false);
-            if(path!=null) read(Path.of(path));
-        } catch(RuntimeException ex) { error=tr("invalid"); }
+        // Keep the in-game file list usable on launchers without an AWT desktop.
+        if(choosing) return;
+        try {
+            if(java.awt.GraphicsEnvironment.isHeadless()) { error=tr("browse_failed"); return; }
+            String caption=title.getUnformattedText();
+            Path directory=folder.toAbsolutePath();
+            choosing=true;
+            CompletableFuture.supplyAsync(()->chooseFile(caption,directory),java.awt.EventQueue::invokeLater)
+                .whenCompleteAsync((path,failure)->{
+                    choosing=false;
+                    if(minecraft.currentScreen!=this||page!=Page.FILES||busy) return;
+                    if(failure!=null) error=tr("browse_failed");
+                    else if(path!=null) read(path);
+                },minecraft::addScheduledTask);
+        } catch(RuntimeException|java.awt.AWTError|LinkageError unavailableDesktop) {
+            choosing=false;
+            error=tr("browse_failed");
+        }
     }
 
-    @Override public void onFilesDrop(List<Path> files) {
-        if(page==Page.FILES&&!busy&&!files.isEmpty()) read(files.get(0));
+    private static Path chooseFile(String caption,Path directory) {
+        java.awt.FileDialog picker=new java.awt.FileDialog((java.awt.Frame)null,caption,java.awt.FileDialog.LOAD);
+        try {
+            picker.setDirectory(directory.toString());
+            picker.setFilenameFilter((dir,file)->ExternalBlueprint.supported(dir.toPath().resolve(file)));
+            picker.setVisible(true);
+            return picker.getFile()==null?null:Paths.get(picker.getDirectory(),picker.getFile());
+        } finally { picker.dispose(); }
     }
+
     @Override public boolean keyPressed(int key,int scan,int modifiers) {
         if(page==Page.FILES&&!busy&&Screen.isPaste(key)) { paste(); return true; }
         return super.keyPressed(key,scan,modifiers);
     }
     private void read(Path path) { load(()->ExternalBlueprint.read(path)); }
     private void paste() {
-        String json=minecraft.keyboardHandler.getClipboard();
+        String json=GuiScreen.getClipboardString();
         load(()->ExternalBlueprint.gadgets(json,"Building Gadgets 2"));
     }
-    private void offhand() {
-        start();
-        var tag=Network.message("external_create");
-        tag.putUUID("request",pending);
-        Network.request(tag);
-    }
-
-    static void receiveCreate(CompoundTag tag) {
-        var mc=Minecraft.getInstance();
-        if(!(mc.screen instanceof ExternalBlueprintScreen screen)||!tag.hasUUID("request")
-            ||!tag.getUUID("request").equals(screen.pending)) return;
-        try {
-            if(tag.contains("error")) screen.retry(Component.Serializer.fromJson(tag.getString("error")));
-            else screen.loaded(ExternalBlueprint.create(tag.getCompound("source")));
-        } catch(RuntimeException invalid) { screen.retry(tr("invalid")); }
-    }
-
     private void start() {
         busy=true; error=null; pending=UUID.randomUUID(); waitTicks=0;
         rebuildWidgets();
@@ -191,17 +184,17 @@ final class ExternalBlueprintScreen extends SwarmScreen {
         CompletableFuture.supplyAsync(()->{
             try { return task.get(); }
             catch(IOException e) { throw new UserMessageException("external.invalid"); }
-        },Util.ioPool()).whenCompleteAsync((file,failure)->{
-            if(minecraft.screen!=this||!request.equals(pending)) return;
+        }).whenCompleteAsync((file,failure)->{
+            if(minecraft.currentScreen!=this||!request.equals(pending)) return;
             if(failure==null) loaded(file);
-            else retry(failure.getCause() instanceof UserMessageException e?e.component():tr("invalid"));
-        },minecraft);
+            else retry(failure.getCause() instanceof UserMessageException?((UserMessageException)failure.getCause()).component():tr("invalid"));
+        },minecraft::addScheduledTask);
     }
-    private void retry(Component message) {
+    private void retry(ITextComponent message) {
         busy=false; pending=null; error=message; rebuildWidgets();
     }
     @Override public void tick() {
-        if(busy&&++waitTicks>600) retry(Component.translatable("buildswarm.error.wait"));
+        if(busy&&++waitTicks>600) retry(new TextComponentTranslation("buildswarm.error.wait"));
     }
     private void loaded(ExternalBlueprint opened) {
         file=opened;
@@ -241,12 +234,12 @@ final class ExternalBlueprintScreen extends SwarmScreen {
         for(int i=0;i<6;i++) {
             int k=i;
             var box=control(input(font,left+label+(i%3)*(field+4),bottom+16+(i/3)*22,field,18,
-                Component.literal("XYZ".substring(i%3,i%3+1))));
+                new TextComponentString("XYZ".substring(i%3,i%3+1))));
             box.setMaxLength(9);
             box.setFilter(s->s.chars().allMatch(Character::isDigit));
             box.setValue(crop[i]);
             box.setResponder(s->{crop[k]=s;error=null;});
-            box.setTooltip(Tooltip.create(tr("crop_tip")));
+            box.setTooltip((tr("crop_tip")));
         }
     }
 
@@ -257,13 +250,13 @@ final class ExternalBlueprintScreen extends SwarmScreen {
             hi[i]=Integer.parseInt(crop[i+3])+base[i];
             if(lo[i]>hi[i]||hi[i]>end[i]) throw new UserMessageException("external.bounds");
         }
-        selection=new ExternalSelection(file.name(),file.regions().stream().filter(enabled::contains).toList(),lo,hi);
+        selection=new ExternalSelection(file.name(),file.regions().stream().filter(enabled::contains).collect(Collectors.toList()),lo,hi);
         if(selection.missing.isEmpty()&&selection.removedGlue()==0) { submit(); return; }
-        unresolved=List.copyOf(selection.missing.keySet());
+        unresolved=ImmutableList.copyOf(selection.missing.keySet());
         current=unresolved.isEmpty()?null:unresolved.get(0);
-        if(options.isEmpty()&&current!=null) options=BuiltInRegistries.BLOCK.stream().filter(b->b.asItem()!=Items.AIR
-            &&b.isEnabled(minecraft.level.enabledFeatures())&&ImportableBlock.ordinary(b.defaultBlockState())
-            &&Assemblies.owner(b.defaultBlockState())==null).toList();
+        if(options.isEmpty()&&current!=null) options=java.util.stream.StreamSupport.stream(Block.REGISTRY.spliterator(),false).filter(b->Item.getItemFromBlock(b)!=Items.AIR
+            &&ImportableBlock.ordinary(b.getDefaultState())
+            &&Assemblies.owner(b.getDefaultState())==null).collect(Collectors.toList());
         target=null;
         page(Page.REPLACE);
     }
@@ -287,13 +280,13 @@ final class ExternalBlueprintScreen extends SwarmScreen {
         }
     }
 
-    private static String id(Block block) { return BuiltInRegistries.BLOCK.getKey(block).toString(); }
+    private static String id(Block block) { return Block.REGISTRY.getNameForObject(block).toString(); }
     private void filterBlocks(String text) {
         otherOffset=0;
-        String q=text.strip().toLowerCase(Locale.ROOT);
-        matches=options.stream().filter(b->q.isBlank()||id(b).contains(q)||b.getName().getString().toLowerCase(Locale.ROOT).contains(q)).toList();
-        var key=ResourceLocation.tryParse(q);
-        target=key==null?null:BuiltInRegistries.BLOCK.getOptional(key).filter(matches::contains).orElse(null);
+        String q=text.trim().toLowerCase(Locale.ROOT);
+        matches=options.stream().filter(b->q.trim().isEmpty()||id(b).contains(q)||b.getLocalizedName().toLowerCase(Locale.ROOT).contains(q)).collect(Collectors.toList());
+        var key=Legacy.id(q);
+        target=key==null?null:Legacy.block(key).filter(matches::contains).orElse(null);
         if(target==null&&matches.size()==1) target=matches.get(0);
     }
 
@@ -319,9 +312,9 @@ final class ExternalBlueprintScreen extends SwarmScreen {
         if(!next.active) return;
         try {
             switch(page) {
-                case FILES -> read(selected);
-                case REGIONS -> check();
-                case REPLACE -> submit();
+                case FILES: read(selected); break;
+                case REGIONS: check(); break;
+                case REPLACE: submit(); break;
             }
         } catch(UserMessageException e) { error=e.component(); }
         catch(NumberFormatException e) { error=tr("bounds"); }
@@ -333,30 +326,26 @@ final class ExternalBlueprintScreen extends SwarmScreen {
             return;
         }
         if(selection.count()==0) throw new UserMessageException("external.only_fragments");
-        minecraft.setScreen(new ConfirmScreen(skip->{
+        minecraft.displayGuiScreen(new ConfirmScreen(skip->{
             if(skip) ExternalImport.submit(parent,selection.encode());
             else {
                 page=Page.REGIONS;
                 offset=otherOffset=0;
                 error=null;
-                minecraft.setScreen(this);
+                minecraft.displayGuiScreen(this);
             }
         },tr("fragments_title",selection.fragments()),tr("fragments_explain",selection.count()),
             tr("skip_fragments"),tr("recrop")));
     }
     @Override public void onClose() {
-        if(page==Page.FILES) { pending=null; minecraft.setScreen(parent); }
+        if(page==Page.FILES) { pending=null; minecraft.displayGuiScreen(parent); }
         else page(page==Page.REGIONS?Page.FILES:Page.REGIONS);
     }
     @Override public boolean isPauseScreen() { return false; }
 
     private int rows() { return Math.max(1,(bottom-top-4)/18); }
     private int total() {
-        return switch(page) {
-            case FILES -> filtered.size();
-            case REGIONS -> file.regions().size();
-            case REPLACE -> unresolved.size();
-        };
+        return page==Page.FILES?filtered.size():page==Page.REGIONS?file.regions().size():unresolved.size();
     }
     private boolean inside(double mx,double my) { return !busy&&mx>=left&&mx<right&&my>=top+2&&my<top+2+rows()*18; }
     @Override public boolean mouseClicked(double mx,double my,int button) {
@@ -368,13 +357,14 @@ final class ExternalBlueprintScreen extends SwarmScreen {
             setFocused(null);
             if(options) target=matches.get(i);
             else switch(page) {
-                case FILES -> selected=filtered.get(i);
-                case REGIONS -> {
+                case FILES: selected=filtered.get(i); break;
+                case REGIONS: {
                     var r=file.regions().get(i);
                     if(!enabled.remove(r)) enabled.add(r);
                     if(!enabled.isEmpty()) { fit();rebuildWidgets(); }
+                    break;
                 }
-                case REPLACE -> current=unresolved.get(i);
+                case REPLACE: current=unresolved.get(i); break;
             }
             refresh();
             return true;
@@ -385,8 +375,8 @@ final class ExternalBlueprintScreen extends SwarmScreen {
     @Override public boolean mouseScrolled(double mx,double my,double vertical) {
         if(!inside(mx,my)) return super.mouseScrolled(mx,my,vertical);
         int step=(int)Math.signum(vertical)*Math.min(3,rows());
-        if(page==Page.REPLACE&&mx>=split) otherOffset=net.minecraft.util.Mth.clamp(otherOffset-step,0,Math.max(0,matches.size()-rows()));
-        else offset=net.minecraft.util.Mth.clamp(offset-step,0,Math.max(0,total()-rows()));
+        if(page==Page.REPLACE&&mx>=split) otherOffset=MathHelper.clamp(otherOffset-step,0,Math.max(0,matches.size()-rows()));
+        else offset=MathHelper.clamp(offset-step,0,Math.max(0,total()-rows()));
         return true;
     }
 
@@ -399,17 +389,17 @@ final class ExternalBlueprintScreen extends SwarmScreen {
         if(showMap) {
             var key=unresolved.get(hovered);
             var mapped=selection.replacements.get(key);
-            heading=Component.literal(selection.missing.get(key)+" × "+key+(mapped==null?"":" → "+(mapped==Blocks.AIR?tr("skip").getString():id(mapped))));
+            heading=new TextComponentString(selection.missing.get(key)+" × "+key+(mapped==null?"":" → "+(mapped==Blocks.AIR?tr("skip").getUnformattedText():id(mapped))));
         }
         window(g,font,x,y,w,h,heading);
-        Component hint;
+        ITextComponent hint;
         if(page==Page.FILES) {
             list(g,mx,my,false);
             if(filtered.isEmpty()) g.drawCenteredString(font,tr("no_files"),width/2,(top+bottom)/2-4,MUTED);
             hint=tr("files",files.size());
         } else if(page==Page.REGIONS) {
             list(g,mx,my,false);
-            g.drawCenteredString(font,Component.literal(enabled.size()+" / "+file.regions().size()),left+(right-left)*3/5,y+36,CYAN);
+            g.drawCenteredString(font,new TextComponentString(enabled.size()+" / "+file.regions().size()),left+(right-left)*3/5,y+36,CYAN);
             int label=Math.min(58,(right-left)/5),field=(right-left-label-8)/3;
             for(int i=0;i<3;i++) g.drawCenteredString(font,"XYZ".substring(i,i+1),left+label+(field+4)*i+field/2,bottom+4,MUTED);
             g.drawString(font,tr("min"),left,bottom+21,TEXT,false);
@@ -484,8 +474,8 @@ final class ExternalBlueprintScreen extends SwarmScreen {
             if(targets) {
                 var block=matches.get(i);
                 active=target==block;
-                text=block.getName().getString()+"  "+id(block);
-                g.renderItem(block.asItem().getDefaultInstance(),tx,ty+1);
+                text=block.getLocalizedName()+"  "+id(block);
+                g.renderItem(new ItemStack(block),tx,ty+1);
                 tx+=19;
             } else if(page==Page.FILES) {
                 active=filtered.get(i).equals(selected);
@@ -500,12 +490,12 @@ final class ExternalBlueprintScreen extends SwarmScreen {
                 active=key.equals(current);
                 Block mapped=selection.replacements.get(key);
                 color=mapped==null?RED:mapped==Blocks.AIR?MUTED:CYAN;
-                text=selection.missing.get(key)+" × "+key+(mapped==null?"":" → "+(mapped==Blocks.AIR?tr("skip").getString():id(mapped)));
+                text=selection.missing.get(key)+" × "+key+(mapped==null?"":" → "+(mapped==Blocks.AIR?tr("skip").getUnformattedText():id(mapped)));
             }
             if(active||hover) g.fill(a+2,ty,b-5,ty+17,hover?HOVER:ROW);
             if(active) g.fill(a+2,ty,a+4,ty+17,AMBER);
             g.drawString(font,font.plainSubstrByWidth(text,b-tx-7),tx,ty+5,color,false);
-            if(hover&&(page!=Page.REPLACE||targets)&&font.width(text)>b-tx-7) setTooltipForNextRenderPass(Component.literal(text));
+            if(hover&&(page!=Page.REPLACE||targets)&&font.width(text)>b-tx-7) setTooltipForNextRenderPass(new TextComponentString(text));
         }
     }
 }

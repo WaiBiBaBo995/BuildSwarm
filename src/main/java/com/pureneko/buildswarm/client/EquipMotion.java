@@ -1,11 +1,18 @@
 package com.pureneko.buildswarm.client;
 
+import net.minecraft.util.math.MathHelper;
+
 /** One upward backflip around the grip, followed by a small catch. */
 final class EquipMotion {
     static final long DURATION=450_000_000L;
     private static final long TURN=380_000_000L;
     static final Pose REST=new Pose(0,0,0);
-    record Pose(float pitch,float drop,float lift) {}
+    @lombok.Value @lombok.experimental.Accessors(fluent=true)
+    static class Pose {
+        float pitch;
+        float drop;
+        float lift;
+    }
 
     private final long selected;
     private long firstFrame;
@@ -26,13 +33,13 @@ final class EquipMotion {
     Pose arm(long now) { return sample(now-selected); }
 
     private static float smooth(float t) {
-        t=net.minecraft.util.Mth.clamp(t,0,1);
+        t=MathHelper.clamp(t,0,1);
         return t*t*(3-2*t);
     }
 
     static Pose sample(long elapsed) {
         if(elapsed>=DURATION) return REST;
-        float t=net.minecraft.util.Mth.clamp(elapsed/(float)TURN,0,1);
+        float t=MathHelper.clamp(elapsed/(float)TURN,0,1);
         float settle=smooth((elapsed-TURN)/(float)(DURATION-TURN));
         // Positive X rotation takes the muzzle from -Z toward +Y on either hand.
         // Start at -360 so the last sample joins the zero-degree rest pose.

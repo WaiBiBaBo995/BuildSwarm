@@ -3,23 +3,37 @@ package com.pureneko.buildswarm.client;
 import com.pureneko.buildswarm.data.Definition;
 import com.pureneko.buildswarm.data.StructureCategory;
 import java.util.*;
-import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import java.util.stream.Collectors;
+import lombok.var;
+import net.minecraft.item.ItemStack;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.text.TextComponentTranslation;
 
 import static com.pureneko.buildswarm.client.SwarmUi.*;
 
 final class BuildStructureList {
     private static final int SCROLLBAR=6;
-    private record Row(StructureCategory group, Definition structure, int top, int height, int count) {}
+    @lombok.Value @lombok.experimental.Accessors(fluent=true)
+    private static class Row {
+        StructureCategory group;
+        Definition structure;
+        int top;
+        int height;
+        int count;
+    }
 
     private final int x,y,width,height,entryHeight,headerHeight;
     private final LinkedHashMap<ResourceLocation,Definition> visible=new LinkedHashMap<>();
     private final Set<ResourceLocation> collapsed=new HashSet<>();
-    private record Thumbnail(ScenePreview view,Definition compact) {
+    @lombok.Value @lombok.experimental.Accessors(fluent=true)
+    private static class Thumbnail {
+        ScenePreview view;
+        Definition compact;
+
         Thumbnail(Definition original) {
-            this(new ScenePreview(),ScenePreview.compact(original));
+            view=new ScenePreview();
+            compact=ScenePreview.compact(original);
             view.yaw=45;
             view.pitch=25;
         }
@@ -29,7 +43,7 @@ final class BuildStructureList {
     private String query;
     private ClientLibrary library;
     private int libraryRevision=-1;
-    private static final net.minecraft.world.item.ItemStack MAP=new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.MAP);
+    private static final ItemStack MAP=new ItemStack(net.minecraft.init.Items.MAP);
     private int revision=-1, contentHeight;
     private double scroll,dragOffset;
     private boolean dragging;
@@ -37,7 +51,7 @@ final class BuildStructureList {
     BuildStructureList(int x,int y,int width,int height) {
         this.x=x; this.y=y; this.width=width; this.height=height;
         headerHeight=height<170?16:21;
-        entryHeight=net.minecraft.util.Mth.clamp((height-2*headerHeight)/3,30,51);
+        entryHeight=MathHelper.clamp((height-2*headerHeight)/3,30,51);
     }
 
     void restore(BuildStructureList previous) {
@@ -53,14 +67,14 @@ final class BuildStructureList {
         for(var row:rows) if(row.structure()!=null&&row.structure().id().equals(id)) {
             if(row.top()+row.height()<=height) scroll=0;
             else if(row.top()<scroll||row.top()+row.height()>scroll+height)
-                scroll=net.minecraft.util.Mth.clamp(row.top()+row.height()-height,0,maxScroll());
+                scroll=MathHelper.clamp(row.top()+row.height()-height,0,maxScroll());
             return;
         }
     }
 
     void update(String search,ClientLibrary library) {
         this.library=library;
-        String normalized=search.strip().toLowerCase(Locale.ROOT);
+        String normalized=search.trim().toLowerCase(Locale.ROOT);
         if(normalized.equals(query)&&revision==ClientState.catalogRevision&&libraryRevision==library.revision) return;
         libraryRevision=library.revision;
         if(!normalized.equals(query)) scroll=0;
@@ -82,16 +96,16 @@ final class BuildStructureList {
         for(var entry:ClientState.catalog.values()) {
             if(assigned.contains(entry.id())) continue;
             String category=entry.category();
-            ResourceLocation id=category.isBlank()?null:ResourceLocation.tryParse(category.contains(":")?category:entry.id().getNamespace()+":"+category);
-            groups.putIfAbsent(id,new StructureCategory(id,Integer.MAX_VALUE,List.of()));
+            ResourceLocation id=category.trim().isEmpty()?null:Legacy.id(category.contains(":")?category:entry.id().getNamespace()+":"+category);
+            groups.putIfAbsent(id,new StructureCategory(id,Integer.MAX_VALUE,Arrays.asList()));
             members.computeIfAbsent(id,ignored->new LinkedHashSet<>()).add(entry.id());
         }
         rows.clear();
         visible.clear();
         contentHeight=0;
-        var privateGroup=new StructureCategory(ClientLibrary.GROUP,0,List.of());
-        boolean all=ClientLibrary.tr("group").getString().toLowerCase(Locale.ROOT).contains(query);
-        var personal=library.entries.values().stream().filter(entry->all||entry.name().toLowerCase(Locale.ROOT).contains(query)).toList();
+        var privateGroup=new StructureCategory(ClientLibrary.GROUP,0,Arrays.asList());
+        boolean all=ClientLibrary.tr("group").getUnformattedText().toLowerCase(Locale.ROOT).contains(query);
+        var personal=library.entries.values().stream().filter(entry->all||entry.name().toLowerCase(Locale.ROOT).contains(query)).collect(Collectors.toList());
         if(all||!personal.isEmpty()) {
             rows.add(new Row(privateGroup,null,contentHeight,headerHeight,personal.size()));
             contentHeight+=headerHeight;
@@ -102,11 +116,11 @@ final class BuildStructureList {
             }
         }
         for(var group:groups.values()) {
-            String groupSearch=(group.title().getString()+" "+Objects.toString(group.id(),"")).toLowerCase(Locale.ROOT);
+            String groupSearch=(group.title().getUnformattedText()+" "+Objects.toString(group.id(),"")).toLowerCase(Locale.ROOT);
             boolean groupMatches=groupSearch.contains(query);
             var matching=members.get(group.id()).stream().map(ClientState.catalog::get).filter(Objects::nonNull)
-                .filter(definition->groupMatches||(definition.title().getString()+" "+definition.id()).toLowerCase(Locale.ROOT).contains(query))
-                .toList();
+                .filter(definition->groupMatches||(definition.title().getUnformattedText()+" "+definition.id()).toLowerCase(Locale.ROOT).contains(query))
+                .collect(Collectors.toList());
             if(matching.isEmpty()) continue;
             rows.add(new Row(group,null,contentHeight,headerHeight,matching.size()));
             contentHeight+=headerHeight;
@@ -116,7 +130,7 @@ final class BuildStructureList {
                 contentHeight+=entryHeight;
             }
         }
-        scroll=net.minecraft.util.Mth.clamp(scroll,0,maxScroll());
+        scroll=MathHelper.clamp(scroll,0,maxScroll());
     }
 
     Definition visibleOrFirst(ResourceLocation id) {
@@ -148,7 +162,7 @@ final class BuildStructureList {
                 String count=String.valueOf(row.count());
                 g.drawString(font,count,right-font.width(count)-5,middle-4,MUTED,false);
                 var label=ClientLibrary.GROUP.equals(row.group().id())?ClientLibrary.tr("group"):row.group().title();
-                g.drawString(font,font.plainSubstrByWidth(label.getString(),right-x-font.width(count)-24),
+                g.drawString(font,font.plainSubstrByWidth(label.getUnformattedText(),right-x-font.width(count)-24),
                     x+16,middle-4,CYAN,false);
                 continue;
             }
@@ -162,16 +176,16 @@ final class BuildStructureList {
             boolean hidden=settings!=null&&settings.getBoolean("hidden");
             int center=top+entryHeight/2;
             var own=library.entries.get(entry.id());
-            g.drawString(font,font.plainSubstrByWidth(library.title(entry).getString(),right-titleX-3),titleX,center-10,
+            g.drawString(font,font.plainSubstrByWidth(library.title(entry).getUnformattedText(),right-titleX-3),titleX,center-10,
                 own==null&&!entry.buildable()?RED:selected?AMBER:TEXT,false);
-            var caption=hidden?StructureEditor.tr("hidden"):Component.translatable("buildswarm.block_count",own!=null?own.blocks():entry.cells().size());
-            g.drawString(font,font.plainSubstrByWidth(caption.getString(),right-titleX-3),titleX,center+2,hidden?AMBER:MUTED,false);
+            var caption=hidden?StructureEditor.tr("hidden"):new TextComponentTranslation("buildswarm.block_count",own!=null?own.blocks():entry.cells().size());
+            g.drawString(font,font.plainSubstrByWidth(caption.getUnformattedText(),right-titleX-3),titleX,center+2,hidden?AMBER:MUTED,false);
             if(own!=null&&entry.cells().isEmpty()) {
                 g.renderItem(MAP,x+4+(miniature-16)/2,center-8);
                 continue;
             }
             var thumbnail=thumbnails.computeIfAbsent(entry.id(),ignored->new Thumbnail(entry));
-            thumbnail.view().draw(g,List.of(thumbnail.compact()),x+4,top+2,miniature,entryHeight-4,false);
+            thumbnail.view().draw(g,Arrays.asList(thumbnail.compact()),x+4,top+2,miniature,entryHeight-4,false);
         }
         g.disableScissor();
         if(maxScroll()>0) {
@@ -213,7 +227,7 @@ final class BuildStructureList {
 
     boolean drag(double mouseY) {
         if(!dragging) return false;
-        scroll=net.minecraft.util.Mth.clamp((mouseY-y-dragOffset)/Math.max(1,height-thumbHeight())*maxScroll(),0,maxScroll());
+        scroll=MathHelper.clamp((mouseY-y-dragOffset)/Math.max(1,height-thumbHeight())*maxScroll(),0,maxScroll());
         return true;
     }
 
@@ -225,7 +239,7 @@ final class BuildStructureList {
 
     boolean scroll(double mouseX,double mouseY,double amount) {
         if(amount==0||!contains(mouseX,mouseY)) return false;
-        scroll=net.minecraft.util.Mth.clamp(scroll-amount*entryHeight,0,maxScroll());
+        scroll=MathHelper.clamp(scroll-amount*entryHeight,0,maxScroll());
         return true;
     }
 }

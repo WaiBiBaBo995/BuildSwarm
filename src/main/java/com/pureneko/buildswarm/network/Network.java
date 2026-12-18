@@ -2,46 +2,62 @@ package com.pureneko.buildswarm.network;
 
 import com.pureneko.buildswarm.BuildSwarm;
 import com.pureneko.buildswarm.server.ServerActions;
+import io.netty.buffer.ByteBuf;
 import java.util.Objects;
 import java.util.function.Consumer;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.server.level.ServerPlayer;
-import net.minecraftforge.network.NetworkDirection;
-import net.minecraftforge.network.NetworkRegistry;
-import net.minecraftforge.network.PacketDistributor;
-import net.minecraftforge.network.simple.SimpleChannel;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraftforge.common.util.FakePlayer;
+import net.minecraftforge.fml.common.FMLCommonHandler;
+import net.minecraftforge.fml.common.network.*;
+import net.minecraftforge.fml.common.network.simpleimpl.*;
+import net.minecraftforge.fml.relauncher.Side;
 
 public final class Network {
-    public static Consumer<CompoundTag> clientReceiver = tag -> {};
-    private static final PacketCompression.Reassembler REASSEMBLER = new PacketCompression.Reassembler();
-    private static final String PROTOCOL = "11";
-    private static SimpleChannel channel;
+    public static Consumer<NBTTagCompound> clientReceiver=tag->{};
+    private static final PacketCompression.Reassembler REASSEMBLER=new PacketCompression.Reassembler();
+    private static SimpleNetworkWrapper channel;
 
-    public record Request(CompoundTag tag) {}
-    public record Update(CompoundTag tag) {}
+    public abstract static class Packet implements IMessage {
+        NBTTagCompound tag;
+        @Override public void fromBytes(ByteBuf buf) {
+            tag=Objects.requireNonNull(ByteBufUtils.readTag(buf));
+        }
+        @Override public void toBytes(ByteBuf buf) { ByteBufUtils.writeTag(buf,tag); }
+    }
+    public static final class Request extends Packet {
+        public Request() {}
+        Request(NBTTagCompound tag) { this.tag=tag; }
+    }
+    public static final class Update extends Packet {
+        public Update() {}
+        Update(NBTTagCompound tag) { this.tag=tag; }
+    }
 
     public static void register() {
-        channel = NetworkRegistry.newSimpleChannel(BuildSwarm.id("main"), () -> PROTOCOL, PROTOCOL::equals, PROTOCOL::equals);
-        channel.messageBuilder(Request.class, 0, NetworkDirection.PLAY_TO_SERVER)
-            .encoder((packet, buf) -> buf.writeNbt(packet.tag()))
-            .decoder(buf -> new Request(Objects.requireNonNull(buf.readNbt())))
-            .consumerMainThread((packet, ctx) -> {
-                var player = ctx.get().getSender();
-                if (player != null) ServerActions.handle(player, packet.tag());
-            }).add();
-        channel.messageBuilder(Update.class, 1, NetworkDirection.PLAY_TO_CLIENT)
-            .encoder((packet, buf) -> buf.writeNbt(packet.tag()))
-            .decoder(buf -> new Update(Objects.requireNonNull(buf.readNbt())))
-            .consumerMainThread((packet, ctx) -> REASSEMBLER.accept(packet.tag()).ifPresent(clientReceiver))
-            .add();
+        channel=NetworkRegistry.INSTANCE.newSimpleChannel(BuildSwarm.ID);
+        channel.registerMessage((IMessageHandler<Request,IMessage>)(packet,ctx)->{
+            EntityPlayerMP sender=ctx.getServerHandler().player;
+            sender.getServerWorld().addScheduledTask(()->{
+                if(!sender.hasDisconnected()) ServerActions.handle(sender,packet.tag);
+            });
+            return null;
+        },Request.class,0,Side.SERVER);
+        channel.registerMessage((IMessageHandler<Update,IMessage>)(packet,ctx)->{
+            FMLCommonHandler.instance().getWorldThread(ctx.netHandler).addScheduledTask(
+                ()->REASSEMBLER.accept(packet.tag).ifPresent(clientReceiver));
+            return null;
+        },Update.class,1,Side.CLIENT);
     }
-    public static CompoundTag message(String op) { var t = new CompoundTag(); t.putString("op",op); return t; }
-    public static void send(ServerPlayer player, CompoundTag tag) {
-        if (player.connection == null || player instanceof net.minecraftforge.common.util.FakePlayer) return;
-        for (var part : PacketCompression.encode(tag)) channel.send(PacketDistributor.PLAYER.with(() -> player), new Update(part));
+    public static NBTTagCompound message(String op) {
+        NBTTagCompound t=new NBTTagCompound(); t.setString("op",op); return t;
     }
-    public static void sendToTracking(ServerPlayer player, CompoundTag tag) {
-        channel.send(PacketDistributor.TRACKING_ENTITY.with(() -> player), new Update(tag));
+    public static void send(EntityPlayerMP player,NBTTagCompound tag) {
+        if(player.connection==null || player instanceof FakePlayer) return;
+        for(NBTTagCompound part:PacketCompression.encode(tag)) channel.sendTo(new Update(part),player);
     }
-    public static void request(CompoundTag tag) { channel.sendToServer(new Request(tag)); }
+    public static void sendToTracking(EntityPlayerMP player,NBTTagCompound tag) {
+        for(NBTTagCompound part:PacketCompression.encode(tag)) channel.sendToAllTracking(new Update(part),player);
+    }
+    public static void request(NBTTagCompound tag) { channel.sendToServer(new Request(tag)); }
 }

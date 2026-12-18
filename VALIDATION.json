@@ -1,61 +1,77 @@
 {
   "mod": "buildswarm",
-  "version": "1.0.0",
-  "networkProtocol": "10",
-  "minecraft": "1.20.1",
-  "minimumForge": "47.1.3",
-  "minimumJei": "15.20.0.100",
-  "minimumAe2": "15.0.10",
-  "minimumCurios": "5.2.0",
-  "java": 17,
-  "gradle": "8.8",
-  "jar": "buildswarm-1.20.1-forge-1.0.0.jar",
-  "jarSha256": "984ad325ec5255a24cb7ac7697d81a805802a1dbb10c129a747326334400fb1b",
+  "version": "1.1.0",
+  "minecraft": "1.12.2",
+  "minimumForge": "14.23.5.2847",
+  "java": 8,
+  "gradle": "9.6.0",
+  "gradleJvm": 25,
+  "retroFuturaGradle": "2.0.3",
+  "mappings": "MCP stable_39",
+  "jar": "buildswarm-1.12.2-forge-1.1.0.jar",
+  "jarSha256": "a58551d7e03a8495306dbfe845a0a4876b317b52a3f6456c1943691353aa8176",
+  "jarBytes": 700947,
+  "productionJarChecks": {
+    "javaClassVersion": 52,
+    "classCount": 200,
+    "reobfuscated": true,
+    "smokeClasses": false,
+    "bundledOptionalMods": false
+  },
+  "junit": {
+    "passed": 56,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "runtime": "Forge 14.23.5.2847 development client with an integrated server, fresh superflat saves",
   "checks": [
     {
-      "forge": "47.1.3",
-      "jei": null,
-      "ae2": null,
-      "curios": null,
-      "passed": 44,
-      "note": "Includes mixed selection, repeat capture, incomplete fixtures, material costs and protection checks."
+      "command": "gradlew runClient -Psmoke",
+      "optionalMods": {},
+      "serverChecks": 34,
+      "clientScreens": 6,
+      "recipeMetals": [
+        "gold"
+      ]
     },
     {
-      "forge": "47.1.3",
-      "jei": "15.20.0.100",
-      "ae2": "15.0.10",
-      "curios": "5.2.0+1.20.1",
-      "passed": 44,
-      "note": "GameTest run with the optional integrations at their minimums."
+      "command": "gradlew runClient -Psmoke -PwithMachines -PwithAe2 -PwithJei -PwithGenerators",
+      "optionalMods": {
+        "jei": "4.16.1.1013",
+        "appliedenergistics2": "rv6-stable-7",
+        "immersiveengineering": "0.12-98",
+        "mekanism": "9.8.3.390",
+        "mekanismgenerators": "9.8.3.390"
+      },
+      "serverChecks": 84,
+      "clientScreens": 6,
+      "recipeMetals": [
+        "gold",
+        "two ore dictionary copper variants"
+      ],
+      "ae2": "Powered wireless withdrawal and cancellation. Pattern terminal accepts a JEI-compatible transfer request and rejects an invalid window.",
+      "immersiveEngineering": {
+        "presets": 21,
+        "singleItemDevices": 6,
+        "rotationsEach": 4,
+        "checks": [
+          "material bill",
+          "native formation",
+          "template round trip",
+          "undo",
+          "adjacent wheel protection"
+        ]
+      },
+      "mekanism": [
+        "Dynamic Tank",
+        "Induction Matrix",
+        "Thermoelectric Boiler",
+        "Thermal Evaporation Plant",
+        "Industrial Turbine (tiers 1–4)",
+        "Fusion Reactor (tiers 1–4)"
+      ]
     }
   ],
-  "unitTests": [
-    {
-      "forge": "47.1.3",
-      "jeiApi": "15.20.0.100",
-      "passed": 40,
-      "skipped": 0,
-      "failed": 0
-    }
-  ],
-  "blueprintExchange": {
-    "format": "BuildSwarm:1:",
-    "reference": "Minecraft 1.21.1, NeoForge 21.1.169, BuildSwarm 90d6505c07177cd743a4a03097b61273d6c2a3f4",
-    "examples": [
-      "Stone and oak stairs",
-      "Rotated catalog bridge",
-      "Reflecting pool, rotated bridge and ordinary blocks"
-    ],
-    "result": "CrossVersionGameTests compared each imported reference code with a local export and checked the resolved structure, orientation and materials.",
-    "scope": "Share codes only. Missing blocks, incompatible states and changed templates invalidate a design. The destination applies its recipes."
-  },
-  "desktopChecks": [
-    "Opened the import dialog in an isolated client, checked focus and invalid input, imported a reference code, reviewed and saved it, then cancelled a second import before the response arrived.",
-    "The test supplied the clipboard text inside the test instance. It did not change the system clipboard. The test harness is excluded from the JAR.",
-    "Compared menu, blueprint and JEI lighting with the 1.21.1 preview. Checked beam transparency, left and right hands, third person, drones, placement, selection and demolition overlays using staged client state."
-  ],
-  "limitations": [
-    "No live multiplayer session with two independent clients."
-  ],
-  "previousValidation": "https://github.com/WaiBiBaBo995/BuildSwarm/blob/70c44d44fc3734a4fce10630bcfc64b4c13557c1/VALIDATION.json"
+  "limits": "The development client and integrated server were exercised. Dedicated-server deployment and physical JEI button clicks were not automated."
 }

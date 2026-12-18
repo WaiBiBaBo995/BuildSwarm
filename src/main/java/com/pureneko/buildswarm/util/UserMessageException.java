@@ -1,20 +1,20 @@
 package com.pureneko.buildswarm.util;
 
-import net.minecraft.network.chat.Component;
+import net.minecraft.util.text.*;
 
 public class UserMessageException extends IllegalArgumentException {
-    private final Component component;
+    private final ITextComponent component;
 
     public UserMessageException(String key, Object... arguments) {
-        this(Component.translatable("buildswarm." + key, arguments));
+        this(new TextComponentTranslation("buildswarm." + key, arguments));
     }
 
-    protected UserMessageException(Component component) {
-        super(component.getString());
+    protected UserMessageException(ITextComponent component) {
+        super(component.getUnformattedText());
         this.component = component;
     }
 
-    public Component component() {
+    public ITextComponent component() {
         return component;
     }
 }

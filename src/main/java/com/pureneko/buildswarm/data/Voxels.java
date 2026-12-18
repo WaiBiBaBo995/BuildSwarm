@@ -1,20 +1,21 @@
 package com.pureneko.buildswarm.data;
 
+import lombok.var;
 import java.util.*;
-import net.minecraft.core.*;
-import net.minecraft.core.registries.Registries;
+import net.minecraft.util.math.BlockPos;
+
 import net.minecraft.nbt.*;
-import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.block.state.IBlockState;
 
 /** Vanilla structure NBT, also used for compact palettes in saved jobs and blueprints. */
 public final class Voxels {
-    public static List<Cell> read(CompoundTag tag, HolderLookup.Provider lookup) {
-        var palette = tag.getList("palette", Tag.TAG_COMPOUND);
-        List<BlockState> states = new ArrayList<>();
-        for (var entry : palette) states.add(NbtUtils.readBlockState(lookup.lookupOrThrow(Registries.BLOCK), (CompoundTag)entry));
+    public static List<Cell> read(NBTTagCompound tag) {
+        var palette = tag.getTagList("palette", net.minecraftforge.common.util.Constants.NBT.TAG_COMPOUND);
+        List<IBlockState> states = new ArrayList<>();
+        for (var entry : palette) states.add(ModernState.read((NBTTagCompound)entry));
         if (states.isEmpty()) throw new IllegalArgumentException("Missing or empty structure palette");
-        if (tag.contains("BuildSwarmDeltas")) {
-            if (tag.contains("blocks")) throw new IllegalArgumentException("Ambiguous structure block data");
+        if (tag.hasKey("BuildSwarmDeltas")) {
+            if (tag.hasKey("blocks")) throw new IllegalArgumentException("Ambiguous structure block data");
             int[] data = tag.getIntArray("BuildSwarmDeltas");
             if (data.length==0 || data.length%4!=0 || data.length>4_000_000)
                 throw new IllegalArgumentException("Invalid packed structure size");
@@ -25,19 +26,19 @@ public final class Voxels {
                 y=Math.addExact(y,data[i+1]);
                 z=Math.addExact(z,data[i+2]);
                 int index=data[i+3];
-                if(index<0 || index>=states.size() || states.get(index).isAir())
+                if(index<0 || index>=states.size() || states.get(index).getBlock()==net.minecraft.init.Blocks.AIR)
                     throw new IllegalArgumentException("Invalid packed structure palette index");
                 cells.add(new Cell(new BlockPos(x,y,z),states.get(index),null));
             }
             return cells;
         }
         List<Cell> cells = new ArrayList<>();
-        for (var entry : tag.getList("blocks", Tag.TAG_COMPOUND)) {
-            var b = (CompoundTag)entry; var p = b.getList("pos", Tag.TAG_INT);
-            int index = b.getInt("state");
-            if (p.size() != 3 || index < 0 || index >= states.size()) throw new IllegalArgumentException("Invalid structure block");
+        for (var entry : tag.getTagList("blocks", net.minecraftforge.common.util.Constants.NBT.TAG_COMPOUND)) {
+            var b = (NBTTagCompound)entry; var p = b.getTagList("pos", net.minecraftforge.common.util.Constants.NBT.TAG_INT);
+            int index = b.getInteger("state");
+            if (p.tagCount() != 3 || index < 0 || index >= states.size()) throw new IllegalArgumentException("Invalid structure block");
             var state = states.get(index);
-            if (!state.isAir()) cells.add(new Cell(new BlockPos(p.getInt(0), p.getInt(1), p.getInt(2)), state, b.contains("nbt") ? b.getCompound("nbt").copy() : null));
+            if (state.getBlock()!=net.minecraft.init.Blocks.AIR) cells.add(new Cell(new BlockPos(p.getIntAt(0), p.getIntAt(1), p.getIntAt(2)), state, b.hasKey("nbt") ? b.getCompoundTag("nbt").copy() : null));
         }
         return cells;
     }
@@ -47,12 +48,12 @@ public final class Voxels {
      * order and avoid allocating a compound, a list and four tags per cell. Data pack
      * exports and entries with block entities still use the vanilla form below.
      */
-    public static CompoundTag writeInternal(List<Cell> cells) {
-        if(cells.size()<512 || cells.size()>1_000_000 || cells.stream().anyMatch(c->c.nbt()!=null || c.state().isAir()))
+    public static NBTTagCompound writeInternal(List<Cell> cells) {
+        if(cells.size()<512 || cells.size()>1_000_000 || cells.stream().anyMatch(c->c.nbt()!=null || c.state().getBlock()==net.minecraft.init.Blocks.AIR))
             return write(cells);
-        var tag=new CompoundTag();
-        var palette=new ListTag();
-        var indices=new IdentityHashMap<BlockState,Integer>();
+        var tag=new NBTTagCompound();
+        var palette=new NBTTagList();
+        var indices=new IdentityHashMap<IBlockState,Integer>();
         int[] data=new int[cells.size()*4];
         int x=0, y=0, z=0, i=0;
         for(var cell:cells) {
@@ -65,29 +66,29 @@ public final class Voxels {
             if(index==null) {
                 index=indices.size();
                 indices.put(cell.state(),index);
-                palette.add(NbtUtils.writeBlockState(cell.state()));
+                palette.appendTag(ModernState.write(cell.state()));
             }
             data[i++]=index;
         }
-        tag.put("palette",palette);
-        tag.putIntArray("BuildSwarmDeltas",data);
+        tag.setTag("palette",palette);
+        tag.setIntArray("BuildSwarmDeltas",data);
         return tag;
     }
 
-    public static CompoundTag write(List<Cell> cells) {
-        var tag = new CompoundTag(); var palette = new ListTag(); var blocks = new ListTag();
-        Map<BlockState, Integer> indices = new LinkedHashMap<>();
+    public static NBTTagCompound write(List<Cell> cells) {
+        var tag = new NBTTagCompound(); var palette = new NBTTagList(); var blocks = new NBTTagList();
+        Map<IBlockState, Integer> indices = new LinkedHashMap<>();
         for (var cell : cells) {
-            int index = indices.computeIfAbsent(cell.state(), state -> { palette.add(NbtUtils.writeBlockState(state)); return indices.size(); });
-            var b = new CompoundTag(); var pos = new ListTag();
-            pos.add(IntTag.valueOf(cell.pos().getX())); pos.add(IntTag.valueOf(cell.pos().getY())); pos.add(IntTag.valueOf(cell.pos().getZ()));
-            b.put("pos", pos); b.putInt("state", index); if (cell.nbt() != null) b.put("nbt", cell.nbt().copy()); blocks.add(b);
+            int index = indices.computeIfAbsent(cell.state(), state -> { palette.appendTag(ModernState.write(state)); return indices.size(); });
+            var b = new NBTTagCompound(); var pos = new NBTTagList();
+            pos.appendTag(new NBTTagInt(cell.pos().getX())); pos.appendTag(new NBTTagInt(cell.pos().getY())); pos.appendTag(new NBTTagInt(cell.pos().getZ()));
+            b.setTag("pos", pos); b.setInteger("state", index); if (cell.nbt() != null) b.setTag("nbt", cell.nbt().copy()); blocks.appendTag(b);
         }
-        tag.put("palette", palette); tag.put("blocks", blocks); tag.putInt("DataVersion", 3465);
+        tag.setTag("palette", palette); tag.setTag("blocks", blocks); tag.setInteger("DataVersion", 1343);
         return tag;
     }
     public static BlockPos size(List<Cell> cells) {
-        if (cells.isEmpty()) return BlockPos.ZERO;
+        if (cells.isEmpty()) return BlockPos.ORIGIN;
         int minX = Integer.MAX_VALUE, minY = minX, minZ = minX, maxX = Integer.MIN_VALUE, maxY = maxX, maxZ = maxX;
         for (var c : cells) { var p = c.pos(); minX = Math.min(minX,p.getX()); minY = Math.min(minY,p.getY()); minZ = Math.min(minZ,p.getZ()); maxX = Math.max(maxX,p.getX()); maxY = Math.max(maxY,p.getY()); maxZ = Math.max(maxZ,p.getZ()); }
         return new BlockPos(maxX-minX+1, maxY-minY+1, maxZ-minZ+1);

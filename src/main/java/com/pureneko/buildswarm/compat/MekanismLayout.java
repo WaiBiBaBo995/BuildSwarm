@@ -2,42 +2,70 @@ package com.pureneko.buildswarm.compat;
 
 import com.pureneko.buildswarm.data.Cell;
 import java.util.*;
-import net.minecraft.core.*;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.level.block.state.BlockState;
+import mekanism.common.block.states.BlockStateBasic;
+import mekanism.common.block.states.BlockStateBasic.BasicBlockType;
+import mekanism.common.item.ItemBlockBasic;
+import mekanism.common.tier.BaseTier;
+import net.minecraft.block.state.IBlockState;
+import net.minecraft.item.ItemStack;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.math.BlockPos;
 
 /** Pure local templates shared by the menu and the authoritative server-side adapter. */
-final class MekanismLayout {
+public final class MekanismLayout {
     private final int width,height,depth,power,ports;
-    private final Map<BlockPos,BlockState> blocks=new LinkedHashMap<>();
-    private final Map<String,BlockState> palette=new HashMap<>();
-    private static final String GEN="mekanismgenerators:";
+    private final Map<BlockPos,IBlockState> blocks=new LinkedHashMap<>();
+    private final Map<String,IBlockState> palette=new HashMap<>();
 
     private MekanismLayout(int[] p) {
         width=p[0]; height=p[1]; depth=p[2]; power=p[3]; ports=p[4];
     }
 
     static List<Cell> cells(ResourceLocation id) {
-        var layout=new MekanismLayout(MachinePresets.parameters(id));
+        MekanismLayout layout=new MekanismLayout(MachinePresets.parameters(id));
         switch(MachinePresets.machine(id)) {
-            case "tank" -> layout.tank();
-            case "matrix" -> layout.matrix();
-            case "boiler" -> layout.boiler();
-            case "evaporation" -> layout.evaporation();
-            case "sps" -> layout.sps();
-            case "turbine" -> layout.turbine();
-            case "fission" -> layout.fission();
-            case "fusion" -> layout.fusion();
-            default -> throw Assemblies.invalid();
+            case "tank": layout.tank(); break;
+            case "matrix": layout.matrix(); break;
+            case "boiler": layout.boiler(); break;
+            case "evaporation": layout.evaporation(); break;
+            case "turbine": layout.turbine(); break;
+            case "fusion": layout.fusion(); break;
+            default: throw Assemblies.invalid();
         }
-        return layout.blocks.entrySet().stream().map(e->new Cell(e.getKey(),e.getValue(),null)).toList();
+        return layout.blocks.entrySet().stream().map(e->new Cell(e.getKey(),e.getValue(),null)).collect(java.util.stream.Collectors.toList());
     }
 
-    private BlockState state(String name) {
-        return palette.computeIfAbsent(name,key->BuiltInRegistries.BLOCK.getOptional(
-            new ResourceLocation(key.contains(":")?key:"mekanism:"+key)).orElseThrow(
-                ()->new IllegalArgumentException("Missing machine block "+key)).defaultBlockState());
+    private IBlockState state(String name) {
+        return palette.computeIfAbsent(name,key->{
+            if(key.startsWith("generators/")) return GeneratorParts.state(key.substring("generators/".length()));
+            BasicBlockType part=BasicBlockType.valueOf(key.toUpperCase(Locale.ROOT));
+            IBlockState state=part.blockType.getBlock().getStateFromMeta(part.meta);
+            if(tiered(part)) state=state.withProperty(BlockStateBasic.tierProperty,BaseTier.values()[power-1]);
+            return state;
+        });
+    }
+
+    private static boolean tiered(BasicBlockType part) {
+        return part==BasicBlockType.INDUCTION_CELL||part==BasicBlockType.INDUCTION_PROVIDER;
+    }
+
+    public static ItemStack material(IBlockState state) {
+        BasicBlockType part=BasicBlockType.get(state);
+        if(part==null) return ItemStack.EMPTY;
+        ItemStack stack=part.getStack(1);
+        if(tiered(part)) {
+            BaseTier tier=state.getValue(BlockStateBasic.tierProperty);
+            if(tier==BaseTier.CREATIVE) throw new IllegalArgumentException("Invalid induction tier");
+            ((ItemBlockBasic)stack.getItem()).setBaseTier(stack,tier);
+        }
+        return stack;
+    }
+
+    public static String partName(IBlockState state) {
+        BasicBlockType part=BasicBlockType.get(state);
+        if(part==null) return MachinePresets.hasGenerators()?GeneratorParts.name(state):"";
+        String name=part.name().toLowerCase(Locale.ROOT);
+        return tiered(part)?state.getValue(BlockStateBasic.tierProperty).getName()+"_"+name:name;
     }
 
     private void put(int x,int y,int z,String name) { blocks.put(new BlockPos(x,y,z),state(name)); }
@@ -51,22 +79,19 @@ final class MekanismLayout {
 
     // Fill the requested face first. Small builds with limited wall area spill to neighboring faces.
     private void valves(String panel,String valve,int count) {
-        int[] sides=switch(ports) {
-            case 1 -> new int[]{1,3,0,2};
-            case 2 -> new int[]{2,1,3,0};
-            default -> new int[]{0,1,3,2};
-        };
-        var candidates=new ArrayList<List<BlockPos>>();
+        int[] sides=ports==1?new int[]{1,3,0,2}:ports==2?new int[]{2,1,3,0}:new int[]{0,1,3,2};
+        List<List<BlockPos>> candidates=new ArrayList<List<BlockPos>>();
         for(int side:sides) {
-            var wall=new ArrayList<BlockPos>();
+            List<BlockPos> wall=new ArrayList<BlockPos>();
             int length=side%2==0?width:depth;
             for(int y=1;y<height-1;y++) for(int n=1;n<length-1;n++) {
-                var pos=switch(side) {
-                    case 0 -> new BlockPos(n,y,0);
-                    case 1 -> new BlockPos(width-1,y,n);
-                    case 2 -> new BlockPos(width-1-n,y,depth-1);
-                    default -> new BlockPos(0,y,depth-1-n);
-                };
+                BlockPos pos;
+                switch(side) {
+                    case 0: pos=new BlockPos(n,y,0); break;
+                    case 1: pos=new BlockPos(width-1,y,n); break;
+                    case 2: pos=new BlockPos(width-1-n,y,depth-1); break;
+                    default: pos=new BlockPos(0,y,depth-1-n);
+                }
                 if(blocks.get(pos)==state(panel)) wall.add(pos);
             }
             candidates.add(wall);
@@ -74,7 +99,7 @@ final class MekanismLayout {
         for(int i=0;i<count;i++) {
             int first=ports==1?i%2:0;
             for(int k=0;k<4;k++) {
-                var wall=candidates.get((first+k)%4);
+                List<BlockPos> wall=candidates.get((first+k)%4);
                 if(!wall.isEmpty()) { blocks.put(wall.remove(0),state(valve)); break; }
             }
         }
@@ -87,10 +112,9 @@ final class MekanismLayout {
 
     private void matrix() {
         shell("induction_casing","structural_glass");
-        var tier=List.of("basic","advanced","elite","ultimate").get(power-1);
         for(int y=1;y<height-1;y++) for(int z=1;z<depth-1;z++) for(int x=1;x<width-1;x++) {
             boolean provider=height==3?x==1&&z==1:y==height-2;
-            put(x,y,z,tier+(provider?"_induction_provider":"_induction_cell"));
+            put(x,y,z,provider?"induction_provider":"induction_cell");
         }
         valves("structural_glass","induction_port",2);
     }
@@ -113,65 +137,30 @@ final class MekanismLayout {
         valves(casing,"thermal_evaporation_valve",power+1);
     }
 
-    /** Each of the six faces has a stepped perimeter, with a smaller diamond for the fusion reactor. */
-    private void rounded(int radius,String frame,String panel) {
-        int c=width/2;
-        for(int y=0;y<height;y++) for(int z=0;z<depth;z++) for(int x=0;x<width;x++) {
-            int dx=Math.abs(x-c),dy=Math.abs(y-c),dz=Math.abs(z-c);
-            if(Math.max(dx,Math.max(dy,dz))!=c) continue;
-            int dist=dx+dy+dz-c;
-            boolean edge=(dx==c?1:0)+(dy==c?1:0)+(dz==c?1:0)>1;
-            if(dist<=radius) put(x,y,z,edge||dist==radius?frame:panel);
-        }
-    }
-
-    private void sps() {
-        rounded(4,"sps_casing","structural_glass");
-        int y=3;
-        for(int i=0;i<power;i++) {
-            var direction=List.of(Direction.DOWN,Direction.UP,Direction.EAST,Direction.WEST).get(i);
-            var pos=new BlockPos(3,y,3).relative(direction,3);
-            blocks.put(pos,state("sps_port"));
-            blocks.put(pos.relative(direction.getOpposite()),state("supercharged_coil"));
-        }
-        valves("structural_glass","sps_port",2);
-    }
-
     private void turbine() {
-        shell(GEN+"turbine_casing","structural_glass");
-        int cx=width/2,cz=depth/2;
-        // Native rotor clearance is floor((rotor count + 2) / 4) <= inner radius.
-        int radius=(Math.min(width,depth)-3)/2;
-        int max=Math.min(height-4,4*radius+1);
-        int rotors=Math.max(1,max*power/4),complex=rotors+1;
-        for(int y=1;y<=rotors;y++) put(cx,y,cz,GEN+"turbine_rotor");
+        shell("generators/turbine_casing","structural_glass");
+        int cx=width/2,cz=depth/2,radius=(Math.min(width,depth)-3)/2;
+        int rotors=Math.max(1,(height-4)*power/4),divider=rotors+1;
+        for(int y=1;y<=rotors;y++) put(cx,y,cz,"generators/turbine_rotor");
         for(int x=1;x<width-1;x++) for(int z=1;z<depth-1;z++) {
-            // Mekanism 10.4 validates only the centered square on the shorter axis.
-            // A rectangular turbine with extra dispersers outside that square will not form.
-            if(Math.abs(x-cx)<=radius&&Math.abs(z-cz)<=radius)
-                put(x,complex,z,x==cx&&z==cz?GEN+"rotational_complex":"pressure_disperser");
+            // The native 9.x protocol requires a centered square, even in a rectangular casing.
+            if(Math.max(Math.abs(x-cx),Math.abs(z-cz))<=radius)
+                put(x,divider,z,x==cx&&z==cz?"generators/rotational_complex":"pressure_disperser");
             boolean coil=Math.abs(x-cx)+Math.abs(z-cz)<(rotors+3)/4;
-            put(x,complex+1,z,GEN+(coil?"electromagnetic_coil":"saturating_condenser"));
-            put(x,height-1,z,GEN+"turbine_vent");
+            put(x,divider+1,z,coil?"generators/electromagnetic_coil":"generators/saturating_condenser");
+            put(x,height-1,z,"generators/turbine_vent");
         }
-        valves("structural_glass",GEN+"turbine_valve",3);
-    }
-
-    private void fission() {
-        shell(GEN+"fission_reactor_casing",GEN+"reactor_glass");
-        int columns=Math.max(1,((width-2)*(depth-2)+1)/2*power/4);
-        for(int z=1;z<depth-1;z++) for(int x=1;x<width-1;x++) {
-            if((x+z)%2!=0||columns--<=0) continue;
-            for(int y=1;y<height-2;y++) put(x,y,z,GEN+"fission_fuel_assembly");
-            put(x,height-2,z,GEN+"control_rod_assembly");
-        }
-        valves(GEN+"reactor_glass",GEN+"fission_reactor_port",4);
+        valves("structural_glass","generators/turbine_valve",3);
     }
 
     private void fusion() {
-        rounded(2,GEN+"fusion_reactor_frame",GEN+"reactor_glass");
-        put(2,4,2,GEN+"fusion_reactor_controller");
-        put(2,2,0,GEN+"laser_focus_matrix");
-        valves(GEN+"reactor_glass",GEN+"fusion_reactor_port",power+3);
+        for(int y=0;y<5;y++) for(int z=0;z<5;z++) for(int x=0;x<5;x++) {
+            int dx=Math.abs(x-2),dy=Math.abs(y-2),dz=Math.abs(z-2);
+            if(Math.max(dx,Math.max(dy,dz))!=2||dx+dy+dz>4) continue;
+            put(x,y,z,dx+dy+dz==4?"generators/reactor_frame":"generators/reactor_glass");
+        }
+        put(2,4,2,"generators/reactor_controller");
+        put(2,2,0,"generators/laser_focus_matrix");
+        valves("generators/reactor_glass","generators/reactor_port",power+3);
     }
 }

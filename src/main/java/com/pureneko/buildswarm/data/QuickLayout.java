@@ -1,9 +1,10 @@
 package com.pureneko.buildswarm.data;
 
+import lombok.var;
 import java.util.Arrays;
 import java.util.function.Predicate;
 import net.minecraft.nbt.*;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.ResourceLocation;
 
 /** Slot addresses are absolute. A missing definition keeps its place until the player edits it. */
 public final class QuickLayout {
@@ -12,8 +13,8 @@ public final class QuickLayout {
     private int page;
 
     public int page() { return page; }
-    public void page(int next) { page=java.util.Objects.checkIndex(next,PAGES); }
-    public int index(int sector) { return page*SLOTS+java.util.Objects.checkIndex(sector,SLOTS); }
+    public void page(int next) { page=com.google.common.base.Preconditions.checkElementIndex(next,PAGES); }
+    public int index(int sector) { return page*SLOTS+com.google.common.base.Preconditions.checkElementIndex(sector,SLOTS); }
     public ResourceLocation get(int slot) { return slots[slot]; }
     public void set(int slot,ResourceLocation value) { slots[slot]=value; }
     public void swap(int first,int second) {
@@ -22,7 +23,7 @@ public final class QuickLayout {
         slots[second]=old;
     }
     public void clearPage(int page) {
-        int start=java.util.Objects.checkIndex(page,PAGES)*SLOTS;
+        int start=com.google.common.base.Preconditions.checkElementIndex(page,PAGES)*SLOTS;
         Arrays.fill(slots,start,start+SLOTS,null);
     }
     public int firstFree() {
@@ -39,21 +40,21 @@ public final class QuickLayout {
         return -1;
     }
 
-    public CompoundTag save(CompoundTag out) {
-        var values=new ListTag();
-        for(var id:slots) values.add(StringTag.valueOf(id==null?"":id.toString()));
-        out.put("slots",values);
-        out.putInt("page",page);
+    public NBTTagCompound save(NBTTagCompound out) {
+        var values=new NBTTagList();
+        for(var id:slots) values.appendTag(new NBTTagString(id==null?"":id.toString()));
+        out.setTag("slots",values);
+        out.setInteger("page",page);
         return out;
     }
-    public static QuickLayout load(CompoundTag data) {
+    public static QuickLayout load(NBTTagCompound data) {
         var result=new QuickLayout();
-        var values=data.getList("slots",Tag.TAG_STRING);
-        for(int i=0;i<Math.min(values.size(),SIZE);i++) {
-            String id=values.getString(i);
-            if(!id.isEmpty()&&id.length()<=512) result.slots[i]=ResourceLocation.tryParse(id);
+        var values=data.getTagList("slots",net.minecraftforge.common.util.Constants.NBT.TAG_STRING);
+        for(int i=0;i<Math.min(values.tagCount(),SIZE);i++) {
+            String id=values.getStringTagAt(i);
+            if(!id.isEmpty()&&id.length()<=512) result.slots[i]=com.pureneko.buildswarm.BuildSwarm.parse(id);
         }
-        result.page=net.minecraft.util.Mth.clamp(data.getInt("page"),0,PAGES-1);
+        result.page=net.minecraft.util.math.MathHelper.clamp(data.getInteger("page"),0,PAGES-1);
         return result;
     }
 }

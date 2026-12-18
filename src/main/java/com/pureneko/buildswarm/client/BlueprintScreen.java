@@ -4,13 +4,13 @@ import com.pureneko.buildswarm.ClientConfig;
 import com.pureneko.buildswarm.data.Definition;
 import com.pureneko.buildswarm.network.Network;
 import java.util.List;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import java.util.stream.Collectors;
+import lombok.var;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.text.ITextComponent;
+import net.minecraft.util.text.TextComponentString;
+import net.minecraft.util.text.TextComponentTranslation;
 
 import static com.pureneko.buildswarm.client.SwarmUi.*;
 
@@ -22,13 +22,13 @@ public final class BlueprintScreen extends SwarmScreen implements ClientLibrary.
     private int x,y,w,h,detailOffset;
     private boolean details;
     private Button gear;
-    private Component blocks;
+    private ITextComponent blocks;
 
     private final List<Definition> parts;
-    private final CompoundTag skipped;
+    private final NBTTagCompound skipped;
 
-    BlueprintScreen(List<Definition> parts,CompoundTag skipped) {
-        super(Component.translatable("buildswarm.blueprint_saved"));
+    BlueprintScreen(List<Definition> parts,NBTTagCompound skipped) {
+        super(new TextComponentTranslation("buildswarm.blueprint_saved"));
         this.parts=parts;
         this.skipped=skipped;
     }
@@ -37,36 +37,36 @@ public final class BlueprintScreen extends SwarmScreen implements ClientLibrary.
         w=Math.min(540,width-18); h=Math.min(410,height-14);
         x=(width-w)/2; y=(height-h)/2;
         int footer=y+h-27;
-        skippedIds=skipped.getAllKeys().stream().sorted().toList();
+        skippedIds=skipped.getKeySet().stream().sorted().collect(Collectors.toList());
         if(skippedIds.isEmpty()) details=false;
         var previous=pane;
         pane=new PreviewPane(font,x+8,y+31,w-16,footer-y-37-(skippedIds.isEmpty()?0:22));
         pane.setMaterials(ClientLibrary.materials(parts));
         pane.restoreView(previous);
-        blocks=Component.translatable("buildswarm.block_count",parts.stream().mapToInt(d->d.cells().size()).sum());
+        blocks=new TextComponentTranslation("buildswarm.block_count",parts.stream().mapToInt(d->d.cells().size()).sum());
         detailOffset=Math.min(detailOffset,Math.max(0,skippedIds.size()-detailRows()));
         int doneWidth=Math.min(82,w/5),saveWidth=Math.min(150,w/3);
         var save=addRenderableWidget(button(x+8,footer,saveWidth,20,ClientLibrary.tr("save"),false,b->library.capture()));
         save.active=!parts.isEmpty();
-        var paste=addRenderableWidget(button(x+13+saveWidth,footer,w-doneWidth-saveWidth-26,20,Component.translatable("buildswarm.paste"),true,b->{
+        var paste=addRenderableWidget(button(x+13+saveWidth,footer,w-doneWidth-saveWidth-26,20,new TextComponentTranslation("buildswarm.paste"),true,b->{
             var request=Network.message("paste");
-            request.putBoolean("confirm",true);
+            request.setBoolean("confirm",true);
             Network.request(request);
         }));
         gear=addRenderableWidget(new EditorIcon(x+w-28,y+2,true,b->{
-            if(ClientState.developer) minecraft.setScreen(new StructureEditor(this,null,parts));
+            if(ClientState.developer) minecraft.displayGuiScreen(new StructureEditor(this,null,parts));
         }));
         gear.visible=ClientState.developer;
         gear.active=paste.active=!parts.isEmpty();
         if(!skippedIds.isEmpty()) {
-            int count=skippedIds.stream().mapToInt(skipped::getInt).sum();
+            int count=skippedIds.stream().mapToInt(skipped::getInteger).sum();
             addRenderableWidget(button(x+8,footer-23,w-16,18,details?StructureEditor.tr("back_preview"):
                 StructureEditor.tr("skipped",count),false,b->{
                     details=!details;
                     b.setMessage(details?StructureEditor.tr("back_preview"):StructureEditor.tr("skipped",count));
                 }));
         }
-        addRenderableWidget(button(x+w-8-doneWidth,footer,doneWidth,20,Component.translatable("gui.done"),false,b->onClose()));
+        addRenderableWidget(button(x+w-8-doneWidth,footer,doneWidth,20,new TextComponentTranslation("gui.done"),false,b->onClose()));
     }
 
     private int detailRows() { return Math.max(1,(pane.viewHeight()-8)/13); }
@@ -82,13 +82,13 @@ public final class BlueprintScreen extends SwarmScreen implements ClientLibrary.
             box(g,x+8,top,w-16,pane.viewHeight(),DEEP,LINE);
             for(int row=0;row<detailRows()&&detailOffset+row<skippedIds.size();row++) {
                 var id=skippedIds.get(detailOffset+row);
-                var block=BuiltInRegistries.BLOCK.get(new ResourceLocation(id));
-                var count=Component.literal("× "+skipped.getInt(id));
-                String name=font.plainSubstrByWidth(block.getName().getString(),w-42-font.width(count));
+                var block=Legacy.block(Legacy.id(id)).orElse(null);
+                var count=new TextComponentString("× "+skipped.getInteger(id));
+                String name=font.plainSubstrByWidth(block==null?id:block.getLocalizedName(),w-42-font.width(count));
                 g.drawString(font,name,x+15,top+6+row*13,TEXT,false);
                 right(g,font,count,x+w-15,top+6+row*13,AMBER);
             }
-            right(g,font,Component.literal((detailOffset+1)+" – "+Math.min(skippedIds.size(),detailOffset+detailRows())
+            right(g,font,new TextComponentString((detailOffset+1)+" – "+Math.min(skippedIds.size(),detailOffset+detailRows())
                 +" / "+skippedIds.size()),x+w-8,top+pane.viewHeight()+4,MUTED);
         } else if(parts.isEmpty()) {
             viewport(g,x+8,y+31,w-16,pane.viewHeight());
@@ -108,7 +108,7 @@ public final class BlueprintScreen extends SwarmScreen implements ClientLibrary.
     }
     @Override public boolean mouseScrolled(double x,double y,double vertical) {
         if(details&&pane.inView(x,y)) {
-            detailOffset=net.minecraft.util.Mth.clamp(detailOffset-(int)Math.signum(vertical),0,Math.max(0,skippedIds.size()-detailRows()));
+            detailOffset=MathHelper.clamp(detailOffset-(int)Math.signum(vertical),0,Math.max(0,skippedIds.size()-detailRows()));
             return true;
         }
         return pane.scroll(x,y,vertical)||super.mouseScrolled(x,y,vertical);

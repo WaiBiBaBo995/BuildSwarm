@@ -1,7 +1,7 @@
 {
   "textures": {
     "drone": "buildswarm:item/swarm_drone",
-    "particle": "#drone"
+    "particle": "buildswarm:item/swarm_drone"
   },
   "elements": [
     {

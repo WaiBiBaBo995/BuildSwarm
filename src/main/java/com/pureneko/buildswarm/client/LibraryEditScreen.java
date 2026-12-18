@@ -5,12 +5,10 @@ import com.pureneko.buildswarm.data.Definition;
 import com.pureneko.buildswarm.network.BlueprintShare;
 import java.util.List;
 import java.util.UUID;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.*;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
-import org.lwjgl.glfw.GLFW;
+import lombok.var;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.text.TextComponentTranslation;
+import org.lwjgl.input.Keyboard;
 
 import static com.pureneko.buildswarm.client.ClientLibrary.tr;
 import static com.pureneko.buildswarm.client.SwarmUi.*;
@@ -61,21 +59,21 @@ final class LibraryEditScreen extends SwarmScreen implements ClientLibrary.Host 
             pane.restoreView(old);
         }
         int cancelWidth=Math.min(w/3,96);
-        addRenderableWidget(button(x+8,footer,cancelWidth,20,Component.translatable("gui.cancel"),false,b->onClose()));
+        addRenderableWidget(button(x+8,footer,cancelWidth,20,new TextComponentTranslation("gui.cancel"),false,b->onClose()));
         int room=w-cancelWidth-21;
         if(!parts.isEmpty()&&token!=null) {
             int projectWidth=room/2;
-            addRenderableWidget(button(x+w-projectWidth-8,footer,projectWidth,20,Component.translatable("buildswarm.build"),true,b->{
+            addRenderableWidget(button(x+w-projectWidth-8,footer,projectWidth,20,new TextComponentTranslation("buildswarm.build"),true,b->{
                 if(!busy) library.projectDraft(token,parts);
             }));
             room-=projectWidth+5;
         }
         confirm=addRenderableWidget(button(x+13+cancelWidth,footer,room,20,
-            projectionOnly?Component.translatable("buildswarm.transfer.project_only"):title,false,b->submit()));
+            projectionOnly?new TextComponentTranslation("buildswarm.transfer.project_only"):title,false,b->submit()));
         update();
     }
 
-    private void update() { confirm.active=!projectionOnly&&!busy&&(name==null||!name.getValue().isBlank()); }
+    private void update() { confirm.active=!projectionOnly&&!busy&&(name==null||!name.getValue().trim().isEmpty()); }
     private void submit() {
         update();
         if(!confirm.active) return;
@@ -84,7 +82,7 @@ final class LibraryEditScreen extends SwarmScreen implements ClientLibrary.Host 
         library.commit(action,id,token,name==null?"":name.getValue());
     }
     void retry() { busy=false; update(); }
-    @Override public void onClose() { minecraft.setScreen(parent); }
+    @Override public void onClose() { minecraft.displayGuiScreen(parent); }
 
     @Override public void render(GuiGraphics g,int mx,int my,float partial) {
         update();
@@ -94,7 +92,7 @@ final class LibraryEditScreen extends SwarmScreen implements ClientLibrary.Host 
         if(name==null) g.drawWordWrap(font,tr("confirm_remove",original),x+9,y+32,w-18,RED);
         if(pane!=null) {
             if(parts.get(0).category().equals("external")) {
-                var info=Component.translatable("buildswarm.transfer.sections",parts.size(),
+                var info=new TextComponentTranslation("buildswarm.transfer.sections",parts.size(),
                     parts.stream().mapToInt(d->d.glue().size()).sum());
                 right(g,font,info,x+w-8,y+36,CYAN);
             }
@@ -106,7 +104,7 @@ final class LibraryEditScreen extends SwarmScreen implements ClientLibrary.Host 
     }
 
     @Override public boolean keyPressed(int key,int scan,int modifiers) {
-        if(name!=null&&(key==GLFW.GLFW_KEY_ENTER||key==GLFW.GLFW_KEY_KP_ENTER)) { submit(); return true; }
+        if(name!=null&&(key==Keyboard.KEY_RETURN||key==Keyboard.KEY_NUMPADENTER)) { submit(); return true; }
         return super.keyPressed(key,scan,modifiers);
     }
     @Override public boolean mouseClicked(double mx,double my,int button) {

@@ -1,118 +1,83 @@
 plugins {
     id 'java-library'
-    id 'net.minecraftforge.gradle' version '6.0.54'
+    id 'com.gtnewhorizons.retrofuturagradle' version '2.0.3'
 }
 version = mod_version
 group = 'com.pureneko.buildswarm'
-base { archivesName = 'buildswarm-1.20.1-forge' }
-java.toolchain.languageVersion = JavaLanguageVersion.of(17)
-sourceSets.test.compileClasspath += sourceSets.main.compileClasspath
+base { archivesName = 'buildswarm-1.12.2-forge' }
+java.toolchain.languageVersion = JavaLanguageVersion.of(8)
+minecraft {
+    mcVersion.set('1.12.2')
+    mcpMappingChannel.set('stable')
+    mcpMappingVersion.set('39')
+}
 repositories {
     mavenCentral()
     maven {
-        url = 'https://api.modrinth.com/maven'
-        content { includeGroup 'maven.modrinth' }
+        url = 'https://maven.blamejared.com'
+        content { includeGroup 'mezz.jei'; includeGroup 'blusunrize' }
+    }
+    maven {
+        url = 'https://www.cursemaven.com'
+        content { includeGroup 'curse.maven' }
     }
 }
-def forgeVersion = providers.gradleProperty('forgeVersion').getOrElse('47.1.3')
-def jeiVersion = providers.gradleProperty('jeiVersion').getOrElse('NsSi2kQJ')
-def ae2Version = providers.gradleProperty('ae2Version').getOrElse('CkK2zzkf')
-def curiosVersion = providers.gradleProperty('curiosVersion').getOrElse('GbHsY4Wa')
-minecraft {
-    mappings channel: 'official', version: '1.20.1'
-    runs {
-        configureEach {
-            property 'mixin.env.remapRefMap', 'true'
-            property 'mixin.env.refMapRemappingFile', file('build/createSrgToMcp/output.srg').absolutePath
-            args '--mixin.config', 'buildswarm.mixins.json'
-            mods { buildswarm { source sourceSets.main } }
-        }
-        client {
-            workingDirectory project.file('run-client')
-            jvmArgs '-Xmx3G'
-            if (project.hasProperty('smokeWorld')) args '--quickPlaySingleplayer', project.property('smokeWorld').toString()
-        }
-        server {
-            workingDirectory project.file('run-server')
-            args '--nogui'
-        }
-        gameTestServer {
-            workingDirectory project.file('run-gametest')
-            property 'forge.enabledGameTestNamespaces', 'buildswarm'
-        }
-    }
-}
+
 dependencies {
-    minecraft "net.minecraftforge:forge:1.20.1-$forgeVersion"
-    annotationProcessor 'org.spongepowered:mixin:0.8.5'
-    annotationProcessor 'com.google.guava:guava:31.1-jre'
-    annotationProcessor 'com.google.code.gson:gson:2.10'
-    annotationProcessor 'org.ow2.asm:asm-util:9.9.1'
-    annotationProcessor 'org.ow2.asm:asm-commons:9.9.1'
-    compileOnly fg.deobf("maven.modrinth:jei:$jeiVersion")
-    if (!project.hasProperty('withoutJei')) {
-        runtimeOnly fg.deobf("maven.modrinth:jei:$jeiVersion")
-        if (project.hasProperty('withMezzConfig')) runtimeOnly fg.deobf('maven.modrinth:mezzconfig:wcPo3ErK')
-    }
-    compileOnly fg.deobf("maven.modrinth:ae2:$ae2Version")
-    if (project.hasProperty('withAe2')) {
-        runtimeOnly fg.deobf("maven.modrinth:ae2:$ae2Version")
-        if (project.hasProperty('withGuideMe')) runtimeOnly fg.deobf('maven.modrinth:guideme:i7Tp1AHw')
-    }
-    compileOnly fg.deobf("maven.modrinth:curios:$curiosVersion")
-    if (project.hasProperty('withCurios')) runtimeOnly fg.deobf("maven.modrinth:curios:$curiosVersion")
-    compileOnly fg.deobf('maven.modrinth:immersiveengineering:WUzj4tgJ')
-    if (project.hasProperty('withMachines') || project.hasProperty('withImmersiveEngineering')) {
-        runtimeOnly fg.deobf('maven.modrinth:immersiveengineering:WUzj4tgJ')
-    }
-    compileOnly fg.deobf('maven.modrinth:mekanism:uxe1WQp4')
-    compileOnly fg.deobf('maven.modrinth:mekanism-generators:Th4Czz4N')
-    if (project.hasProperty('withMekanism')) {
-        runtimeOnly fg.deobf('maven.modrinth:mekanism:uxe1WQp4')
-        if (!project.hasProperty('withoutGenerators')) runtimeOnly fg.deobf('maven.modrinth:mekanism-generators:Th4Czz4N')
-    }
-    compileOnly fg.deobf('maven.modrinth:create:8amzvn9x')
-    if (project.hasProperty('withMachines') || project.hasProperty('withCreate')) {
-        runtimeOnly fg.deobf('maven.modrinth:create:8amzvn9x')
-    }
+    compileOnly 'org.projectlombok:lombok:1.18.40'
+    annotationProcessor 'org.projectlombok:lombok:1.18.40'
+    testCompileOnly 'org.projectlombok:lombok:1.18.40'
+    testAnnotationProcessor 'org.projectlombok:lombok:1.18.40'
+
+    compileOnly 'mezz.jei:jei_1.12.2:4.16.1.1013:api'
+    compileOnly modUtils.deobfuscate('curse.maven:applied-energistics-2-223794:2747063')
+    if (project.hasProperty('withJei')) runtimeOnly 'mezz.jei:jei_1.12.2:4.16.1.1013'
+    if (project.hasProperty('withAe2')) runtimeOnly modUtils.deobfuscate('curse.maven:applied-energistics-2-223794:2747063')
+    compileOnly modUtils.deobfuscate('curse.maven:immersive-engineering-231951:2974106')
+    compileOnly modUtils.deobfuscate('curse.maven:mekanism-268560:2835175')
+    if (project.hasProperty('withMachines') || project.hasProperty('withImmersiveEngineering'))
+        runtimeOnly modUtils.deobfuscate('curse.maven:immersive-engineering-231951:2974106')
+    compileOnly modUtils.deobfuscate('curse.maven:mekanism-generators-268566:2835177')
+    // Optional energy interfaces on Mekanism's reactor controller are stripped by FML at runtime.
+    compileOnly 'curse.maven:ic2-242638:3078604'
+    compileOnly 'curse.maven:redstone-flux-270789:2920436'
+    if (project.hasProperty('withGenerators'))
+        runtimeOnly modUtils.deobfuscate('curse.maven:mekanism-generators-268566:2835177')
+    if (project.hasProperty('withMachines') || project.hasProperty('withMekanism') || project.hasProperty('withGenerators'))
+        runtimeOnly modUtils.deobfuscate('curse.maven:mekanism-268560:2835175')
+
     testImplementation platform('org.junit:junit-bom:5.11.4')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
+
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 tasks.withType(Test).configureEach { useJUnitPlatform() }
-
-// Build the production Mixin refmap against the same official-to-SRG mapping as reobfJar.
-def refmap = layout.buildDirectory.file('generated/mixins/buildswarm.refmap.json')
-tasks.named('compileJava', JavaCompile) {
-    dependsOn 'createMcpToSrg'
-    def srg = layout.buildDirectory.file('createMcpToSrg/output.tsrg')
-    inputs.file(srg)
-    outputs.file(refmap)
-    options.compilerArgs += ["-AreobfTsrgFile=${srg.get().asFile}", "-AoutRefMapFile=${refmap.get().asFile}", '-AmappingTypes=tsrg']
-}
-tasks.matching { it.name in ['runClient','runServer','runGameTestServer'] }.configureEach { dependsOn 'createSrgToMcp' }
-
 tasks.named('processResources', ProcessResources) {
-    dependsOn 'compileJava'
-    from(refmap)
-    def metadata = [
-        mod_version: mod_version,
-        source_url: providers.gradleProperty('sourceUrl').getOrElse('https://github.com/WaiBiBaBo995/BuildSwarm/tree/forge-1.20.1')
-    ]
-    inputs.properties(metadata)
-    filesMatching('META-INF/mods.toml') { expand(metadata) }
+    inputs.property 'mod_version', project.version
+    filesMatching('mcmod.info') { expand(mod_version: project.version) }
 }
-
 tasks.named('jar', Jar) {
-    manifest.attributes('MixinConfigs': 'buildswarm.mixins.json')
+    if (project.hasProperty('smoke')) {
+        archiveClassifier = 'smoke-dev'
+    } else {
+        exclude '**/*Smoke*.class'
+    }
     from(['LICENSE', 'NOTICE']) { into 'META-INF' }
     from('LICENSES') { into 'META-INF/LICENSES' }
-    finalizedBy 'reobfJar'
 }
 
-// Dedicated integration tests use a throwaway GameTest world, outside the release source set.
-if (project.hasProperty('machineTests')) {
-    if (!project.hasProperty('withMachines')) throw new GradleException('Use -PmachineTests together with -PwithMachines')
-    sourceSets.main.java.srcDir('tools/machines')
+if (project.hasProperty('smoke')) {
+    sourceSets.main.java.srcDir('tools/smoke')
+    tasks.named('runClient', JavaExec) {
+        workingDir = project.file('run-smoke')
+        systemProperty 'buildswarm.smoke', 'true'
+        doFirst { workingDir.mkdirs() }
+        doLast {
+            def log = new File(workingDir, 'logs/latest.log').getText('UTF-8')
+            if (!log.contains('BUILDSWARM_SMOKE_OK') || !log.contains('BUILDSWARM_CLIENT_OK') ||
+                    !log.contains('BUILDSWARM_CRAFTING_OK') || log.contains('BUILDSWARM_SMOKE_FAILED'))
+                throw new GradleException('BuildSwarm integration checks failed. See run-smoke/logs/latest.log.')
+        }
+    }
 }

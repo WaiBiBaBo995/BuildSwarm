@@ -11,14 +11,24 @@ if (!process.argv.includes('--examples-only')) {
   png('carbon',[28,29,35]);png('ceramic',[230,230,222]);png('orange',[246,144,42]);png('emitter',[255,211,132]);
   // 两种模式由根目录的 constructor_ray*.bbmodel 维护，保留共享外壳、呼吸灯贴图及原模型中的拆除模式 overrides。
   exportDroneItem();
-  json('data/buildswarm/recipes/constructor_ray.json',{type:'minecraft:crafting_shaped',category:'equipment',pattern:['ICI','RGR','ICI'],key:{I:{item:'minecraft:iron_ingot'},C:{item:'minecraft:copper_ingot'},R:{item:'minecraft:redstone'},G:{item:'minecraft:glass'}},result:{item:'buildswarm:constructor_ray',count:1}});
-  json('data/buildswarm/recipes/swarm_drone.json',{type:'minecraft:crafting_shapeless',category:'misc',ingredients:[{item:'minecraft:iron_ingot'},{item:'minecraft:iron_ingot'},{item:'minecraft:copper_ingot'},{item:'minecraft:redstone'}],result:{item:'buildswarm:swarm_drone',count:4}});
+  const iron = {item:'minecraft:iron_ingot'};
+  const conductor = [{item:'minecraft:gold_ingot'}, {type:'forge:ore_dict',ore:'ingotCopper'}];
+  const redstone = {item:'minecraft:redstone'};
+  json('assets/buildswarm/recipes/constructor_ray.json', {
+    type:'forge:ore_shaped', pattern:['ICI','RGR','ICI'],
+    key:{I:iron, C:conductor, R:redstone, G:{item:'minecraft:glass',data:0}},
+    result:{item:'buildswarm:constructor_ray',count:1},
+  });
+  json('assets/buildswarm/recipes/swarm_drone.json', {
+    type:'forge:ore_shapeless', ingredients:[iron,iron,conductor,redstone],
+    result:{item:'buildswarm:swarm_drone',count:4},
+  });
 }
 const u16=n=>{const b=Buffer.alloc(2);b.writeUInt16BE(n);return b;},i32=n=>{const b=Buffer.alloc(4);b.writeInt32BE(n);return b;},str=s=>{const b=Buffer.from(s);return Buffer.concat([u16(b.length),b]);};
 const nbt=(type,name,payload)=>Buffer.concat([Buffer.from([type]),str(name),payload]);
 const compound=tags=>Buffer.concat([...tags,Buffer.from([0])]);
 const list=(type,values)=>Buffer.concat([Buffer.from([type]),i32(values.length),...values]);
-write('data/buildswarm/structures/empty.nbt',zlib.gzipSync(nbt(10,'',compound([nbt(3,'DataVersion',i32(3465)),nbt(9,'size',list(3,[i32(16),i32(16),i32(16)])),nbt(9,'palette',list(10,[compound([nbt(8,'Name',str('minecraft:air'))])])),nbt(9,'blocks',list(10,[])),nbt(9,'entities',list(10,[]))]))));
+// Preserve the flattened v1 palette. ModernState converts each entry when loading on Forge 1.12.2.
 function structure(name, cells, costs, category) {
   const palette = [...new Set(cells.map(c => c[3]))];
   const blocks = cells.map(([x, y, z, state]) => compound([
@@ -36,7 +46,7 @@ function structure(name, cells, costs, category) {
   write(`data/buildswarm/buildswarm/structures/${name}.nbt`, zlib.gzipSync(data, {mtime: 0}));
   json(`data/buildswarm/recipes/${name}.json`, {
     type: 'buildswarm:structure', category,
-    materials: costs.map(([item, count, nbt]) => nbt ? {item, count, nbt} : {item, count}),
+    materials: costs.map(([item, count, extra]) => ({item, count, ...extra})),
   });
   console.log(`${name}: ${cells.length} blocks`);
 }
@@ -53,7 +63,7 @@ const calibration = [
 ];
 structure('calibration_station', calibration, [
   ['minecraft:iron_ingot',4],
-  ['minecraft:paper',1,"{display:{Name:'{\"text\":\"Calibration Card\"}'}}"],
+  ['minecraft:paper', 1, {nbt:'{display:{Name:"Calibration Card"}}'}],
 ], 'workstations');
 
 // Each source is enclosed at its own elevation. The lower ledges are outside the retaining wall.
@@ -70,7 +80,8 @@ layers.forEach((rows, y) => rows.forEach((line, z) => [...line].forEach((key, x)
   if (key !== ' ') basin.push([x, y, z, blocks[key]]);
 })));
 structure('water_basin', basin, [
-  [blocks.D, 16], [blocks.P, 8], [blocks.Q, 12], [blocks.S, 12], [blocks.L, 5],
+  ['minecraft:prismarine', 16, {data:2}], ['minecraft:prismarine', 8, {data:1}],
+  ['minecraft:quartz_block', 12, {data:0}], ['minecraft:stone_slab', 12, {data:7}], [blocks.L, 5],
   ['minecraft:water_bucket', 2],
 ], 'workstations');
 

@@ -1,14 +1,18 @@
 package com.pureneko.buildswarm;
 
-import net.minecraftforge.common.ForgeConfigSpec;
+import java.io.File;
+import net.minecraftforge.common.config.Configuration;
 
 public final class ClientConfig {
-    private static final ForgeConfigSpec.Builder BUILDER=new ForgeConfigSpec.Builder();
-    public static final ForgeConfigSpec.BooleanValue UI_BLUR=BUILDER
-        .comment("Enable background blur in BuildSwarm menus and inside the mode wheel.")
-        .define("uiShader",true);
-    public static final ForgeConfigSpec.BooleanValue SOUNDS=BUILDER.define("constructionSounds",true);
-    public static final ForgeConfigSpec.DoubleValue VOLUME=BUILDER.defineInRange("soundVolume",0.7,0,1);
-    public static final ForgeConfigSpec SPEC=BUILDER.build();
-    private ClientConfig() {}
+    public static final Config.Value<Boolean> UI_BLUR=new Config.Value<>(true), SOUNDS=new Config.Value<>(true);
+    public static final Config.Value<Double> VOLUME=new Config.Value<>(0.7);
+
+    static void load(File directory) {
+        Configuration c=new Configuration(new File(directory,"buildswarm-client.cfg"));
+        c.load();
+        UI_BLUR.set(c.getBoolean("uiShader","client",true,""));
+        SOUNDS.set(c.getBoolean("constructionSounds","client",true,""));
+        VOLUME.set((double)c.getFloat("soundVolume","client",0.7f,0f,1f,""));
+        if(c.hasChanged()) c.save();
+    }
 }

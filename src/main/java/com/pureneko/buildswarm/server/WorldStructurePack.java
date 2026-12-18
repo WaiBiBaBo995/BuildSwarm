@@ -14,56 +14,70 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.*;
-import net.minecraft.FileUtil;
-import net.minecraft.SharedConstants;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.NbtIo;
-import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import lombok.var;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.nbt.CompressedStreamTools;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.packs.PackType;
-import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.text.ITextComponent;
+import net.minecraft.util.text.TextComponentTranslation;
 
 /** The editor owns one override pack in the current world. Source packs are never modified. */
 final class WorldStructurePack {
-    private static final String NAME = "buildswarm_editor";
-    private static final String PACK_ID = "file/" + NAME;
     private static boolean saving;
 
-    private record Export(ResourceLocation id, ResourceLocation recipeId, boolean create, List<Cell> cells, List<Assembly> assemblies,
-                          String category, List<Material> manual, boolean auto, boolean hidden, boolean allowSpecial) {}
-    private record Output(Path path, byte[] content, boolean replace) {}
+    @lombok.Value @lombok.experimental.Accessors(fluent=true)
+    private static class Export {
+        ResourceLocation id;
+        ResourceLocation recipeId;
+        boolean create;
+        List<Cell> cells;
+        List<Assembly> assemblies;
+        String category;
+        List<Material> manual;
+        boolean auto;
+        boolean hidden;
+        boolean allowSpecial;
+    }
+    @lombok.Value @lombok.experimental.Accessors(fluent=true)
+    private static class Output {
+        Path path;
+        byte[] content;
+        boolean replace;
+    }
 
-    static void save(ServerPlayer player, ServerActions.Session session, CompoundTag request) throws IOException {
+    static void save(EntityPlayerMP player, ServerActions.Session session, NBTTagCompound request) throws IOException {
         if (saving) throw new UserMessageException("editor.busy");
         if (request.getLong("revision") != StructureCatalog.revision) throw new UserMessageException("editor.stale");
 
-        var server = player.serverLevel().getServer();
+        var server = player.getServer();
         var export = prepare(player, session, request);
-        var root = server.getWorldPath(LevelResource.DATAPACK_DIR).toAbsolutePath().normalize().resolve(NAME);
+        var root = server.getWorld(0).getSaveHandler().getWorldDirectory().toPath().toAbsolutePath().normalize().resolve("buildswarm");
         var outputs = files(server, root, export);
-        // The server pumps tasks while waiting for reloadResources, so another save can arrive mid-reload.
         saving = true;
         try {
             install(server, root, outputs, export);
         } finally {
             saving = false;
         }
+        for(EntityPlayerMP online:server.getPlayerList().getPlayers()) ServerActions.syncCatalog(online);
         var result = Network.message("editor_result");
-        result.putBoolean("ok", true);
+        result.setBoolean("ok", true);
         Network.send(player, result);
         ServerActions.notice(player, "editor.saved", export.id().toString());
     }
 
-    private static Export prepare(ServerPlayer player, ServerActions.Session session, CompoundTag request) {
+    private static Export prepare(EntityPlayerMP player, ServerActions.Session session, NBTTagCompound request) {
         boolean create = request.getBoolean("create");
         var id = checkedId(request.getString("id"), "editor.invalid_id");
         if (id.equals(BlueprintService.ORDINARY)) throw new UserMessageException("editor.invalid_id");
         var existing = StructureCatalog.ALL.get(id);
         if (create && StructureCatalog.templateIds.contains(id)) throw new UserMessageException("editor.duplicate");
         if (!create && existing == null) throw new UserMessageException("editor.missing");
-        var recipeId = recipeId(player.serverLevel().getServer(), id, create);
+        StructureRecipe previous=StructureCatalog.recipesByStructure.get(id);
+        ResourceLocation recipeId=previous==null?id:checkedId(previous.getId().toString(),"editor.invalid_id");
+        if(create&&previous!=null) throw new UserMessageException("editor.duplicate");
 
         List<Cell> cells;
         List<Assembly> assemblies;
@@ -73,10 +87,10 @@ final class WorldStructurePack {
             // Export only the preview resolved from the held item. The client cannot supply block data.
             var preview = BlueprintService.resolve(player);
             if (preview.parts().isEmpty() || !preview.equals(session.preview)) throw new UserMessageException("editor.preview_changed");
-            cells = preview.parts().stream().flatMap(part -> part.cells().stream()).toList();
-            assemblies = preview.parts().stream().flatMap(part -> part.assemblies().stream()).toList();
+            cells = preview.parts().stream().flatMap(part -> part.cells().stream()).collect(java.util.stream.Collectors.toList());
+            assemblies = preview.parts().stream().flatMap(part -> part.assemblies().stream()).collect(java.util.stream.Collectors.toList());
             allowSpecial = preview.parts().stream().anyMatch(Definition::allowSpecial);
-            category = request.getString("category").strip();
+            category = request.getString("category").trim();
             if (!category.isEmpty()) {
                 if (!category.contains(":")) category = id.getNamespace() + ":" + category;
                 category = checkedId(category, "editor.invalid_category").toString();
@@ -88,10 +102,10 @@ final class WorldStructurePack {
             allowSpecial = original != null && original.allowSpecial();
             category = existing.category();
         }
-        com.pureneko.buildswarm.compat.Assemblies.validate(player.serverLevel(), cells, assemblies);
+        com.pureneko.buildswarm.compat.Assemblies.validate(player.getServerWorld(), cells, assemblies);
         List<Material> manual;
         try {
-            manual = Material.readList(request, "manual", player.level().registryAccess());
+            manual = Material.readList(request, "manual");
         } catch (RuntimeException error) {
             BuildSwarm.LOG.debug("Invalid structure editor materials", error);
             throw new UserMessageException("editor.invalid_material");
@@ -109,53 +123,35 @@ final class WorldStructurePack {
         return new Export(id, recipeId, create, cells, assemblies, category, manual, auto, request.getBoolean("hidden"), allowSpecial);
     }
 
-    private static ResourceLocation recipeId(MinecraftServer server, ResourceLocation id, boolean create) {
-        // A recipe can target a structure whose ID differs from the recipe's own path.
-        var manager = server.getRecipeManager();
-        var matches = manager.getAllRecipesFor(StructureRecipe.TYPE.get()).stream()
-            .filter(holder -> holder.structure().orElse(holder.getId()).equals(id)).toList();
-        if (matches.size() > 1 || create && !matches.isEmpty()) throw new UserMessageException("editor.duplicate");
-        if (!matches.isEmpty()) return checkedId(matches.get(0).getId().toString(), "editor.invalid_id");
-        if (manager.byKey(id).isPresent()) throw new UserMessageException("editor.duplicate");
-        return id;
-    }
-
     private static ResourceLocation checkedId(String value, String error) {
-        var id = ResourceLocation.tryParse(value);
+        var id = Legacy.id(value);
         if (id == null) throw new UserMessageException(error);
         var path = id.getNamespace() + "/" + id.getPath();
         for (String part : path.split("/", -1)) {
-            if (!FileUtil.isValidStrictPathSegment(part) || part.endsWith(".")) throw new UserMessageException(error);
+            if (!part.matches("[a-z0-9_.-]+") || part.endsWith(".") || part.matches("(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:[.].*)?")) throw new UserMessageException(error);
         }
-        if (!FileUtil.isPathPortable(Path.of(path))) throw new UserMessageException(error);
+        if(path.length()>256) throw new UserMessageException(error);
         return id;
     }
 
     private static Path file(Path root, ResourceLocation id, String directory, String suffix) {
-        var data = root.resolve("data");
-        var target = data.resolve(id.getNamespace()).resolve(directory).resolve(id.getPath() + suffix).normalize();
+        var data = root.resolve(directory);
+        var target = data.resolve(id.getNamespace()).resolve(id.getPath() + suffix).normalize();
         if (!target.startsWith(data)) throw new UserMessageException("editor.invalid_id");
         return target;
     }
 
     private static List<Output> files(MinecraftServer server, Path root, Export export) throws IOException {
         var files = new ArrayList<Output>();
-        var meta = root.resolve("pack.mcmeta");
-        checkPath(root, meta);
-        if (!Files.exists(meta)) {
-            int format = SharedConstants.getCurrentVersion().getPackVersion(PackType.SERVER_DATA);
-            var json = "{\"pack\":{\"pack_format\":" + format + ",\"description\":\"BuildSwarm world structures\"}}";
-            files.add(new Output(meta, json.getBytes(StandardCharsets.UTF_8), false));
-        }
         if (export.create()) {
             var data = new ByteArrayOutputStream();
             var structure = Voxels.write(export.cells());
             Assembly.write(structure, export.assemblies());
-            NbtIo.writeCompressed(structure, data);
-            files.add(new Output(file(root, export.id(), "buildswarm/structures", ".nbt"), data.toByteArray(), false));
+            CompressedStreamTools.writeCompressed(structure, data);
+            files.add(new Output(file(root, export.id(), "structures", ".nbt"), data.toByteArray(), false));
             if (!export.category().isEmpty()) {
                 var group = new ResourceLocation(export.category());
-                var path = file(root, group, "buildswarm/categories", ".json");
+                var path = file(root, group, "categories", ".json");
                 checkPath(root, path);
                 files.add(new Output(path, categoryJson(server, path, group, export.id()), true));
             }
@@ -168,7 +164,7 @@ final class WorldStructurePack {
         recipe.addProperty("hidden", export.hidden());
         if (!export.category().isEmpty()) recipe.addProperty("category", export.category());
         var materials = new JsonArray();
-        for (var material : export.manual()) materials.add(material.json(server.registryAccess()));
+        for (var material : export.manual()) materials.add(material.json());
         recipe.add("materials", materials);
         var target = file(root, export.recipeId(), "recipes", ".json");
         files.add(new Output(target, recipe.toString().getBytes(StandardCharsets.UTF_8), !export.create()));
@@ -176,13 +172,17 @@ final class WorldStructurePack {
     }
 
     private static byte[] categoryJson(MinecraftServer server, Path path, ResourceLocation group, ResourceLocation id) throws IOException {
-        var resource = server.getResourceManager().getResource(group.withPath("buildswarm/categories/" + group.getPath() + ".json"));
         var category = new JsonObject();
-        // A previously exported pack may have been disabled since the last edit.
-        boolean local = Files.exists(path);
-        if (local || resource.isPresent()) {
-            try (var reader = local ? Files.newBufferedReader(path) : resource.orElseThrow().openAsReader()) {
-                category = JsonParser.parseReader(reader).getAsJsonObject();
+        if(Files.exists(path)) {
+            try(java.io.Reader reader=Files.newBufferedReader(path)) {
+                category=new JsonParser().parse(reader).getAsJsonObject();
+            }
+        } else {
+            for(StructureCategory saved:StructureCatalog.CATEGORIES) if(saved.id().equals(group)) {
+                category.addProperty("order",saved.order());
+                JsonArray values=new JsonArray();
+                saved.structures().forEach(member->values.add(member.toString()));
+                category.add("structures",values);
             }
         }
         var members = category.has("structures") ? category.getAsJsonArray("structures") : new JsonArray();
@@ -192,8 +192,6 @@ final class WorldStructurePack {
     }
 
     private static void install(MinecraftServer server, Path root, List<Output> files, Export export) throws IOException {
-        var repo = server.getPackRepository();
-        var previous = List.copyOf(repo.getSelectedIds());
         var backups = new LinkedHashMap<Path, byte[]>();
         boolean reloading = false;
         try {
@@ -207,12 +205,7 @@ final class WorldStructurePack {
                 backups.put(path, before);
             }
             reloading = true;
-            repo.reload();
-            if (!repo.isAvailable(PACK_ID)) throw new IOException("Pack unavailable: " + PACK_ID);
-            var selected = new ArrayList<>(previous);
-            selected.remove(PACK_ID);
-            selected.add(PACK_ID);
-            server.reloadResources(selected).join();
+            StructureCatalog.reload(server);
             verify(export);
         } catch (Exception error) {
             for (var backup : backups.entrySet()) {
@@ -226,8 +219,7 @@ final class WorldStructurePack {
             }
             if (reloading) {
                 try {
-                    repo.reload();
-                    server.reloadResources(previous).join();
+                    StructureCatalog.reload(server);
                 } catch (Exception reloadFailure) {
                     error.addSuppressed(reloadFailure);
                 }
@@ -244,7 +236,7 @@ final class WorldStructurePack {
         if (loaded == null || !loaded.buildable() || recipe == null || !grouped || !loaded.cells().equals(export.cells())
             || !loaded.assemblies().equals(export.assemblies())
             || recipe.hidden() != export.hidden() || recipe.autoMaterials() != export.auto() || recipe.allowSpecial() != export.allowSpecial()
-            || !loaded.category().equals(export.category()) || !recipe.materials().orElse(List.of()).equals(export.manual())) {
+            || !loaded.category().equals(export.category()) || !recipe.materials().orElse(Collections.emptyList()).equals(export.manual())) {
             throw new IOException("Exported structure did not reload: " + export.id());
         }
     }
@@ -284,14 +276,14 @@ final class WorldStructurePack {
         }
     }
 
-    static void failure(ServerPlayer player, Exception error) {
+    static void failure(EntityPlayerMP player, Exception error) {
         if (!(error instanceof UserMessageException) || error.getSuppressed().length > 0) {
             BuildSwarm.LOG.warn("Structure export failed", error);
         }
-        var message = error instanceof UserMessageException known ? known.component() : Component.translatable("buildswarm.editor.failed");
+        var message = error instanceof UserMessageException ? ((UserMessageException)error).component() : new TextComponentTranslation("buildswarm.editor.failed");
         var result = Network.message("editor_result");
-        result.putLong("revision", StructureCatalog.revision);
-        result.putString("error", Component.Serializer.toJson(message));
+        result.setLong("revision", StructureCatalog.revision);
+        result.setString("error", ITextComponent.Serializer.componentToJson(message));
         Network.send(player, result);
     }
 }

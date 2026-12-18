@@ -1,31 +1,30 @@
 package com.pureneko.buildswarm.compat;
 
-import appeng.menu.me.items.PatternEncodingTermMenu;
+import appeng.container.implementations.ContainerPatternTerm;
 import com.pureneko.buildswarm.data.Definition;
 import com.pureneko.buildswarm.network.Network;
-import java.util.Optional;
-import mezz.jei.api.gui.ingredient.IRecipeSlotsView;
-import mezz.jei.api.recipe.RecipeType;
+import mezz.jei.api.IModRegistry;
+import mezz.jei.api.gui.IRecipeLayout;
 import mezz.jei.api.recipe.transfer.*;
-import mezz.jei.api.registration.IRecipeTransferRegistration;
-import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.inventory.MenuType;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.nbt.NBTTagCompound;
 
-final class Ae2JeiTransfer implements IRecipeTransferHandler<PatternEncodingTermMenu,Definition> {
-    static void register(IRecipeTransferRegistration registration) {
-        registration.addRecipeTransferHandler(new Ae2JeiTransfer(),JeiIntegration.TYPE);
+final class Ae2JeiTransfer implements IRecipeTransferHandler<ContainerPatternTerm> {
+    private final IRecipeTransferHandlerHelper errors;
+    private Ae2JeiTransfer(IRecipeTransferHandlerHelper errors) { this.errors=errors; }
+    static void register(IModRegistry registry) {
+        registry.getRecipeTransferRegistry().addRecipeTransferHandler(
+            new Ae2JeiTransfer(registry.getJeiHelpers().recipeTransferHandlerHelper()),JeiIntegration.TYPE);
     }
-
-    @Override public Class<PatternEncodingTermMenu> getContainerClass() { return PatternEncodingTermMenu.class; }
-    @Override public Optional<MenuType<PatternEncodingTermMenu>> getMenuType() { return Optional.of(PatternEncodingTermMenu.TYPE); }
-    @Override public RecipeType<Definition> getRecipeType() { return JeiIntegration.TYPE; }
-
-    @Override public IRecipeTransferError transferRecipe(PatternEncodingTermMenu menu,Definition definition,IRecipeSlotsView slots,
-            Player player,boolean maxTransfer,boolean doTransfer) {
+    @Override public Class<ContainerPatternTerm> getContainerClass() { return ContainerPatternTerm.class; }
+    @Override public IRecipeTransferError transferRecipe(ContainerPatternTerm container,IRecipeLayout layout,
+            EntityPlayer player,boolean maxTransfer,boolean doTransfer) {
+        Definition definition=JeiIntegration.definition(layout);
+        if(definition==null) return errors.createInternalError();
         if(doTransfer) {
-            var request=Network.message("ae_transfer");
-            request.putInt("menu",menu.containerId);
-            request.putString("structure",definition.id().toString());
+            NBTTagCompound request=Network.message("ae_transfer");
+            request.setInteger("menu",container.windowId);
+            request.setString("structure",definition.id().toString());
             Network.request(request);
         }
         return null;

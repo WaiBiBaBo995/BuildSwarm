@@ -1,10 +1,11 @@
 package com.pureneko.buildswarm.data;
 
+import lombok.var;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.util.BitSet;
 import java.util.function.BiConsumer;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.SectionPos;
+import net.minecraft.util.math.BlockPos;
+
 
 /** A sparse set of 16x16x16 sections with a bit per occupied cell inside each section. */
 public final class BlockMask {
@@ -14,7 +15,7 @@ public final class BlockMask {
     private int count;
 
     public static long section(BlockPos p) {
-        return SectionPos.asLong(p.getX()>>4,p.getY()>>4,p.getZ()>>4);
+        return new BlockPos(p.getX()>>4,p.getY()>>4,p.getZ()>>4).toLong();
     }
     public static int index(BlockPos p) {
         return ((p.getY()&15)<<8)|((p.getX()&15)<<4)|(p.getZ()&15);
@@ -23,7 +24,7 @@ public final class BlockMask {
         long key=section(p);
         if(last==null || key!=lastSection) {
             lastSection=key;
-            last=sections.computeIfAbsent(key,ignored->new BitSet());
+            last=sections.get(key); if(last==null) { last=new BitSet(); sections.put(key,last); };
         }
         int i=index(p);
         if(last.get(i)) return false;

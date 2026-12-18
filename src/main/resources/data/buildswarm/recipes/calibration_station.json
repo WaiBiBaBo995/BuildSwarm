@@ -9,7 +9,7 @@
     {
       "item": "minecraft:paper",
       "count": 1,
-      "nbt": "{display:{Name:'{\"text\":\"Calibration Card\"}'}}"
+      "nbt": "{display:{Name:\"Calibration Card\"}}"
     }
   ]
 }

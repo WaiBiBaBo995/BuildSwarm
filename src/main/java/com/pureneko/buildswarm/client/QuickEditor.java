@@ -2,14 +2,13 @@ package com.pureneko.buildswarm.client;
 
 import com.pureneko.buildswarm.ClientConfig;
 import com.pureneko.buildswarm.data.Definition;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.screens.ConfirmScreen;
-import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
+import lombok.var;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.text.TextComponentTranslation;
+import org.lwjgl.input.Keyboard;
 
-import static com.pureneko.buildswarm.client.SwarmUi.*;
 import static com.pureneko.buildswarm.client.QuickWheel.*;
+import static com.pureneko.buildswarm.client.SwarmUi.*;
 
 final class QuickEditor extends SwarmScreen implements ClientLibrary.Host {
     private final BuildScreen parent;
@@ -31,7 +30,7 @@ final class QuickEditor extends SwarmScreen implements ClientLibrary.Host {
         h=Math.min(430,height-12);
         x=(width-w)/2;
         y=(height-h)/2;
-        int left=net.minecraft.util.Mth.clamp(w*2/5,104,225);
+        int left=MathHelper.clamp(w*2/5,104,225);
         split=x+left+16;
         int footer=y+h-27,top=y+31;
         dial=QuickDial.editor(split,top,x+w-8,footer);
@@ -39,15 +38,15 @@ final class QuickEditor extends SwarmScreen implements ClientLibrary.Host {
         list=new BuildStructureList(x+8,top+21,left,footer-top-28);
         list.restore(previous);
         String query=search==null?"":search.getValue();
-        search=addRenderableWidget(input(font,x+8,top,left,18,Component.translatable("buildswarm.search")));
+        search=addRenderableWidget(input(font,x+8,top,left,18,new TextComponentTranslation("buildswarm.search")));
         search.setValue(query);
         int done=Math.min(70,w/5);
-        addRenderableWidget(button(x+w-8-done,footer,done,20,Component.translatable("gui.done"),true,b->onClose()));
+        addRenderableWidget(button(x+w-8-done,footer,done,20,new TextComponentTranslation("gui.done"),true,b->onClose()));
         addRenderableWidget(button(x+8,footer,Math.min(110,left),20,tr("clear"),false,b->{
             int page=layout.page();
-            minecraft.setScreen(new ConfirmScreen(yes->{
+            minecraft.displayGuiScreen(new ConfirmScreen(yes->{
                 if(yes&&page==layout.page()) clearPage();
-                minecraft.setScreen(this);
+                minecraft.displayGuiScreen(this);
             },tr("clear_confirm",page+1),tr("clear_detail")));
         }));
         dragging=null;
@@ -131,8 +130,8 @@ final class QuickEditor extends SwarmScreen implements ClientLibrary.Host {
         return list.scroll(mx,my,vertical)||super.mouseScrolled(mx,my,vertical);
     }
     @Override public boolean keyPressed(int key,int scan,int modifiers) {
-        if(!search.isFocused()&&key>=GLFW.GLFW_KEY_1&&key<=GLFW.GLFW_KEY_4) {
-            page(key-GLFW.GLFW_KEY_1);
+        if(!search.isFocused()&&key>=Keyboard.KEY_1&&key<=Keyboard.KEY_4) {
+            page(key-Keyboard.KEY_1);
             return true;
         }
         return super.keyPressed(key,scan,modifiers);
@@ -142,6 +141,6 @@ final class QuickEditor extends SwarmScreen implements ClientLibrary.Host {
         releaseIndex(library());
         super.removed();
     }
-    @Override public void onClose() { minecraft.setScreen(parent); }
+    @Override public void onClose() { minecraft.displayGuiScreen(parent); }
     @Override public boolean isPauseScreen() { return false; }
 }

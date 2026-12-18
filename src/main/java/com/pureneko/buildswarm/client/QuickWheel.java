@@ -6,13 +6,14 @@ import com.pureneko.buildswarm.data.QuickLayout;
 import com.pureneko.buildswarm.network.Network;
 import java.util.HashMap;
 import java.util.Map;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
-import org.lwjgl.glfw.GLFW;
+import lombok.var;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.text.ITextComponent;
+import net.minecraft.util.text.TextComponentTranslation;
+import org.lwjgl.input.Keyboard;
+import org.lwjgl.input.Mouse;
 
 /** Selection stays local until Alt is released. In particular, hovering a bookmark never replaces a projection. */
 public final class QuickWheel extends Screen implements ClientLibrary.Host {
@@ -30,7 +31,7 @@ public final class QuickWheel extends Screen implements ClientLibrary.Host {
     private long deadline;
 
     QuickWheel() { super(tr("title")); }
-    static Component tr(String key,Object... args) { return Component.translatable("buildswarm.quick."+key,args); }
+    static ITextComponent tr(String key,Object... args) { return new TextComponentTranslation("buildswarm.quick."+key,args); }
     @Override public ClientLibrary library() { return index; }
 
     public static void reset() {
@@ -65,16 +66,16 @@ public final class QuickWheel extends Screen implements ClientLibrary.Host {
     }
     private static void send(String action,int slot,int other,ResourceLocation id) {
         var request=Network.message("quick_slots");
-        request.putInt("request",++sequence);
-        request.putString("action",action);
-        request.putInt("page",layout.page());
-        if(slot>=0) request.putInt("slot",slot);
-        if(other>=0) request.putInt("other",other);
-        if(id!=null) request.putString("id",id.toString());
+        request.setInteger("request",++sequence);
+        request.setString("action",action);
+        request.setInteger("page",layout.page());
+        if(slot>=0) request.setInteger("slot",slot);
+        if(other>=0) request.setInteger("other",other);
+        if(id!=null) request.setString("id",id.toString());
         Network.request(request);
     }
-    public static void receive(CompoundTag tag) {
-        if(tag.getInt("request")!=sequence) return;
+    public static void receive(NBTTagCompound tag) {
+        if(tag.getInteger("request")!=sequence) return;
         layout=QuickLayout.load(tag);
         ready=true;
     }
@@ -105,7 +106,7 @@ public final class QuickWheel extends Screen implements ClientLibrary.Host {
     }
     public static void add(Definition definition) {
         int slot=layout.firstFree();
-        Component message;
+        ITextComponent message;
         if(!ready) message=ClientLibrary.tr("loading");
         else if(slot<0) message=tr("full",layout.page()+1);
         else if(bind(slot,definition)) message=tr("added",layout.page()+1,slot%QuickLayout.SLOTS+1);
@@ -113,12 +114,12 @@ public final class QuickWheel extends Screen implements ClientLibrary.Host {
         note=message;
         noteUntil=System.currentTimeMillis()+2200;
     }
-    private static Component note;
+    private static ITextComponent note;
     private static long noteUntil;
     static void notice(GuiGraphics g,int x,int y,int width) {
         if(note==null||System.currentTimeMillis()>=noteUntil) return;
-        var font=Minecraft.getInstance().font;
-        var text=font.plainSubstrByWidth(note.getString(),width-12);
+        var font=Font.DEFAULT;
+        var text=font.plainSubstrByWidth(note.getUnformattedText(),width-12);
         int w=font.width(text)+12;
         g.pose().pushPose();
         g.pose().translate(0,0,450);
@@ -141,16 +142,15 @@ public final class QuickWheel extends Screen implements ClientLibrary.Host {
     static boolean available(Definition row) {
         return row!=null&&(row.buildable()||index.entries.containsKey(row.id()));
     }
-    static Component name(Definition row) {
-        if(row!=null&&MachinePresets.isMek(row.id())) return Component.translatable(MachinePresets.nameKey(row.id()));
+    static ITextComponent name(Definition row) {
+        if(row!=null&&MachinePresets.isMek(row.id())) return new TextComponentTranslation(MachinePresets.nameKey(row.id()));
         return row==null?tr("missing"):index.title(row);
     }
 
     @Override protected void init() {
         if(dial!=null) dial.close();
         dial=QuickDial.overlay(width,height);
-        var window=minecraft.getWindow();
-        GLFW.glfwSetCursorPos(window.getWindow(),window.getScreenWidth()/2.0,window.getScreenHeight()/2.0);
+        Mouse.setCursorPosition(minecraft.displayWidth/2,minecraft.displayHeight/2);
         prepare();
         configured.clear();
         index.resolve(null);
@@ -170,8 +170,8 @@ public final class QuickWheel extends Screen implements ClientLibrary.Host {
         return true;
     }
     @Override public boolean keyPressed(int key,int scan,int modifiers) {
-        if(waiting==null&&key>=GLFW.GLFW_KEY_1&&key<=GLFW.GLFW_KEY_4) {
-            page(key-GLFW.GLFW_KEY_1);
+        if(waiting==null&&key>=Keyboard.KEY_1&&key<=Keyboard.KEY_4) {
+            page(key-Keyboard.KEY_1);
             hover=-1;
             return true;
         }
@@ -179,7 +179,7 @@ public final class QuickWheel extends Screen implements ClientLibrary.Host {
     }
 
     @Override public void tick() {
-        if(!minecraft.isWindowActive()||!ClientInput.holding()||minecraft.player.isSpectator()
+        if(!org.lwjgl.opengl.Display.isActive()||!ClientInput.holding()||minecraft.player.isSpectator()
             ||ClientState.mode!=ClientState.Mode.BUILD||ClientState.pendingBuild!=0) { onClose(); return; }
         if(waiting==null) {
             if(hasAltDown()) return;
@@ -200,15 +200,15 @@ public final class QuickWheel extends Screen implements ClientLibrary.Host {
             index.project(waiting);
             ClientSound.click();
         } else if(row==null||index.viewFailed()||ClientState.tick>deadline) {
-            minecraft.gui.setOverlayMessage(index.viewFailed()?index.viewStatus():tr("missing"),false);
+            minecraft.ingameGUI.setOverlayMessage(index.viewFailed()?index.viewStatus():tr("missing"),false);
             onClose();
         }
     }
 
     @Override public void render(GuiGraphics g,int mx,int my,float partial) {
-        float t=net.minecraft.util.Mth.clamp((System.nanoTime()-opened)/180_000_000f,0,1);
+        float t=MathHelper.clamp((System.nanoTime()-opened)/180_000_000f,0,1);
         dial.render(g,font,hover,1-(1-t)*(1-t)*(1-t));
-        Component hint=waiting!=null||!ready?ClientLibrary.tr("loading"):tr("hint");
+        ITextComponent hint=waiting!=null||!ready?ClientLibrary.tr("loading"):tr("hint");
         int y=dial.tabBottom()+4;
         if(y+9<=height) g.drawCenteredString(font,hint,width/2,y,SwarmUi.MUTED);
     }

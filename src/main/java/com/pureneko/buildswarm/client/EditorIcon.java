@@ -1,9 +1,5 @@
 package com.pureneko.buildswarm.client;
 
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.Tooltip;
-
 final class EditorIcon extends Button {
     private static final String[] GEAR={
         "   ##   ", " # ## # ", " ###### ", "###  ###",
@@ -16,9 +12,9 @@ final class EditorIcon extends Button {
     private final String[] pixels;
 
     EditorIcon(int x,int y,boolean gear,OnPress action) {
-        super(x,y,20,20,StructureEditor.tr(gear?"new":"edit"),action,DEFAULT_NARRATION);
+        super(x,y,20,20,StructureEditor.tr(gear?"new":"edit"),action);
         pixels=gear?GEAR:PENCIL;
-        setTooltip(Tooltip.create(getMessage()));
+        setTooltip((getMessage()));
     }
 
     @Override protected void renderWidget(GuiGraphics g,int mx,int my,float partial) {

@@ -5,17 +5,27 @@ import com.pureneko.buildswarm.data.*;
 import com.pureneko.buildswarm.network.*;
 import com.pureneko.buildswarm.util.UserMessageException;
 import java.util.*;
-import net.minecraft.nbt.*;
-import net.minecraft.network.chat.Component;
-import net.minecraft.server.level.ServerPlayer;
+import lombok.var;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
+import net.minecraft.util.text.ITextComponent;
+import net.minecraft.util.text.TextComponentTranslation;
 
 /** Session state only. Viewing an entry never replaces the active projection or the tool's clipboard. */
 final class LibraryActions {
-    private record Draft(UUID token,CompoundTag template,long revision,int blocks,CompoundTag icon) {}
+    @lombok.Value @lombok.experimental.Accessors(fluent=true)
+    private static class Draft {
+        UUID token;
+        NBTTagCompound template;
+        long revision;
+        int blocks;
+        NBTTagCompound icon;
+    }
     private final BlueprintShare.Upload upload=new BlueprintShare.Upload();
     private final BlueprintShare.Upload external=new BlueprintShare.Upload(BlueprintShare.EXTERNAL_LIMIT);
     private Draft draft;
-    private CompoundTag unsaved;
+    private NBTTagCompound unsaved;
     private UUID active;
     private long activeRevision;
     private long lastImport=-100;
@@ -26,34 +36,34 @@ final class LibraryActions {
     void clearProjection() { active=null; unsaved=null; }
     boolean projecting() { return active!=null; }
     boolean current() { return activeRevision==StructureCatalog.revision; }
-    boolean matches(CompoundTag request) {
-        return Objects.equals(active,request.hasUUID("personal")?request.getUUID("personal"):null);
+    boolean matches(NBTTagCompound request) {
+        return Objects.equals(active,request.hasUniqueId("personal")?request.getUniqueId("personal"):null);
     }
 
-    List<Definition> resolveProjection(ServerPlayer p) {
+    List<Definition> resolveProjection(EntityPlayerMP p) {
         return PersonalTemplate.resolve(p,unsaved!=null?unsaved:BlueprintLibrary.get(p).find(active).template());
     }
 
-    private static CompoundTag response(CompoundTag input) {
+    private static NBTTagCompound response(NBTTagCompound input) {
         var result=Network.message("library");
-        result.putUUID("request",input.getUUID("request"));
-        result.putString("action",input.getString("action"));
-        if(input.hasUUID("token")) result.putUUID("token",input.getUUID("token"));
-        if(input.hasUUID("id")) result.putUUID("id",input.getUUID("id"));
+        result.setUniqueId("request",input.getUniqueId("request"));
+        result.setString("action",input.getString("action"));
+        if(input.hasUniqueId("token")) result.setUniqueId("token",input.getUniqueId("token"));
+        if(input.hasUniqueId("id")) result.setUniqueId("id",input.getUniqueId("id"));
         return result;
     }
 
-    static void failed(ServerPlayer p,CompoundTag input,Exception error) {
-        if(!input.hasUUID("request")) return;
+    static void failed(EntityPlayerMP p,NBTTagCompound input,Exception error) {
+        if(!input.hasUniqueId("request")) return;
         var result=response(input);
         if(!(error instanceof UserMessageException)) BuildSwarm.LOG.debug("Blueprint library operation failed",error);
-        var message=error instanceof UserMessageException known?known.component():Component.translatable("buildswarm.personal.invalid");
-        result.putString("error",Component.Serializer.toJson(message));
-        if(input.getString("action").startsWith("project")) p.displayClientMessage(message,true);
+        var message=error instanceof UserMessageException ? ((UserMessageException)error).component():new TextComponentTranslation("buildswarm.personal.invalid");
+        result.setString("error",ITextComponent.Serializer.componentToJson(message));
+        if(input.getString("action").startsWith("project")) p.sendStatusMessage(message,true);
         Network.send(p,result);
     }
 
-    void handle(ServerPlayer p,ServerActions.Session session,CompoundTag input,long now) {
+    void handle(EntityPlayerMP p,ServerActions.Session session,NBTTagCompound input,long now) {
         var result=response(input);
         var library=BlueprintLibrary.get(p);
         String action=input.getString("action");
@@ -61,20 +71,20 @@ final class LibraryActions {
         if(!action.equals("import")&&!action.equals("external")&&!action.equals("project")&&++reads>4)
             throw new UserMessageException("error.wait");
         switch(action) {
-            case "list" -> result.put("entries",library.summaries());
-            case "external","import","capture" -> {
+            case "list": result.setTag("entries",library.summaries()); break;
+            case "external": case "import": case "capture": {
                 String name;
-                CompoundTag template;
+                NBTTagCompound template;
                 if(!action.equals("capture")) {
-                    if(input.getInt("start")==0) {
+                    if(input.getInteger("start")==0) {
                         if(now-lastImport<5) throw new UserMessageException("error.wait");
                         lastImport=now;
                     }
                     var code=(action.equals("external")?external:upload).accept(input,now);
-                    if(code.isEmpty()) return;
+                    if(!code.isPresent()) return;
                     name=code.get().name();
                     template=code.get().template();
-                    if(action.equals("external")&&!template.contains("External")) throw new UserMessageException("personal.invalid");
+                    if(action.equals("external")&&!template.hasKey("External")) throw new UserMessageException("personal.invalid");
                 } else {
                     name=input.getString("name");
                     template=PersonalTemplate.capture(p);
@@ -83,42 +93,47 @@ final class LibraryActions {
                 var token=UUID.randomUUID();
                 draft=new Draft(token,template,StructureCatalog.revision,parts.stream().mapToInt(d->d.cells().size()).sum(),
                     BlueprintLibrary.thumbnail(parts));
-                result.putUUID("token",token);
-                result.putString("name",library.availableName(name,null));
+                result.setUniqueId("token",token);
+                result.setString("name",library.availableName(name,null));
                 if(action.equals("external")) {
                     try { BlueprintShare.decode(new BlueprintShare(name,template).encode()); }
-                    catch(UserMessageException tooLarge) { result.putBoolean("projectionOnly",true); }
+                    catch(UserMessageException tooLarge) { result.setBoolean("projectionOnly",true); }
                 }
                 putParts(p,result,parts);
+                break;
             }
-            case "save" -> {
-                if(draft==null||!draft.token().equals(input.getUUID("token"))||draft.revision()!=StructureCatalog.revision)
+            case "save": {
+                if(draft==null||!draft.token().equals(input.getUniqueId("token"))||draft.revision()!=StructureCatalog.revision)
                     throw new UserMessageException("editor.preview_changed");
                 var entry=library.add(input.getString("name"),draft.template(),draft.blocks(),draft.icon());
                 draft=null;
-                result.putUUID("id",entry.id());
-                result.put("entries",library.summaries());
+                result.setUniqueId("id",entry.id());
+                result.setTag("entries",library.summaries());
+                break;
             }
-            case "rename" -> {
-                library.rename(input.getUUID("id"),input.getString("name"));
-                result.put("entries",library.summaries());
+            case "rename": {
+                library.rename(input.getUniqueId("id"),input.getString("name"));
+                result.setTag("entries",library.summaries());
+                break;
             }
-            case "remove" -> {
-                library.remove(input.getUUID("id"));
-                if(Objects.equals(active,input.getUUID("id"))) {
+            case "remove": {
+                library.remove(input.getUniqueId("id"));
+                if(Objects.equals(active,input.getUniqueId("id"))) {
                     active=null;
                 }
-                result.put("entries",library.summaries());
+                result.setTag("entries",library.summaries());
+                break;
             }
-            case "export" -> result.putByteArray("code",library.find(input.getUUID("id")).data());
-            case "view" -> {
-                var entry=library.find(input.getUUID("id"));
+            case "export": result.setByteArray("code",library.find(input.getUniqueId("id")).data()); break;
+            case "view": {
+                var entry=library.find(input.getUniqueId("id"));
                 var parts=PersonalTemplate.resolve(p,entry.template());
-                result.putLong("revision",StructureCatalog.revision);
+                result.setLong("revision",StructureCatalog.revision);
                 putParts(p,result,parts);
+                break;
             }
-            case "projectDraft" -> {
-                if(draft==null||!draft.token().equals(input.getUUID("token"))||draft.revision()!=StructureCatalog.revision)
+            case "projectDraft": {
+                if(draft==null||!draft.token().equals(input.getUniqueId("token"))||draft.revision()!=StructureCatalog.revision)
                     throw new UserMessageException("editor.preview_changed");
                 active=draft.token();
                 activeRevision=draft.revision();
@@ -128,9 +143,9 @@ final class LibraryActions {
                 session.selectedPreview=null;
                 return;
             }
-            case "project" -> {
+            case "project": {
                 // Entry geometry is immutable. A rename cannot change what was previewed.
-                var entry=library.find(input.getUUID("id"));
+                var entry=library.find(input.getUniqueId("id"));
                 if(input.getLong("revision")!=StructureCatalog.revision) throw new UserMessageException("editor.preview_changed");
                 unsaved=null;
                 active=entry.id();
@@ -140,22 +155,23 @@ final class LibraryActions {
                 session.selectedPreview=null;
                 return;
             }
-            default -> { return; }
+            default: { return;
+            }
         }
         Network.send(p,result);
     }
 
-    private static void putParts(ServerPlayer p,CompoundTag result,List<Definition> parts) {
-        var list=new ListTag();
+    private static void putParts(EntityPlayerMP p,NBTTagCompound result,List<Definition> parts) {
+        var list=new NBTTagList();
         for(var def:parts) {
             // Geometry is sufficient for preview. One sign must not expand a whole
             // section into per-block NBT over the wire. The server retains all decor.
             if("external".equals(def.category())&&def.cells().stream().anyMatch(c->c.nbt()!=null)) {
-                var cells=def.cells().stream().map(c->c.nbt()==null?c:new Cell(c.pos(),c.state(),null)).toList();
-                def=new Definition(def.id(),def.category(),cells,def.materials(),true,false,def.assemblies(),def.glue());
+                var cells=def.cells().stream().map(c->c.nbt()==null?c:new Cell(c.pos(),c.state(),null)).collect(java.util.stream.Collectors.toList());
+                def=new Definition(def.id(),def.category(),cells,def.materials(),true,false,def.assemblies());
             }
-            list.add(def.save(p.level().registryAccess()));
+            list.appendTag(def.save());
         }
-        result.put("Parts",list);
+        result.setTag("Parts",list);
     }
 }

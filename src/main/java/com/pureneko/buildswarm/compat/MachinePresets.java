@@ -1,14 +1,15 @@
 package com.pureneko.buildswarm.compat;
 
+import lombok.var;
 import com.pureneko.buildswarm.BuildSwarm;
 import com.pureneko.buildswarm.data.*;
 import java.util.*;
-import net.minecraft.core.*;
-import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.packs.resources.ResourceManager;
-import net.minecraftforge.fml.ModList;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.text.*;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.world.WorldServer;
+import net.minecraft.util.EnumFacing;
+import net.minecraftforge.fml.common.Loader;
 
 /** Canonical machine identities. Nothing in an id can specify a block, NBT or a price. */
 public final class MachinePresets {
@@ -39,8 +40,8 @@ public final class MachinePresets {
     public static boolean isMek(ResourceLocation id) {
         return index(id)>=0&&parse(id)!=null;
     }
-    public static ResourceLocation immersiveType(net.minecraft.world.level.block.state.BlockState state) {
-        return ModList.get().isLoaded("immersiveengineering")?ImmersiveAdapter.typeOf(state):null;
+    public static ResourceLocation immersiveType(net.minecraft.block.state.IBlockState state) {
+        return Loader.isModLoaded("immersiveengineering")?ImmersiveAdapter.typeOf(state):null;
     }
     public static boolean isMachine(ResourceLocation id) {
         return isMek(id)||(id!=null&&id.getNamespace().equals(BuildSwarm.ID)&&id.getPath().startsWith(IE));
@@ -48,11 +49,11 @@ public final class MachinePresets {
     public static String nameKey(ResourceLocation id) {
         return isMek(id)?"buildswarm.structure.mekanism."+machine(id):id.getNamespace()+".structure."+id.getPath().replace('/','.');
     }
-    public static Component title(ResourceLocation id) {
-        var name=Component.translatable(nameKey(id));
+    public static ITextComponent title(ResourceLocation id) {
+        var name=new TextComponentTranslation(nameKey(id));
         if(!isMek(id)) return name;
         var a=parameters(id);
-        return name.append(" "+a[0]+"×"+a[1]+"×"+a[2]+" · "+a[3]+(char)('A'+a[4]));
+        return name.appendText(" "+a[0]+"×"+a[1]+"×"+a[2]+" · "+a[3]+(char)('A'+a[4]));
     }
     public static int[] limits(ResourceLocation id) {
         int[] result=Arrays.copyOf(BOUNDS[index(id)],8);
@@ -69,7 +70,7 @@ public final class MachinePresets {
         return variant(base,WIDTH[i][tier],HEIGHT[i][tier],WIDTH[i][tier],tier+1,0);
     }
     public static int[] parameters(ResourceLocation id) {
-        var params=index(id)<0?null:parse(id);
+        int[] params=index(id)<0?null:parse(id);
         if(params==null) throw Assemblies.invalid();
         return params;
     }
@@ -85,19 +86,26 @@ public final class MachinePresets {
         }
         if(values[3]<1||values[3]>4||values[4]<0||values[4]>2||
             machine(id).equals("matrix")&&values[0]==3&&values[1]==3&&values[2]==3||
-            machine(id).equals("turbine")&&((values[0]&1)==0||(values[2]&1)==0)||
+            machine(id).equals("turbine")&&((values[0]&1)==0||(values[2]&1)==0||
+                (values[1]-2)/4>(Math.min(values[0],values[2])-3)/2)||
             !variant(id,values[0],values[1],values[2],values[3],values[4]).equals(id)) return null;
         return values;
     }
     static boolean available(ResourceLocation id) {
         int i=index(id);
-        return i>=0&&ModList.get().isLoaded("mekanism")&&(i<5||ModList.get().isLoaded("mekanismgenerators"));
+        return i>=0&&Loader.isModLoaded("mekanism")&&(i<4||(i==5||i==7)&&hasGenerators());
+    }
+    static boolean hasGenerators() {
+        return Loader.isModLoaded("mekanismgenerators");
+    }
+    public static net.minecraft.item.ItemStack rotorBlade(net.minecraft.block.state.IBlockState state) {
+        return hasGenerators()&&GeneratorParts.rotor(state)?GeneratorParts.blade():net.minecraft.item.ItemStack.EMPTY;
     }
     private static Definition generate(ResourceLocation id) {
         var cells=MekanismLayout.cells(id);
         return new Definition(id,index(id)<5?"mekanism":"mekanismgenerators",cells,
             StructureMaterials.fromTemplate(cells),true,false,
-            List.of(new Assembly(id,BlockPos.ZERO,Direction.NORTH,false,Optional.empty())));
+            com.google.common.collect.ImmutableList.of(new Assembly(id,BlockPos.ORIGIN,EnumFacing.NORTH,false,Optional.empty())));
     }
     /** Fixed presets obey data-pack overrides. Variants use the exact bill of generated blocks. */
     public static Definition resolve(ResourceLocation id) {
@@ -113,10 +121,10 @@ public final class MachinePresets {
         try { return generate(id); }
         catch(RuntimeException | LinkageError ex) { return null; }
     }
-    public static List<Definition> catalog(ResourceManager resources, HolderLookup.Provider lookup) {
+    public static List<Definition> catalog() {
         var result=new ArrayList<Definition>();
-        if(ModList.get().isLoaded("immersiveengineering")) {
-            try { ImmersiveAdapter.catalog(resources,lookup,result); }
+        if(Loader.isModLoaded("immersiveengineering")) {
+            try { ImmersiveAdapter.catalog(result); }
             catch(LinkageError | RuntimeException e) { BuildSwarm.LOG.warn("Failed to load IE templates",e); }
         }
         for(var name:NAMES) {
@@ -130,13 +138,22 @@ public final class MachinePresets {
         }
         return result;
     }
-    public static boolean hasContents(ServerLevel level,BlockPos pos) {
-        return ModList.get().isLoaded("mekanism")&&MekanismAdapter.contents(level,pos);
+    public static net.minecraft.item.ItemStack material(net.minecraft.block.state.IBlockState state) {
+        if(Loader.isModLoaded("immersiveengineering")&&state.getBlock().getRegistryName().getNamespace().equals("immersiveengineering"))
+            return ImmersiveAdapter.material(state);
+        if(Loader.isModLoaded("mekanism")&&state.getBlock().getRegistryName().getNamespace().equals("mekanism"))
+            return MekanismLayout.material(state);
+        if(hasGenerators()&&state.getBlock().getRegistryName().getNamespace().equals("mekanismgenerators"))
+            return GeneratorParts.material(state);
+        return net.minecraft.item.ItemStack.EMPTY;
     }
-    public static boolean prepare(ServerLevel level,Assemblies.Plan plan) {
+    public static boolean hasContents(WorldServer level,BlockPos pos) {
+        return Loader.isModLoaded("mekanism")&&MekanismAdapter.contents(level,pos);
+    }
+    public static boolean prepare(WorldServer level,Assemblies.Plan plan) {
         return MekanismAdapter.prepare(level,plan);
     }
-    public static boolean clearInterior(ServerLevel level,Assemblies.Plan plan) {
+    public static boolean clearInterior(WorldServer level,Assemblies.Plan plan) {
         if(!isMek(plan.assembly().type())) return true;
         return MekanismAdapter.clearInterior(level,plan);
     }

@@ -1,48 +1,60 @@
 package com.pureneko.buildswarm;
 
+import com.pureneko.buildswarm.data.StructureCatalog;
 import com.pureneko.buildswarm.item.ConstructorRayItem;
 import com.pureneko.buildswarm.network.Network;
 import com.pureneko.buildswarm.server.ServerEvents;
-import com.pureneko.buildswarm.data.StructureCatalog;
-import com.pureneko.buildswarm.data.StructureRecipe;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.item.CreativeModeTab;
-import net.minecraft.world.item.Item;
-import net.minecraftforge.eventbus.api.IEventBus;
-import net.minecraftforge.fml.ModLoadingContext;
-import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+import java.util.function.Supplier;
+import net.minecraft.creativetab.CreativeTabs;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.util.ResourceLocation;
+import net.minecraftforge.event.RegistryEvent;
 import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.fml.config.ModConfig;
-import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.registries.DeferredRegister;
-import net.minecraftforge.registries.RegistryObject;
-import org.slf4j.Logger;
-import com.mojang.logging.LogUtils;
+import net.minecraftforge.fml.common.event.*;
+import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
+import org.apache.logging.log4j.*;
 
-@Mod(BuildSwarm.ID)
+@Mod(modid=BuildSwarm.ID, name="BuildSwarm", version="1.1.0", acceptedMinecraftVersions="[1.12.2]", acceptableRemoteVersions="[1.1.0]")
+@Mod.EventBusSubscriber(modid=BuildSwarm.ID)
 public final class BuildSwarm {
-    public static final String ID = "buildswarm";
-    public static final Logger LOG = LogUtils.getLogger();
-    public static final DeferredRegister<Item> ITEMS = DeferredRegister.create(Registries.ITEM, ID);
-    public static final RegistryObject<Item> DRONE = ITEMS.register("swarm_drone", () -> new Item(new Item.Properties()));
-    public static final RegistryObject<ConstructorRayItem> RAY = ITEMS.register("constructor_ray", () -> new ConstructorRayItem(new Item.Properties().stacksTo(1).fireResistant()));
-    public static final DeferredRegister<CreativeModeTab> TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, ID);
-    static {
-        TABS.register("main", () -> CreativeModeTab.builder().title(Component.translatable("buildswarm.creative_tab"))
-            .icon(() -> RAY.get().getDefaultInstance()).displayItems((p, out) -> { out.accept(RAY.get()); out.accept(DRONE.get()); }).build());
+    public static final String ID="buildswarm";
+    public static final Logger LOG=LogManager.getLogger(ID);
+    private static final CreativeTabs TAB=new CreativeTabs(ID) {
+        @Override public ItemStack createIcon() { return new ItemStack(RAY.get()); }
+    };
+    private static final ConstructorRayItem RAY_ITEM=new ConstructorRayItem();
+    private static final Item DRONE_ITEM=new Item();
+    public static final Supplier<ConstructorRayItem> RAY=()->RAY_ITEM;
+    public static final Supplier<Item> DRONE=()->DRONE_ITEM;
+
+    @SubscribeEvent
+    public static void items(RegistryEvent.Register<Item> event) {
+        event.getRegistry().registerAll(
+            RAY.get().setRegistryName(id("constructor_ray")).setTranslationKey("buildswarm.constructor_ray").setCreativeTab(TAB),
+            DRONE.get().setRegistryName(id("swarm_drone")).setTranslationKey("buildswarm.swarm_drone").setCreativeTab(TAB));
     }
-    public BuildSwarm() {
-        IEventBus bus = FMLJavaModLoadingContext.get().getModEventBus();
-        ModLoadingContext container = ModLoadingContext.get();
-        ITEMS.register(bus); TABS.register(bus);
-        StructureRecipe.register(bus);
-        container.registerConfig(ModConfig.Type.SERVER, Config.SPEC);
-        container.registerConfig(ModConfig.Type.CLIENT, ClientConfig.SPEC);
+
+    @Mod.EventHandler public void preInit(FMLPreInitializationEvent event) {
+        Config.load(event.getSuggestedConfigurationFile());
+        if(event.getSide().isClient()) ClientConfig.load(event.getModConfigurationDirectory());
         Network.register();
-        MinecraftForge.EVENT_BUS.register(ServerEvents.class);
-        MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.AddReloadListenerEvent e) -> StructureCatalog.reload(e));
     }
-    public static ResourceLocation id(String path) { return new ResourceLocation(ID, path); }
+    @Mod.EventHandler public void init(FMLInitializationEvent event) {
+        ServerEvents.init();
+        if(event.getSide().isClient()) com.pureneko.buildswarm.client.ClientBootstrap.init();
+    }
+    @Mod.EventHandler public void starting(FMLServerStartingEvent event) { StructureCatalog.reload(event.getServer()); }
+
+    public static ResourceLocation id(String path) { return new ResourceLocation(ID,path); }
+    public static ResourceLocation parse(String value) {
+        if(value==null||value.length()>512||!value.matches("(?:[a-z0-9_.-]+:)?[a-z0-9_./-]+")||value.contains("..")) return null;
+        int colon=value.indexOf(':');
+        return colon<0 ? new ResourceLocation(value) : new ResourceLocation(value.substring(0,colon),value.substring(colon+1));
+    }
+    public static ResourceLocation requireId(String text) {
+        ResourceLocation id=parse(text);
+        if(id==null) throw new IllegalArgumentException("Invalid resource ID "+text);
+        return id;
+    }
 }

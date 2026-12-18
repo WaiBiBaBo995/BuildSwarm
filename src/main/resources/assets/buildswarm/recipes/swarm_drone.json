@@ -1,0 +1,27 @@
+{
+  "type": "forge:ore_shapeless",
+  "ingredients": [
+    {
+      "item": "minecraft:iron_ingot"
+    },
+    {
+      "item": "minecraft:iron_ingot"
+    },
+    [
+      {
+        "item": "minecraft:gold_ingot"
+      },
+      {
+        "type": "forge:ore_dict",
+        "ore": "ingotCopper"
+      }
+    ],
+    {
+      "item": "minecraft:redstone"
+    }
+  ],
+  "result": {
+    "item": "buildswarm:swarm_drone",
+    "count": 4
+  }
+}

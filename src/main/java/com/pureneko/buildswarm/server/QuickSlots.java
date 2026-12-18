@@ -4,41 +4,39 @@ import com.pureneko.buildswarm.compat.MachinePresets;
 import com.pureneko.buildswarm.data.QuickLayout;
 import com.pureneko.buildswarm.data.StructureCatalog;
 import com.pureneko.buildswarm.network.Network;
-import java.util.UUID;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.level.saveddata.SavedData;
+import java.util.*;
+import lombok.var;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.world.storage.WorldSavedData;
 
 /** Personal bookmarks live with the world. Never accept block data or costs from a slot edit. */
-final class QuickSlots extends SavedData {
+public final class QuickSlots extends WorldSavedData {
+    public QuickSlots(String key) { super(key); }
     private QuickLayout layout=new QuickLayout();
 
-    private static QuickSlots load(CompoundTag tag) {
-        var saved=new QuickSlots();
-        saved.layout=QuickLayout.load(tag);
-        return saved;
+    @Override public void readFromNBT(NBTTagCompound tag) {
+        layout=QuickLayout.load(tag);
     }
 
-    @Override public CompoundTag save(CompoundTag tag) {
+    @Override public NBTTagCompound writeToNBT(NBTTagCompound tag) {
         return layout.save(tag);
     }
 
-    static QuickSlots get(ServerPlayer player) {
-        var store=player.serverLevel().getServer().overworld().getDataStorage();
-        return store.computeIfAbsent(QuickSlots::load,QuickSlots::new,
-            "buildswarm_quick_slots_"+player.getUUID());
+    static QuickSlots get(EntityPlayerMP player) {
+        return Legacy.stored(player.getServerWorld().getMapStorage(),"buildswarm_quick_slots_"+player.getUniqueID(),QuickSlots.class,QuickSlots::new);
     }
-    static void handle(ServerPlayer player,CompoundTag input) {
+    static void handle(EntityPlayerMP player,NBTTagCompound input) {
         var data=get(player);
-        if(data.edit(player,input)) data.setDirty();
+        if(data.edit(player,input)) data.markDirty();
         var result=data.layout.save(Network.message("quick_slots"));
-        result.putInt("request",input.getInt("request"));
+        result.setInteger("request",input.getInteger("request"));
         Network.send(player,result);
     }
 
-    private boolean edit(ServerPlayer player,CompoundTag input) {
-        int page=input.getInt("page");
+    private boolean edit(EntityPlayerMP player,NBTTagCompound input) {
+        int page=input.getInteger("page");
         if(page<0||page>=QuickLayout.PAGES) return false;
         String action=input.getString("action");
         if(action.equals("page")) {
@@ -50,27 +48,30 @@ final class QuickSlots extends SavedData {
             layout.clearPage(page);
             return true;
         }
-        int slot=input.getInt("slot");
-        if(!input.contains("slot")||slot<0||slot>=QuickLayout.SIZE) return false;
+        int slot=input.getInteger("slot");
+        if(!input.hasKey("slot")||slot<0||slot>=QuickLayout.SIZE) return false;
         switch(action) {
-            case "clear" -> layout.set(slot,null);
-            case "swap" -> {
-                int other=input.getInt("other");
-                if(!input.contains("other")||other<0||other>=QuickLayout.SIZE) return false;
+            case "clear": layout.set(slot,null); break;
+            case "swap": {
+                int other=input.getInteger("other");
+                if(!input.hasKey("other")||other<0||other>=QuickLayout.SIZE) return false;
                 layout.swap(slot,other);
+                break;
             }
-            case "set" -> {
+            case "set": {
                 String raw=input.getString("id");
-                var id=raw.length()>512?null:ResourceLocation.tryParse(raw);
+                var id=raw.length()>512?null:Legacy.id(raw);
                 if(id==null||!available(player,id)) return false;
                 layout.set(slot,id);
+                break;
             }
-            default -> { return false; }
+            default: { return false;
+            }
         }
         return true;
     }
 
-    private static boolean available(ServerPlayer player,ResourceLocation id) {
+    private static boolean available(EntityPlayerMP player,ResourceLocation id) {
         if(id.getNamespace().equals("buildswarm_personal")) {
             try {
                 var uuid=UUID.fromString(id.getPath());

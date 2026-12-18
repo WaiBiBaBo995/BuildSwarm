@@ -1,10 +1,23 @@
 package com.pureneko.buildswarm.client;
 
+import lombok.var;
+
 /** A reversible seven-tick gesture. The gameplay mode itself changes immediately. */
-record SwitchMotion(long start,boolean targetRed,boolean fromRed,Pose initial) {
+@lombok.Value @lombok.experimental.Accessors(fluent=true)
+class SwitchMotion {
+    long start;
+    boolean targetRed;
+    boolean fromRed;
+    Pose initial;
+
     static final long DURATION=350_000_000L;
     static final Pose REST=new Pose(0,0,0);
-    record Pose(float turn,float dip,float lift) {
+    @lombok.Value @lombok.experimental.Accessors(fluent=true)
+    static class Pose {
+        float turn;
+        float dip;
+        float lift;
+
         Pose blend(Pose next,float t) {
             float f=t*t*(3-2*t);
             return new Pose(turn+(next.turn-turn)*f,dip+(next.dip-dip)*f,lift+(next.lift-lift)*f);
