@@ -21,7 +21,7 @@ layer. **Swarm Drones** fly out to help on larger jobs and return when the work 
 
 Use **Minecraft Java Edition 1.21.1**, **Java 21**, and **NeoForge 21.1.169+** for that game version.
 Put the BuildSwarm JAR in your instance’s `mods/` folder. For multiplayer, install the **same JAR**
-on the server and every client. Update both sides to [1.1.0](CHANGELOG.md) together.
+on the server and every client. Update both sides to [1.1.1](CHANGELOG.md) together.
 Compare the SHA-256 checksums to verify that the files match.
 
 No other mods are required. [Machine presets](#machine-presets), [JEI and Applied Energistics 2](#integrations) are optional.
@@ -73,8 +73,10 @@ of three sends one out. In Creative, the drones still fly even with empty slots.
 ## Controls
 
 Hold the Ray in your main hand. The on-screen hints change with the current action.
-To rebind H, R, movement keys, or Ctrl + letter shortcuts, open
+To rebind **Cancel current action**, H, R, movement keys, or Ctrl + letter shortcuts, open
 **Options → Controls → Key Binds → BuildSwarm**.
+**Cancel current action** defaults to the right mouse button. After rebinding, only the new key or button cancels the action.
+The on-screen hint follows the binding. Unbinding hides the hint and disables the shortcut until you bind it again.
 
 | Input | Action |
 | --- | --- |
@@ -89,8 +91,8 @@ To rebind H, R, movement keys, or Ctrl + letter shortcuts, open
 | Hold Alt and scroll | Open the [structure wheel](#structure-wheel). Release Alt to project your choice. |
 | Ctrl + C / Ctrl + V | Select or save an area / preview the Ray’s [blueprint](#blueprints). |
 | Ctrl + Z / Ctrl + X | [Undo the last job / enter demolition mode](#undo-and-demolition). |
-| Right-click | Clear the projection, open the menu if none is active, or leave demolition mode. |
-| Esc | Exit the current projection, selection, or demolition action. |
+| Right-click (default) | Clear a projection or leave selection or demolition mode. Open the menu when idle. |
+| Esc | Open the pause menu without cancelling the current action. |
 
 **Extending a floor?** Hold Ctrl and aim just past the edge into open air. The cyan line
 shows the edge you’re snapping to. After the first click in Batch mode, the row stays level
@@ -120,8 +122,8 @@ Clearing shortcuts leaves the underlying blueprints intact.
 ## Blueprints
 
 1. Press **Ctrl + C**. Mark opposite corners with **Shift + left-click** and **Shift + right-click**.
-2. Press **Ctrl + C** again to save the selection to the Ray and open the preview.
-   Each Ray holds one blueprint. Replacing it requires confirmation.
+2. Press **Ctrl + C** again to save the selection to the Ray. A successful save ends selection mode and opens the preview.
+   Each Ray holds one blueprint. Declining an overwrite or failing to save keeps both corners selected.
 3. In the preview, choose **Paste blueprint** to project the design, then left-click to build.
    **Ctrl + V** reopens the preview. Closing it leaves your previous projection in place.
 

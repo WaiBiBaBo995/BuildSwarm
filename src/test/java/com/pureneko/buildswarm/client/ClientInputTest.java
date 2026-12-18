@@ -9,12 +9,75 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
+import org.lwjgl.glfw.GLFW;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class ClientInputTest {
     private static final BlockPos START=new BlockPos(0,64,0);
     private static final Vec3 EYE=new Vec3(0.5,68,0.5);
+
+    @Test void cancelBindingLeavesSelectionAndToolGesturesAvailable() {
+        int left=GLFW.GLFW_MOUSE_BUTTON_LEFT,right=GLFW.GLFW_MOUSE_BUTTON_RIGHT;
+        for(var mode:ClientState.Mode.values()) {
+            assertTrue(ClientInput.reservedGesture(mode,right,true,false,false));
+            for(int button:new int[]{left,right,GLFW.GLFW_MOUSE_BUTTON_MIDDLE,GLFW.GLFW_MOUSE_BUTTON_4})
+                assertFalse(ClientInput.reservedGesture(mode,button,false,false,false));
+        }
+        assertTrue(ClientInput.reservedGesture(ClientState.Mode.COPY,left,true,false,false));
+        assertTrue(ClientInput.reservedGesture(ClientState.Mode.DEMOLISH,left,false,true,false));
+        assertTrue(ClientInput.reservedGesture(ClientState.Mode.BUILD,left,false,true,false));
+        assertTrue(ClientInput.reservedGesture(ClientState.Mode.BUILD,left,false,false,true));
+    }
+
+    @Test void cancelSelectionRestoresThePreviousProjectionAndClearsBothCorners() {
+        ClientState.paste=true;
+        ClientState.locked=START;
+        ClientState.batchStart=START.east();
+        try {
+            ClientState.switchMode(ClientState.Mode.COPY);
+            ClientState.cornerA=START;
+            ClientState.cornerB=START.above();
+            assertTrue(ClientInput.cancelAction());
+            assertEquals(ClientState.Mode.BUILD,ClientState.mode);
+            assertNull(ClientState.cornerA);
+            assertNull(ClientState.cornerB);
+            assertTrue(ClientState.paste);
+            assertEquals(START,ClientState.locked);
+            assertEquals(START.east(),ClientState.batchStart);
+        } finally {
+            ClientState.finishCopy();
+            ClientState.paste=false;
+            ClientState.locked=ClientState.batchStart=null;
+        }
+    }
+
+    @Test void noProjectionLeavesRightClickFreeToOpenTheMenu() {
+        // H can set the aim lock before a structure has been selected.
+        ClientState.locked=START;
+        try {
+            assertFalse(ClientInput.cancelAction());
+        } finally {
+            ClientState.locked=null;
+        }
+    }
+
+    @Test void aSaveReplyOnlyEndsSelectionMode() {
+        try {
+            ClientState.switchMode(ClientState.Mode.COPY);
+            ClientState.cornerA=ClientState.cornerB=START;
+            ClientState.finishCopy();
+            assertEquals(ClientState.Mode.BUILD,ClientState.mode);
+            assertNull(ClientState.cornerA);
+            assertNull(ClientState.cornerB);
+            ClientState.mode=ClientState.Mode.DEMOLISH;
+            ClientState.finishCopy();
+            assertEquals(ClientState.Mode.DEMOLISH,ClientState.mode);
+        } finally {
+            ClientState.mode=ClientState.Mode.BUILD;
+            ClientState.cornerA=ClientState.cornerB=null;
+        }
+    }
 
     @Test void staleHoverCannotHighlightThePreviousStructure() {
         var id=UUID.randomUUID();

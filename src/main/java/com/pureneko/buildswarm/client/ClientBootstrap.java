@@ -18,6 +18,17 @@ import org.lwjgl.glfw.GLFW;
 
 @EventBusSubscriber(modid=BuildSwarm.ID,bus=EventBusSubscriber.Bus.MOD,value=Dist.CLIENT)
 public final class ClientBootstrap {
+    // Never compete with vanilla Use when the ray has nothing to cancel.
+    private static final IKeyConflictContext CANCEL_CONTEXT=new IKeyConflictContext() {
+        @Override public boolean isActive() {
+            return KeyConflictContext.IN_GAME.isActive()&&ClientInput.holding()&&ClientInput.canCancel();
+        }
+        @Override public boolean conflicts(IKeyConflictContext other) {
+            return other==this||KeyConflictContext.IN_GAME.conflicts(other);
+        }
+    };
+    public static final KeyMapping CANCEL=new KeyMapping("key.buildswarm.cancel",CANCEL_CONTEXT,KeyModifier.NONE,
+        InputConstants.Type.MOUSE,GLFW.GLFW_MOUSE_BUTTON_RIGHT,"key.categories.buildswarm");
     public static final KeyMapping DEVELOPER=key("developer",GLFW.GLFW_KEY_UNKNOWN,false);
     private static KeyMapping key(String name,int code,boolean control) { return new KeyMapping("key.buildswarm."+name,KeyConflictContext.IN_GAME,control?KeyModifier.CONTROL:KeyModifier.NONE,InputConstants.Type.KEYSYM,code,"key.categories.buildswarm"); }
     public static final KeyMapping LOCK=key("lock",GLFW.GLFW_KEY_H,false),MODE=key("mode",GLFW.GLFW_KEY_R,false),DEMOLISH=key("demolish",GLFW.GLFW_KEY_X,true),UNDO=key("undo",GLFW.GLFW_KEY_Z,true),COPY=key("copy",GLFW.GLFW_KEY_C,true),PASTE=key("paste",GLFW.GLFW_KEY_V,true);
@@ -42,7 +53,7 @@ public final class ClientBootstrap {
     @SubscribeEvent public static void extensions(RegisterClientExtensionsEvent event) {
         event.registerItem(new RaySwitch(),BuildSwarm.RAY.get());
     }
-    @SubscribeEvent public static void keys(RegisterKeyMappingsEvent event) { for(var k:new KeyMapping[]{LOCK,MODE,DEMOLISH,UNDO,COPY,PASTE,UP,DOWN,FORWARD,BACK,LEFT,RIGHT,DEVELOPER}) event.register(k); }
+    @SubscribeEvent public static void keys(RegisterKeyMappingsEvent event) { for(var k:new KeyMapping[]{LOCK,MODE,DEMOLISH,UNDO,COPY,PASTE,CANCEL,UP,DOWN,FORWARD,BACK,LEFT,RIGHT,DEVELOPER}) event.register(k); }
     @SubscribeEvent public static void hud(RegisterGuiLayersEvent event) {
         event.registerAbove(VanillaGuiLayers.AIR_LEVEL,BuildSwarm.id("tool_status"),ClientGui::status);
         event.registerAboveAll(BuildSwarm.id("controls"),ClientGui::render);

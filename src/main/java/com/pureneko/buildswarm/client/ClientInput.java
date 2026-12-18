@@ -21,6 +21,8 @@ import org.lwjgl.glfw.GLFW;
 @EventBusSubscriber(modid=BuildSwarm.ID,value=Dist.CLIENT)
 public final class ClientInput {
     private static int pickRequest,pickSlot=-1;
+    private static boolean cancelHeld;
+    private static int consumedButton=-1;
     private static void operated() {
         pickSlot=-1;
         ClientGui.operated();
@@ -45,7 +47,7 @@ public final class ClientInput {
     }
     public static boolean holding() { var p=Minecraft.getInstance().player; return p!=null&&p.getMainHandItem().is(BuildSwarm.RAY); }
     public static boolean ctrl() { return InputConstants.isKeyDown(Minecraft.getInstance().getWindow().getWindow(),GLFW.GLFW_KEY_LEFT_CONTROL); }
-    @SubscribeEvent public static void logout(ClientPlayerNetworkEvent.LoggingOut e) { pickSlot=-1; ClientGui.resetHints(); ClientState.reset(); }
+    @SubscribeEvent public static void logout(ClientPlayerNetworkEvent.LoggingOut e) { pickSlot=-1; cancelHeld=false; consumedButton=-1; ClientGui.resetHints(); ClientState.reset(); }
     @SubscribeEvent public static void stopTracking(net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent event) {
         if(event.getEntity() instanceof net.minecraft.client.player.AbstractClientPlayer player) RaySwitch.forget(player.getUUID());
     }
@@ -63,6 +65,7 @@ public final class ClientInput {
         while(!ClientState.queued.isEmpty()) ClientState.receive(ClientState.queued.remove());
         while(consume(ClientBootstrap.DEVELOPER)) Network.request(Network.message("developer"));
         if(pickSlot!=mc.player.getInventory().selected) pickSlot=-1;
+        boolean cancel=pollCancel();
         if(!holding()||mc.screen!=null) {
             pickSlot=-1;
             if(!holding()) ClientGui.resetHints();
@@ -71,6 +74,7 @@ public final class ClientInput {
             if(ClientState.leftHeld) { ClientState.leftHeld=false; Network.request(Network.message("demo_stop")); }
             return;
         }
+        if(cancel&&cancelAction()) operated();
         if(!mc.player.isSpectator()) QuickWheel.prepare();
         if(ClientState.tick%100==0&&ClientState.catalog.isEmpty()) Network.request(Network.message("sync"));
         while(consume(ClientBootstrap.LOCK)) if(ClientState.mode==ClientState.Mode.BUILD) ClientState.locked=ClientState.locked==null?ClientState.origin:null;
@@ -78,7 +82,7 @@ public final class ClientInput {
         while(consume(ClientBootstrap.DEMOLISH)) if(ClientState.mode==ClientState.Mode.BUILD) { ClientState.switchMode(ClientState.Mode.DEMOLISH); ClientState.batchStart=null; Network.request(Network.message("demo_clear")); }
         while(consume(ClientBootstrap.UNDO)) Network.request(Network.message("undo"));
         while(consume(ClientBootstrap.COPY)) {
-            if(ClientState.mode!=ClientState.Mode.COPY) { ClientState.switchMode(ClientState.Mode.COPY); ClientState.cornerA=ClientState.cornerB=null; ClientState.leftHeld=false; Network.request(Network.message("copy_begin")); }
+            if(ClientState.mode!=ClientState.Mode.COPY) { ClientState.switchMode(ClientState.Mode.COPY); ClientState.leftHeld=false; Network.request(Network.message("copy_begin")); }
             else if(ClientState.cornerA!=null&&ClientState.cornerB!=null) Network.request(Network.message("copy"));
         }
         while(consume(ClientBootstrap.PASTE)) ClientState.previewBlueprint();
@@ -151,8 +155,34 @@ public final class ClientInput {
         return BlockPos.containing(eye.x+ray.x*t,batchStart.getY(),eye.z+ray.z*t);
     }
 
+    static boolean reservedGesture(ClientState.Mode mode,int button,boolean shift,boolean control,boolean alt) {
+        if(button==GLFW.GLFW_MOUSE_BUTTON_RIGHT) return shift;
+        if(button!=GLFW.GLFW_MOUSE_BUTTON_LEFT) return false;
+        return switch(mode) {
+            case COPY -> shift;
+            case DEMOLISH -> control;
+            case BUILD -> control||alt;
+        };
+    }
     @SubscribeEvent public static void mouse(InputEvent.MouseButton.Pre e) {
+        int button=e.getButton();
+        if(e.getAction()==GLFW.GLFW_RELEASE&&button==consumedButton) {
+            consumedButton=-1;
+            e.setCanceled(true);
+            return;
+        }
         var mc=Minecraft.getInstance(); if(mc.screen!=null||!holding()) return;
+        // Pre runs before vanilla queues mouse clicks, including the ones we intercept below.
+        if(e.getAction()==GLFW.GLFW_PRESS&&ClientBootstrap.CANCEL.isActiveAndMatches(InputConstants.Type.MOUSE.getOrCreate(button))
+            &&!reservedGesture(ClientState.mode,button,
+                Screen.hasShiftDown(),ClientState.mode==ClientState.Mode.DEMOLISH?ctrl():(e.getModifiers()&GLFW.GLFW_MOD_CONTROL)!=0,
+                (e.getModifiers()&GLFW.GLFW_MOD_ALT)!=0)
+            &&cancelAction()) {
+            consumedButton=button;
+            e.setCanceled(true);
+            operated();
+            return;
+        }
         if(e.getButton()==GLFW.GLFW_MOUSE_BUTTON_MIDDLE&&ClientState.mode==ClientState.Mode.BUILD&&!mc.player.isSpectator()) {
             // Intercept before vanilla's shorter-range pick-block check, including misses.
             e.setCanceled(true);
@@ -179,11 +209,7 @@ public final class ClientInput {
             operated();
             if(ClientState.mode==ClientState.Mode.COPY&&Screen.hasShiftDown()) { corner(true); return; }
             if(Screen.hasShiftDown()) { mc.setScreen(new BuildScreen()); return; }
-            if(ClientState.mode==ClientState.Mode.DEMOLISH) { ClientState.switchMode(ClientState.Mode.BUILD); Network.request(Network.message("demo_clear")); return; }
-            if(ClientState.mode==ClientState.Mode.BUILD) {
-                if(ClientState.parts().isEmpty()) mc.setScreen(new BuildScreen());
-                else ClientState.clearProjection();
-            }
+            if(!canCancel()) mc.setScreen(new BuildScreen());
         }
     }
     private static void corner(boolean second) { var t=Network.message("corner"); t.putBoolean("second",second); Network.request(t); }
@@ -235,25 +261,30 @@ public final class ClientInput {
             updateProjection();
         }
     }
-    private static boolean cancelAction() {
-        if(ClientState.mode==ClientState.Mode.BUILD&&ClientState.locked==null&&ClientState.batchStart==null&&ClientState.selected==null&&!ClientState.paste) return false;
-        operated();
-        ClientState.switchMode(ClientState.Mode.BUILD);
-        ClientState.clearProjection();
-        ClientState.leftHeld=false;
-        Network.request(Network.message("demo_clear"));
-        return true;
+    // Drain clicks even when the ray is put away. Holding the key must not
+    // cancel the projection restored by leaving selection or demolition.
+    private static boolean pollCancel() {
+        var key=ClientBootstrap.CANCEL;
+        boolean pressed=false;
+        while(key.consumeClick()) pressed=true;
+        // Only keyboard clicks are dispatched here. Mouse presses are handled in Pre.
+        boolean trigger=pressed&&!cancelHeld&&key.getKey().getType()!=InputConstants.Type.MOUSE;
+        cancelHeld=key.isDown();
+        return trigger;
     }
-    @SubscribeEvent public static void opening(ScreenEvent.Opening e) {
-        if(!(e.getNewScreen() instanceof net.minecraft.client.gui.screens.PauseScreen)
-            ||e.getCurrentScreen()!=null||!holding()||!cancelAction()) return;
-        e.setCanceled(true);
-        var mc=Minecraft.getInstance();
-        // In a private world pauseGame pauses every channel *after* setScreen returns,
-        // even if Opening was canceled. Queue the resume so the switch sound plays once.
-        var server=mc.getSingleplayerServer();
-        if(server!=null&&!server.isPublished()) mc.tell(()->{
-            if(mc.screen==null||!mc.screen.isPauseScreen()) mc.getSoundManager().resume();
-        });
+    static boolean canCancel() {
+        return ClientState.mode!=ClientState.Mode.BUILD||!ClientState.parts().isEmpty();
+    }
+    static boolean cancelAction() {
+        if(!canCancel()) return false;
+        switch(ClientState.mode) {
+            case COPY -> ClientState.finishCopy();
+            case DEMOLISH -> {
+                ClientState.switchMode(ClientState.Mode.BUILD);
+                Network.request(Network.message("demo_clear"));
+            }
+            case BUILD -> ClientState.clearProjection();
+        }
+        return true;
     }
 }
