@@ -15,7 +15,7 @@ import net.minecraftforge.fml.common.event.*;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import org.apache.logging.log4j.*;
 
-@Mod(modid=BuildSwarm.ID, name="BuildSwarm", version="1.1.0", acceptedMinecraftVersions="[1.12.2]", acceptableRemoteVersions="[1.1.0]")
+@Mod(modid=BuildSwarm.ID, name="BuildSwarm", version="1.1.1", acceptedMinecraftVersions="[1.12.2]", acceptableRemoteVersions="[1.1.1]")
 @Mod.EventBusSubscriber(modid=BuildSwarm.ID)
 public final class BuildSwarm {
     public static final String ID="buildswarm";

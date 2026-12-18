@@ -29,6 +29,13 @@ public final class ClientBootstrap {
     private static KeyBinding key(String name,int code,boolean control) {
         return new KeyBinding("key.buildswarm."+name,HOLDING_RAY,control?KeyModifier.CONTROL:KeyModifier.NONE,code,"key.categories.buildswarm");
     }
+    public static final KeyBinding CANCEL=new KeyBinding("key.buildswarm.cancel",HOLDING_RAY,-99,"key.categories.buildswarm") {
+        // Forge dispatches a press to just one active binding. MouseEvent handles
+        // our clicks first, so leave unhandled ones to vanilla (including use item).
+        @Override public boolean isActiveAndMatches(int code) {
+            return code>0&&super.isActiveAndMatches(code);
+        }
+    };
     public static final KeyBinding LOCK=key("lock",Keyboard.KEY_H,false),MODE=key("mode",Keyboard.KEY_R,false),DEMOLISH=key("demolish",Keyboard.KEY_X,true),UNDO=key("undo",Keyboard.KEY_Z,true),COPY=key("copy",Keyboard.KEY_C,true),PASTE=key("paste",Keyboard.KEY_V,true);
     public static final KeyBinding UP=key("up",Keyboard.KEY_PRIOR,false),DOWN=key("down",Keyboard.KEY_NEXT,false),FORWARD=key("forward",Keyboard.KEY_UP,false),BACK=key("back",Keyboard.KEY_DOWN,false),LEFT=key("left",Keyboard.KEY_LEFT,false),RIGHT=key("right",Keyboard.KEY_RIGHT,false);
     @SubscribeEvent public static void models(ModelRegistryEvent event) {
@@ -41,7 +48,7 @@ public final class ClientBootstrap {
     public static void init() {
         Network.clientReceiver=ClientState::receive;
         ConstructorRayItem.openMenu=()->Minecraft.getMinecraft().displayGuiScreen(new BuildScreen());
-        for(KeyBinding binding:new KeyBinding[]{LOCK,MODE,DEMOLISH,UNDO,COPY,PASTE,UP,DOWN,FORWARD,BACK,LEFT,RIGHT,DEVELOPER})
+        for(KeyBinding binding:new KeyBinding[]{LOCK,MODE,DEMOLISH,UNDO,COPY,PASTE,CANCEL,UP,DOWN,FORWARD,BACK,LEFT,RIGHT,DEVELOPER})
             ClientRegistry.registerKeyBinding(binding);
     }
 }

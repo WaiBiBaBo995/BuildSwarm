@@ -20,6 +20,7 @@ import org.lwjgl.input.Keyboard;
 @EventBusSubscriber(modid=BuildSwarm.ID,value=Side.CLIENT)
 public final class ClientInput {
     private static int pickRequest,pickSlot=-1;
+    private static boolean cancelHeld;
     private static void operated() {
         pickSlot=-1;
         ClientGui.operated();
@@ -28,6 +29,14 @@ public final class ClientInput {
         if(!binding.isPressed()) return false;
         operated();
         return true;
+    }
+    // Drain events even when a screen opened or the player changed items. A held
+    // key must not clear the projection restored by leaving COPY or DEMOLISH.
+    static boolean pollCancel(KeyBinding binding) {
+        boolean cancel=false;
+        while(binding.isPressed()) cancel=!cancelHeld;
+        cancelHeld=binding.getKeyCode()>0&&binding.isKeyDown();
+        return binding.getKeyCode()>0&&cancel;
     }
     static void picked(NBTTagCompound response) {
         var mc=Minecraft.getMinecraft();
@@ -59,6 +68,7 @@ public final class ClientInput {
     }
     @SubscribeEvent public static void tick(net.minecraftforge.fml.common.gameevent.TickEvent.ClientTickEvent e) {
         if (e.phase != net.minecraftforge.fml.common.gameevent.TickEvent.Phase.END) return;
+        boolean cancel=pollCancel(ClientBootstrap.CANCEL);
         var mc=Minecraft.getMinecraft(); if(mc.world==null||mc.player==null) return; ClientState.tick++;
         RaySwitch.tick(mc.player);
         while(!ClientState.queued.isEmpty()) ClientState.receive(ClientState.queued.remove());
@@ -72,6 +82,7 @@ public final class ClientInput {
             if(ClientState.leftHeld) { ClientState.leftHeld=false; Network.request(Network.message("demo_stop")); }
             return;
         }
+        if(cancel&&cancelAction()) operated();
         if(!mc.player.isSpectator()) QuickWheel.prepare();
         if(ClientState.tick%100==0&&ClientState.catalog.isEmpty()) Network.request(Network.message("sync"));
         while(consume(ClientBootstrap.LOCK)) if(ClientState.mode==ClientState.Mode.BUILD) ClientState.locked=ClientState.locked==null?ClientState.origin:null;
@@ -154,39 +165,65 @@ public final class ClientInput {
         return new BlockPos(eye.x+ray.x*t,batchStart.getY(),eye.z+ray.z*t);
     }
 
+    enum MouseAction { PASS, IGNORE, CANCEL, MENU, CORNER_A, CORNER_B, BUILD, DEMOLISH, PICK }
+    static MouseAction mouseAction(int button,boolean shift,boolean control,boolean alt,boolean drone) {
+        var mode=ClientState.mode;
+        boolean building=mode==ClientState.Mode.BUILD;
+        boolean active=!building||!ClientState.parts().isEmpty();
+        if(button==1) {
+            if(shift) return mode==ClientState.Mode.COPY?MouseAction.CORNER_B:MouseAction.MENU;
+            if(building&&drone) return MouseAction.PASS;
+            if(!active) return MouseAction.MENU;
+        } else if(button==0) {
+            if(!active) return MouseAction.PASS;
+            if(shift&&mode==ClientState.Mode.COPY) return MouseAction.CORNER_A;
+            if(control&&mode==ClientState.Mode.DEMOLISH) return MouseAction.DEMOLISH;
+            if((control||alt)&&building) return MouseAction.BUILD;
+        }
+        var key=ClientBootstrap.CANCEL;
+        if(active&&key.getKeyCode()<0&&key.getKeyCode()==button-100
+                &&key.getKeyModifier().isActive(key.getKeyConflictContext())) return MouseAction.CANCEL;
+        if(button==0&&building) return MouseAction.BUILD;
+        if(button==0&&mode==ClientState.Mode.DEMOLISH) return MouseAction.DEMOLISH;
+        if(button==2&&building) return MouseAction.PICK;
+        return button==0||button==1?MouseAction.IGNORE:MouseAction.PASS;
+    }
     @SubscribeEvent public static void mouse(MouseEvent e) {
-        var mc=Minecraft.getMinecraft(); if(mc.currentScreen!=null||!holding()) return;
-        if(e.getButton()==2&&ClientState.mode==ClientState.Mode.BUILD&&!mc.player.isSpectator()) {
-            // Intercept before vanilla's shorter-range pick-block check, including misses.
-            e.setCanceled(true);
-            if(!e.isButtonstate()||ClientState.pendingBuild!=0) return;
-            operated();
-            pickSlot=mc.player.inventory.currentItem;
-            var pick=Network.message("pick_structure");
-            pick.setInteger("request",++pickRequest);
-            Network.request(pick);
-        } else if(e.getButton()==0) {
-            if(ClientState.mode==ClientState.Mode.BUILD && ClientState.parts().isEmpty()) return;
-            e.setCanceled(true);
-            if(!e.isButtonstate()) {
-                if(ClientState.leftHeld) { operated(); Network.request(Network.message("demo_stop")); }
-                ClientState.leftHeld=false; ClientState.selectionStroke=false; ClientState.demolitionCount=0; return;
+        var mc=Minecraft.getMinecraft();
+        if(e.getButton()<0||mc.currentScreen!=null||!holding()) return;
+        // Always let vanilla release its keys, even after installing the last offhand drone.
+        if(!e.isButtonstate()) {
+            if(e.getButton()==0&&ClientState.leftHeld) {
+                operated();
+                ClientState.leftHeld=false; ClientState.selectionStroke=false; ClientState.demolitionCount=0;
+                Network.request(Network.message("demo_stop"));
             }
-            operated();
-            if(ClientState.mode==ClientState.Mode.COPY&&Screen.hasShiftDown()) corner(false);
-            else if(ClientState.mode==ClientState.Mode.DEMOLISH) { ClientState.leftHeld=true; ClientState.selectionStroke=ctrl(); Network.request(Network.message(ctrl()?"demo_select":"demo_start")); }
-            else if(ClientState.mode==ClientState.Mode.BUILD) build(Screen.hasAltDown());
-        } else if(e.getButton()==1) {
-            if(ClientState.mode==ClientState.Mode.BUILD&&!Screen.hasShiftDown()&&mc.player.getHeldItemOffhand().getItem()==BuildSwarm.DRONE.get()) return;
-            e.setCanceled(true); if(!e.isButtonstate()) return;
-            operated();
-            if(ClientState.mode==ClientState.Mode.COPY&&Screen.hasShiftDown()) { corner(true); return; }
-            if(Screen.hasShiftDown()) { mc.displayGuiScreen(new BuildScreen()); return; }
-            if(ClientState.mode==ClientState.Mode.DEMOLISH) { ClientState.switchMode(ClientState.Mode.BUILD); Network.request(Network.message("demo_clear")); return; }
-            if(ClientState.mode==ClientState.Mode.BUILD) {
-                if(ClientState.parts().isEmpty()) mc.displayGuiScreen(new BuildScreen());
-                else ClientState.clearProjection();
-            }
+            return;
+        }
+        boolean control=ctrl(),alt=Screen.hasAltDown();
+        var action=mouseAction(e.getButton(),Screen.hasShiftDown(),control,alt,mc.player.getHeldItemOffhand().getItem()==BuildSwarm.DRONE.get());
+        if(action==MouseAction.PASS||action==MouseAction.PICK&&mc.player.isSpectator()) return;
+        e.setCanceled(true);
+        if(action==MouseAction.IGNORE) return;
+        operated();
+        switch(action) {
+            case CANCEL: cancelAction(); break;
+            case MENU: mc.displayGuiScreen(new BuildScreen()); break;
+            case CORNER_A: corner(false); break;
+            case CORNER_B: corner(true); break;
+            case BUILD: build(alt); break;
+            case DEMOLISH:
+                ClientState.leftHeld=true; ClientState.selectionStroke=control;
+                Network.request(Network.message(control?"demo_select":"demo_start"));
+                break;
+            case PICK:
+                // Intercept before vanilla's shorter-range pick-block check, including misses.
+                if(ClientState.pendingBuild!=0) return;
+                pickSlot=mc.player.inventory.currentItem;
+                var pick=Network.message("pick_structure");
+                pick.setInteger("request",++pickRequest);
+                Network.request(pick);
+                break;
         }
     }
     private static void corner(boolean second) { var t=Network.message("corner"); t.setBoolean("second",second); Network.request(t); }
@@ -230,20 +267,15 @@ public final class ClientInput {
             e.setCanceled(true);
         }
     }
-    private static boolean cancelAction() {
-        if(ClientState.mode==ClientState.Mode.BUILD&&ClientState.locked==null&&ClientState.batchStart==null&&ClientState.selected==null&&!ClientState.paste) return false;
-        operated();
-        ClientState.switchMode(ClientState.Mode.BUILD);
-        ClientState.clearProjection();
-        ClientState.leftHeld=false;
-        Network.request(Network.message("demo_clear"));
-        return true;
-    }
-    @SubscribeEvent public static void opening(GuiOpenEvent e) {
-        if(e.getGui() instanceof net.minecraft.client.gui.GuiIngameMenu
-                &&Minecraft.getMinecraft().currentScreen==null&&holding()&&cancelAction()) {
-            e.setCanceled(true);
-            Minecraft.getMinecraft().setIngameFocus();
+    static boolean cancelAction() {
+        if(ClientState.mode==ClientState.Mode.BUILD) {
+            if(ClientState.parts().isEmpty()) return false;
+            ClientState.clearProjection();
+        } else {
+            boolean demolishing=ClientState.mode==ClientState.Mode.DEMOLISH;
+            ClientState.switchMode(ClientState.Mode.BUILD);
+            if(demolishing) Network.request(Network.message("demo_clear"));
         }
+        return true;
     }
 }

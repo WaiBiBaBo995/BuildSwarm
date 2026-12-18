@@ -49,6 +49,8 @@ dependencies {
     testImplementation platform('org.junit:junit-bom:5.11.4')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    // Forge key modifiers load Minecraft's platform flag even in headless input tests.
+    testRuntimeOnly('org.lwjgl.lwjgl:lwjgl:2.9.4-nightly-20150209') { transitive = false }
 }
 
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }

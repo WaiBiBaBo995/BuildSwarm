@@ -23,6 +23,7 @@ public final class ClientState {
         if(mode==next) return;
         var previous=mode;
         mode=next;
+        if(previous==Mode.COPY) cornerA=cornerB=null;
         if(previous==Mode.DEMOLISH||next==Mode.DEMOLISH) {
             clearHover();
             leftHeld=selectionStroke=false;
@@ -124,7 +125,12 @@ public final class ClientState {
             case "ae_status": { aeEnabled=tag.getBoolean("enabled"); aeConnected=tag.getBoolean("connected");  break; }
             case "material_flight": HologramRenderer.materials(tag,mc.world); break;
             case "swarm_sound": ClientSound.receive(tag); break;
-            case "corners": { if(tag.hasKey("a")) cornerA=BlockPos.fromLong(tag.getLong("a")); if(tag.hasKey("b")) cornerB=BlockPos.fromLong(tag.getLong("b"));  break; }
+            case "corners": {
+                if(mode!=Mode.COPY) break;
+                if(tag.hasKey("a")) cornerA=BlockPos.fromLong(tag.getLong("a"));
+                if(tag.hasKey("b")) cornerB=BlockPos.fromLong(tag.getLong("b"));
+                break;
+            }
             case "selection": { selection.clear(); for(var e:tag.getTagList("Ids",10)) selection.add(NBTUtil.getUUIDFromTag((NBTTagCompound)e));  break; }
             case "progress": {
                 progress=tag.getInteger("value"); total=tag.getInteger("total"); demolitionCount=tag.getInteger("count");
@@ -157,6 +163,7 @@ public final class ClientState {
             }
             case "confirm_overwrite": mc.displayGuiScreen(new ConfirmScreen(yes->{ mc.displayGuiScreen(null); if(yes) { var out=Network.message("copy"); out.setBoolean("overwrite",true); Network.request(out); } },new TextComponentTranslation("buildswarm.overwrite"),new TextComponentTranslation("buildswarm.overwrite_detail"))); break;
             case "blueprint": {
+                if(tag.getBoolean("captured")&&mode==Mode.COPY) switchMode(Mode.BUILD);
                 var parts=new ArrayList<Definition>();
                 for(var e:tag.getTagList("Parts",NBT.TAG_COMPOUND)) parts.add(Definition.load((NBTTagCompound)e));
                 if(tag.getBoolean("paste")) projectBlueprint(null,ImmutableList.copyOf(parts));

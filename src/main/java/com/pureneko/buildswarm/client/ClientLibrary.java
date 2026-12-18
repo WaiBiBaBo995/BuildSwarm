@@ -232,6 +232,7 @@ final class ClientLibrary {
                 break;
             }
             case "save": case "rename": case "remove": {
+                if(action.equals("save")&&ClientState.mode==ClientState.Mode.COPY) ClientState.switchMode(ClientState.Mode.BUILD);
                 if(!(screen instanceof LibraryEditScreen)) return;
                 var editor=(LibraryEditScreen)screen;
                 var menu=editor.parent instanceof BuildScreen?(BuildScreen)editor.parent:new BuildScreen(this);

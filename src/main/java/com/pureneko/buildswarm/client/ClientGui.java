@@ -20,6 +20,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraftforge.client.GuiIngameForge;
 import net.minecraftforge.client.event.*;
+import net.minecraftforge.client.settings.KeyModifier;
 import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.relauncher.Side;
@@ -74,16 +75,23 @@ public final class ClientGui {
         }
         return result.toString();
     }
-    private static List<Hint> controls(boolean projecting,boolean expanded) {
+    private static void cancelHint(List<Hint> hints,int button) {
+        if(button>=0&&button<=2) {
+            hints.add(new Hint(label(button==0?"left":button==1?"right":"middle"),label("cancel")));
+        } else binding(hints,ClientBootstrap.CANCEL,"cancel");
+    }
+    static List<Hint> controls(boolean projecting,boolean expanded,boolean drone) {
         var hints=new ArrayList<Hint>();
         String left=label("left"),right=label("right");
+        var cancel=ClientBootstrap.CANCEL;
+        int button=cancel.getKeyCode()<0&&cancel.getKeyModifier()==KeyModifier.NONE?cancel.getKeyCode()+100:-1;
         switch(ClientState.mode) {
             case BUILD: {
                 if(projecting) {
                     boolean starting=ClientState.batch&&ClientState.batchStart==null;
-                    hints.add(new Hint(left,label(starting?"start":"build")));
-                    if(expanded&&!starting) hints.add(new Hint("Alt+"+left,label("repeat")));
-                    hints.add(new Hint(right,label("cancel")));
+                    if(button!=0) hints.add(new Hint(left,label(starting?"start":"build")));
+                    if(button==0||expanded&&!starting) hints.add(new Hint("Alt+"+left,label(starting?"start":"repeat")));
+                    if(!drone||cancel.getKeyCode()!=-99) cancelHint(hints,button);
                     boolean locked=ClientState.locked!=null;
                     if(!locked||expanded) hints.add(new Hint(label("wheel"),label("rotate")));
                     if(!expanded&&!locked) break;
@@ -99,15 +107,15 @@ public final class ClientGui {
                 } else {
                     hints.add(new Hint(expanded?"Shift+"+right:right,label("menu")));
                 }
-                if(expanded) hints.add(new Hint(label("middle"),label("pick")));
+                if(expanded&&(!projecting||button!=2)) hints.add(new Hint(label("middle"),label("pick")));
                 if(expanded) hints.add(new Hint("Alt+"+label("wheel"),label("quick")));
                 break;
             }
             case DEMOLISH: {
                 int count=ClientState.selection.size();
-                hints.add(new Hint(left,count==0?label("hold"):label("group",count)));
-                if(expanded) hints.add(new Hint("Ctrl"+"+"+left,label("select")));
-                hints.add(new Hint(right,label("build")));
+                if(button!=0) hints.add(new Hint(left,count==0?label("hold"):label("group",count)));
+                if(expanded||button==0) hints.add(new Hint("Ctrl+"+left,label("select")));
+                cancelHint(hints,button);
                 if(expanded) hints.add(new Hint("Shift+"+right,label("menu")));
                 break;
             }
@@ -115,6 +123,7 @@ public final class ClientGui {
                 hints.add(new Hint("Shift+"+left,label("corner_a")));
                 hints.add(new Hint("Shift+"+right,label("corner_b")));
                 binding(hints,ClientBootstrap.COPY,"save");
+                cancelHint(hints,button);
             }
         }
         if(expanded) {
@@ -126,7 +135,6 @@ public final class ClientGui {
             binding(hints,ClientBootstrap.DEMOLISH,"demo");
             binding(hints,ClientBootstrap.MODE,"mode");
         }
-        if(expanded&&(ClientState.mode!=ClientState.Mode.BUILD||projecting)) hints.add(new Hint("Esc",label("exit")));
         return hints;
     }
 
@@ -203,7 +211,8 @@ public final class ClientGui {
             lastContext=context;
             timing.enter(now);
         }
-        ControlHints.draw(g,Font.DEFAULT,controls(projecting,timing.expanded(now)),statusBottom,statusWidth);
+        boolean drone=mc.player.getHeldItemOffhand().getItem()==BuildSwarm.DRONE.get();
+        ControlHints.draw(g,Font.DEFAULT,controls(projecting,timing.expanded(now),drone),statusBottom,statusWidth);
     }
 
     @SubscribeEvent public static void hud(RenderGameOverlayEvent.Post event) {
